@@ -1,6 +1,10 @@
 """Barcode texts as a scanner delivers them, and what must be read from them.
 
 Order and invoice numbers in the samples are made up.
+
+"Real scan" samples come from other open source projects: Würth from
+Kamaar/inventree-wurth-barcode, Mouser and LCSC from
+Stefanhg/SupplierBarcodeAnalyzer, LCSC and TME from Part-DB/Part-DB-server.
 """
 
 import json
