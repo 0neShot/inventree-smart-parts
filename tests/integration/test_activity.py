@@ -7,8 +7,12 @@ import tempfile
 import types
 from unittest.mock import patch
 
+from django.core.cache import cache
 from django.test import Client
 
+from company.models import Company, ManufacturerPart
+from part.models import BomItem, Part
+from plugin import registry
 from stock.models import StockLocation
 
 from .test_create import CreateTestCase
@@ -97,6 +101,55 @@ class ActivityTest(CreateTestCase):
                     "Web",
                     'Batch upload: 2 rows from mpn.csv; assembly="Board" [reviewed]',
                 ),
+            ],
+        )
+
+    def test_supplier_parts(self):
+        cache.clear()
+        wurth = Company.objects.create(name="Würth", is_manufacturer=True)
+        board = Part.objects.create(name="Board", description="Made up", assembly=True)
+        coil, amplifier, late = (
+            Part.objects.create(name=name, description="Made up")
+            for name in ("Coil", "Amplifier", "Late")
+        )
+        BomItem.objects.create(part=board, sub_part=coil, quantity=1)
+        self.post(f"api/v1/direct-suppliers/{wurth.pk}/", {"enabled": True})
+        ManufacturerPart.objects.create(part=coil, manufacturer=wurth, MPN="7443")
+        self.post(f"api/v1/bom-check/{board.pk}/", {})
+        self.post(f"api/v1/bom-check/{board.pk}/", {})  # nothing left to do
+        added = ManufacturerPart.objects.create(
+            part=late, manufacturer=wurth, MPN="7444"
+        )
+        registry.get_plugin("smartparts").process_event(
+            "company_manufacturerpart.created", id=added.pk
+        )
+        self.post(f"api/v1/direct-suppliers/{wurth.pk}/", {"enabled": False})
+        Company.objects.create(name="LCSC", is_supplier=True)
+        ManufacturerPart.objects.create(
+            part=amplifier,
+            manufacturer=Company.objects.create(name="TI", is_manufacturer=True),
+            MPN="LM358",
+        )
+        offer = found()
+        offer.supplier_name, offer.supplier_sku = "LCSC", "C7950"
+        with patch(
+            "inventree_smart_parts.views._run_all_api_searches",
+            return_value=([offer], {"lcsc": {}}),
+        ):
+            self.post(
+                f"api/v1/find-suppliers/{amplifier.pk}/",
+                {"add": True, "skus": ["C7950"]},
+            )
+
+        logs = self.client.get("/plugin/smartparts/api/logs/").json()["logs"]
+        self.assertEqual(
+            [(log["source"], log["message"], log["details"]) for log in logs],
+            [
+                ("Web", "Supplier parts added: Amplifier", "LCSC C7950"),
+                ("Web", "Direct supplier turned off: Würth", "2 deactivated"),
+                ("Event", "Supplier part created: Würth 7444", ""),
+                ("Web", "Supplier parts of direct suppliers added: Board", "1 created"),
+                ("Web", "Direct supplier turned on: Würth", "0 created"),
             ],
         )
 
