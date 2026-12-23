@@ -171,7 +171,7 @@ class FindSuppliers(APIView):
         return [offer for offer in offers if offer["sku"] in skus]
 
     def _search(self, part, use_cache: bool) -> dict:
-        from .views import _run_all_api_searches
+        from .services.part_search import found_parts, get_priority, search_sources
 
         mpns = order_check.mpns(part)
         key = f"smartparts-offers-{part.pk}"
@@ -181,14 +181,15 @@ class FindSuppliers(APIView):
             return cached["found"]
 
         plugin = self._plugin()
-        priority = (plugin.get_setting("API_PRIORITY") or "").replace(" ", "")
         offers, errors = [], {}
         for mpn in mpns:
-            results, sources = _run_all_api_searches(plugin, mpn)
-            offers += order_check.find_offers(part, mpn, results, priority.split(","))
+            sources = search_sources(plugin, mpn)
+            offers += order_check.find_offers(
+                part, mpn, found_parts(sources), get_priority(plugin)
+            )
             for source, answer in sources.items():
-                if answer and answer.get("error"):
-                    errors[source] = answer["error"]
+                if isinstance(answer, str):
+                    errors[source] = answer
 
         found = {"offers": offers, "errors": errors}
         cache.set(key, {"mpns": mpns, "found": found}, OFFER_SECONDS)

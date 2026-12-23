@@ -174,8 +174,8 @@ class ImportTest(SmartPartsTestCase):
 
     def api_import(self, **body):
         with patch(
-            "inventree_smart_parts.views._run_all_api_searches",
-            return_value=([found()], {"lcsc": {}}),
+            "inventree_smart_parts.services.part_search.search_sources",
+            return_value={"lcsc": found()},
         ):
             return self.client.post(
                 f"{URL}api/v1/import/",
@@ -212,8 +212,8 @@ class ImportTest(SmartPartsTestCase):
         other = found("LM358P")
         other.source = "mouser"
         with patch(
-            "inventree_smart_parts.views._run_all_api_searches",
-            return_value=([found("LM358"), other], {"lcsc": {}, "mouser": {}}),
+            "inventree_smart_parts.services.part_search.search_sources",
+            return_value={"lcsc": found("LM358"), "mouser": other},
         ):
             answer = self.client.post(
                 f"{URL}api/v1/import/",

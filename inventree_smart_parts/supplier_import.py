@@ -17,8 +17,17 @@ from .services import direct_suppliers, order_check, part_creator
 from .services.activity_logger import log_activity
 from .services.creator import add_creation_note
 from .services.data_merger import merge_part_data
-from .services.distributors import DISTRIBUTORS, create_client, is_ready
 from .services.parameter_normalizer import normalize_parameter, parameter_text
+from .services.part_search import SOURCES, is_ready, search_all
+
+# As the clients name the suppliers
+NAMES = {
+    "mouser": "Mouser",
+    "digikey": "DigiKey",
+    "lcsc": "LCSC",
+    "element14": "Farnell / element14",
+    "tme": "TME",
+}
 
 
 class SupplierImportMixin(SupplierMixin):
@@ -31,8 +40,8 @@ class SupplierImportMixin(SupplierMixin):
 
     def get_suppliers(self) -> list:
         return [
-            supplier.Supplier(slug=source, name=name)
-            for source, (name, _) in DISTRIBUTORS.items()
+            supplier.Supplier(slug=source, name=NAMES[source])
+            for source in SOURCES
             if is_ready(self, source)
         ]
 
@@ -40,7 +49,7 @@ class SupplierImportMixin(SupplierMixin):
         term = term.strip()
         hits = [
             hit
-            for hit in create_client(self, supplier_slug).search(term)
+            for hit in search_all(self, supplier_slug, term)
             if hit.supplier_sku and hit.mpn
         ]
         imported = _imported_parts(hits)
@@ -64,10 +73,9 @@ class SupplierImportMixin(SupplierMixin):
 
     def get_import_data(self, supplier_slug: str, part_id: str) -> PartData:
         sku, _, mpn = part_id.partition("|")
-        client = create_client(self, supplier_slug)
         # Not every distributor finds its own order numbers
         for term in filter(None, (sku, mpn)):
-            for hit in client.search(term):
+            for hit in search_all(self, supplier_slug, term):
                 if hit.supplier_sku == sku:
                     hit.parameters = merge_part_data([hit]).parameters
                     return hit

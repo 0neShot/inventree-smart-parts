@@ -120,6 +120,17 @@ class SupplierImportTest(SmartPartsTestCase):
         self.assertIsNone(results[0]["existing_part_id"])
         self.assertTrue(self.search("c7950")[0]["exact"])
 
+    def test_an_error_does_not_show_the_keys(self):
+        self.plugin.set_setting("MOUSER_API_KEY", "secret-key")
+        self.search_mock.side_effect = ValueError("https://x.example/secret-key/ down")
+        response = self.client.get(
+            "/api/supplier/search/",
+            {"plugin": "smartparts", "supplier": "lcsc", "term": "LM358"},
+        )
+
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(response.json()["error"], "https://x.example/***/ down")
+
     def test_import_a_new_part(self):
         template = ParameterTemplate.objects.create(name="Capacitance", units="F")
         PartCategoryParameterTemplate.objects.create(
