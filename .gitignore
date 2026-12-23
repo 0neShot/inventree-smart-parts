@@ -36,7 +36,5 @@ media/
 # ── OS files ────────────────────────────────────────────────────────
 *.bak
 *.tmp
-
-# ── Test & Diagnostic scripts ───────────────────────────────────────
-test_*.py
-fix_*.py
+.pytest_cache/
+.venv-dev/
