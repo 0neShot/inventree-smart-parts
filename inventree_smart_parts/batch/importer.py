@@ -483,14 +483,9 @@ def _process_single_row(
     """
     Process a single batch row: search APIs → merge → check dups → create.
     """
-    from common.currency import currency_code_default
-
-    from ..api_clients import MouserClient, DigiKeyClient, LCSCClient
-    from ..services import mapping_store
-    from ..services.data_merger import merge_part_data, split_by_part
     from ..services.duplicate_checker import check_duplicate
-    from ..services.category_mapper import fuzzy_match_category
     from ..services.part_creator import create_part_from_data
+    from ..services.part_search import find_part, match_category
 
     mpn = row.get("mpn", "").strip()
     result = BatchRowResult(row_number=row_number, mpn=mpn)
@@ -513,53 +508,12 @@ def _process_single_row(
     if dup_result.is_duplicate and not update_existing:
         return skip_duplicate()
 
-    # ── Step 2: Search APIs ──
-    api_results = []
-    priority_str = plugin_instance.get_setting("API_PRIORITY") or "mouser,digikey,lcsc"
-    priority_order = [p.strip() for p in priority_str.split(",") if p.strip()]
-
-    if plugin_instance.get_setting("MOUSER_ENABLED"):
-        try:
-            client = MouserClient(api_key=plugin_instance.get_setting("MOUSER_API_KEY"))
-            r = client.search_by_mpn(mpn)
-            if r:
-                api_results.append(r)
-        except Exception as e:
-            logger.warning(f"Mouser search failed for {mpn}: {e}")
-
-    if plugin_instance.get_setting("DIGIKEY_ENABLED"):
-        try:
-            client = DigiKeyClient(
-                client_id=plugin_instance.get_setting("DIGIKEY_CLIENT_ID"),
-                client_secret=plugin_instance.get_setting("DIGIKEY_CLIENT_SECRET"),
-                currency=currency_code_default(),
-            )
-            r = client.search_by_mpn(mpn)
-            if r:
-                api_results.append(r)
-        except Exception as e:
-            logger.warning(f"DigiKey search failed for {mpn}: {e}")
-
-    if plugin_instance.get_setting("LCSC_ENABLED"):
-        try:
-            client = LCSCClient()
-            r = client.search_by_mpn(mpn)
-            if r:
-                api_results.append(r)
-        except Exception as e:
-            logger.warning(f"LCSC search failed for {mpn}: {e}")
-
-    if not api_results:
-        result.status = "error"
-        result.error = "No results from any API source"
-        return result
-
-    # ── Step 3: Merge data ──
-    api_results, _ = split_by_part(api_results, mpn, priority_order)
-    merged = merge_part_data(api_results, priority_order)
+    # ── Step 2: Search the distributors ──
+    merged, sources = find_part(plugin_instance, mpn)
     if not merged:
+        errors = [f"{k}: {v}" for k, v in sources.items() if isinstance(v, str)]
         result.status = "error"
-        result.error = "Data merge produced no result"
+        result.error = "; ".join(["No results from any distributor", *errors])
         return result
 
     # Override with CSV data if present
@@ -574,27 +528,13 @@ def _process_single_row(
         if dup_result.is_duplicate and not update_existing:
             return skip_duplicate()
 
-    # ── Step 4: Map category ──
-    category_id = None
-    cat_from_row = row.get("category", "")
-    cat_source = cat_from_row or merged.category
+    # ── Step 3: Map category ──
+    category = match_category(plugin_instance, row.get("category") or merged.category)
 
-    if cat_source:
-        threshold = plugin_instance.get_setting("FUZZY_THRESHOLD") or 65
-        default_cat = plugin_instance.get_setting("DEFAULT_CATEGORY") or ""
-        cat_id, cat_path, score = fuzzy_match_category(
-            cat_source,
-            threshold,
-            default_cat,
-            user_synonyms=mapping_store.load(mapping_store.CATEGORY_SYNONYMS),
-            learned_mappings=mapping_store.load(mapping_store.LEARNED_CATEGORIES),
-        )
-        category_id = cat_id
-
-    # ── Step 5: Create part ──
+    # ── Step 4: Create part ──
     creation = create_part_from_data(
         part_data=merged,
-        category_id=category_id,
+        category_id=category["id"] if category else None,
         update_existing=update_existing,
         existing_part_id=dup_result.existing_part_id,
         auto_create_companies=plugin_instance.get_setting("AUTO_CREATE_MANUFACTURERS"),

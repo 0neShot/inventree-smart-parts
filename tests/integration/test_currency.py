@@ -11,7 +11,7 @@ from .base import SmartPartsTestCase
 class CurrencyTest(SmartPartsTestCase):
     def test_digikey_uses_the_default_currency(self):
         from inventree_smart_parts.batch.importer import _process_single_row
-        from inventree_smart_parts.views import _run_all_api_searches
+        from inventree_smart_parts.services.part_search import search_sources
 
         InvenTreeSetting.set_setting("INVENTREE_DEFAULT_CURRENCY", "GBP", None)
         plugin = registry.get_plugin("smartparts")
@@ -20,7 +20,7 @@ class CurrencyTest(SmartPartsTestCase):
         plugin.set_setting("DIGIKEY_ENABLED", True)
 
         searches = {
-            "dashboard": lambda: _run_all_api_searches(plugin, "LM358"),
+            "dashboard": lambda: search_sources(plugin, "LM358"),
             "batch": lambda: _process_single_row({"mpn": "LM358"}, 1, plugin),
         }
         for name, search in searches.items():

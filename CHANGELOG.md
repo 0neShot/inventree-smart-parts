@@ -23,6 +23,7 @@ All notable changes to SmartParts are documented in this file.
 - Distributor keys are hidden in InvenTree's settings API.
 
 ### Fixed
+- A batch also asks element14 and TME, and says which distributor failed if nothing was found. Dashboard, API, batch and connection test now use the same search. (#49)
 - Stock always goes to the chosen location, otherwise to the default of the part or its category. If there is none, or the location does not exist, SmartParts asks for one before anything is created. Scripts that book stock without a location get an error in this case. (#38)
 - A part is never created twice. The server checks before every creation, no matter what the user may see, and names the existing part. The same goes for an assembly with the same name and revision. (#39)
 - The editor keeps its content when saving fails.

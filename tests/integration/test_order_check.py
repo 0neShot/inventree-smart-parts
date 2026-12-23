@@ -57,8 +57,8 @@ class OrderCheckTestCase(SmartPartsTestCase):
 
     def find(self, part, results, **body):
         with patch(
-            "inventree_smart_parts.views._run_all_api_searches",
-            return_value=(results, {"lcsc": {"error": "offline"}}),
+            "inventree_smart_parts.services.part_search.search_sources",
+            return_value={"lcsc": "offline", **dict(enumerate(results))},
         ) as search:
             response = self.post(f"find-suppliers/{part.pk}/", body)
         self.assertEqual(response.status_code, 200, response.content)

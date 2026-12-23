@@ -122,8 +122,8 @@ class CreatorTest(CreateTestCase):
 
     def test_api(self):
         with patch(
-            "inventree_smart_parts.views._run_all_api_searches",
-            return_value=([found()], {"lcsc": {}}),
+            "inventree_smart_parts.services.part_search.search_sources",
+            return_value={"lcsc": found()},
         ):
             answer = self.post("api/v1/import/", {"mpn": "LM358", "auto_create": True})
         self.assertCreator(Part.objects.get(pk=answer.json()["part_id"]))
