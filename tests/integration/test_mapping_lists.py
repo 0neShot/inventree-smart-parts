@@ -172,3 +172,27 @@ class MappingListTest(SmartPartsTestCase):
             )
 
         self.assertEqual(Part.objects.get(pk=row.part_id).category, category)
+
+    def test_a_batch_does_not_guess_the_category(self):
+        from inventree_smart_parts.batch.importer import _process_single_row
+
+        names = ("Resistors", "Circuit Protection", "Uncategorized")
+        *_, default = [PartCategory.objects.create(name=name) for name in names]
+        found = PartData(
+            mpn="X2",
+            manufacturer="ACME",
+            description="Test part",
+            category="Varistors",
+            source="lcsc",
+        )
+
+        with patch(
+            "inventree_smart_parts.api_clients.LCSCClient.search_by_mpn",
+            lambda *_: found,
+        ):
+            row = _process_single_row(
+                {"mpn": "X2"}, 1, registry.get_plugin("smartparts")
+            )
+
+        self.assertEqual(Part.objects.get(pk=row.part_id).category, default)
+        self.assertIn("not certain: Circuit Protection or Resistors", row.message)

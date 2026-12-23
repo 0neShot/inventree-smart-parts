@@ -12,7 +12,7 @@ from typing import Optional, Dict, Any, List, Tuple
 from dataclasses import dataclass, field
 
 from ..api_clients.base import PartData
-from . import category_learning, direct_suppliers
+from . import category_learning, category_parameters, direct_suppliers
 from .creator import add_creation_note
 from .duplicate_checker import check_duplicate
 
@@ -351,6 +351,10 @@ def _create_new_part(data: PartData, category_id: Optional[int], user=None) -> "
         creation_user=user,
     )
     category_learning.remember(part, data.category)
+    # The caller can have picked some of them for this category
+    category_parameters.remember(
+        part, data.raw_data.get("all_parameters", data.parameters)
+    )
     # full_clean() runs Django model validators (including InvenTree's check
     # that the category is not structural).  Any ValidationError raised here
     # will propagate up through transaction.atomic() and roll back everything.

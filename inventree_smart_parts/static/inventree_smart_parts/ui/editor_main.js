@@ -143,7 +143,12 @@ function renderEditor(data, existing) {
   /* ── Category ───────────────────────────────────────────── */
   const catId = data.category_match?.id || (ex?.category_id) || null;
   const catSelect = buildCategorySelect(data.categories, catId);
-  const catBadge  = data.category_match?.id
+  const catChoice = data.category_match?.candidates || [];
+  const catBadge  = catChoice.length
+    ? `<span class="sp-badge sp-badge-warn" style="margin-bottom:.3rem;display:inline-block">
+         Not certain: ${escHtml(catChoice.map((c) => c.path).join(' or '))}
+       </span><br>`
+    : data.category_match?.score
     ? `<span class="sp-badge sp-badge-info" style="margin-bottom:.3rem;display:inline-block">
          Auto: ${escHtml(data.category_match.path)} (${data.category_match.score}%)
        </span><br>`
@@ -152,6 +157,8 @@ function renderEditor(data, existing) {
   // Store for the save payload so the backend can learn from corrections
   window._editorDistributorCategory  = data.category_match?.distributor_category || '';
   window._editorSuggestedCategoryId  = data.category_match?.id || null;
+  // For the parameters of another category, if the part is moved later
+  window._editorAllParameters        = m.all_parameters || [];
   // Whether backend parameter filtering is active (injected from search response)
   window._limitParamsToCategory      = !!(data.limit_parameters_to_category);
 
@@ -395,6 +402,7 @@ function collectFormData() {
     distributor_category:   window._editorDistributorCategory  || '',
     suggested_category_id:  window._editorSuggestedCategoryId  || null,
     parameters:             params,
+    all_parameters:         window._editorAllParameters || [],
     supplier_data:          supplierData,
     // Stock
     stock_quantity:         stockQty,

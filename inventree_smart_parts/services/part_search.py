@@ -12,7 +12,7 @@ from typing import Callable, Dict, List, NamedTuple, Optional, Tuple, Union
 
 from ..api_clients.base import ApiError, BaseApiClient, PartData
 from . import mapping_store
-from .category_mapper import _get_default_category, fuzzy_match_category
+from .category_mapper import find_category, get_default_category
 from .data_merger import merge_part_data, split_by_part
 from .order_check import same_manufacturer
 
@@ -296,28 +296,47 @@ def group_by_part(
 
 
 def match_category(plugin, distributor_category: str) -> Optional[dict]:
-    """Return the InvenTree category for the one of the distributor, if it has one."""
+    """
+    Return the InvenTree category for the one of the distributor, if it has one.
+
+    If none fits or several fit equally well, it is the default category. The ones
+    to choose from are the candidates then.
+    """
     if not distributor_category:
         return None
-    category_id, path, score = fuzzy_match_category(
+    threshold = plugin.get_setting("FUZZY_THRESHOLD")
+    match = find_category(
         distributor_category,
-        plugin.get_setting("FUZZY_THRESHOLD") or 65,
-        plugin.get_setting("DEFAULT_CATEGORY") or "",
-        user_synonyms=mapping_store.load(mapping_store.CATEGORY_SYNONYMS),
-        learned_mappings=mapping_store.load(mapping_store.LEARNED_CATEGORIES),
+        45 if threshold in (None, "") else int(threshold),
+        synonyms=mapping_store.load(mapping_store.CATEGORY_SYNONYMS),
+        learned=mapping_store.load(mapping_store.LEARNED_CATEGORIES),
     )
+    if match.id is None:
+        match.id, match.path = get_default_category(
+            plugin.get_setting("DEFAULT_CATEGORY") or ""
+        )
+        match.score = 0
     return {
-        "id": category_id,
-        "path": path,
-        "score": score,
+        "id": match.id,
+        "path": match.path,
+        "score": match.score,
+        "candidates": match.candidates,
         # The editor sends it back on save, so that a correction can be learned
         "distributor_category": distributor_category,
     }
 
 
+def describe_choice(category: Optional[dict]) -> str:
+    """Name the categories to choose from, or nothing if the match is certain."""
+    paths = [item["path"] for item in (category or {}).get("candidates", [])]
+    if not paths:
+        return ""
+    return " or ".join(paths[:3]) + (", ..." if len(paths) > 3 else "")
+
+
 def default_category_id(plugin) -> Optional[int]:
     """Return the category for parts whose category was not found, if it exists."""
-    return _get_default_category(plugin.get_setting("DEFAULT_CATEGORY") or "")[0]
+    return get_default_category(plugin.get_setting("DEFAULT_CATEGORY") or "")[0]
 
 
 def _without_keys(plugin, message: str) -> str:

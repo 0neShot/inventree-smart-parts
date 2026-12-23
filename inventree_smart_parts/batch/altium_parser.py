@@ -21,7 +21,7 @@ Pipeline
 1. ``BomParser(headers)`` -- sniff columns, build the internal map.
 2. ``parser.parse_all(raw_rows)`` -- iterate every row:
    a. Extract MPN; if empty, intercept metadata then skip.
-   b. If combined format, split manufacturer/MPN via prefix heuristic.
+   b. If combined format, split manufacturer/MPN at the last word.
    c. Sanitise and normalise the row.
 3. Access ``parser.bom_items`` (clean component list) and
    ``parser.assembly_metadata`` (dict with name/description/revision).
@@ -125,91 +125,6 @@ _LEAD_RE = re.compile(r'^[\s,\'"]+')
 def _clean(value: str) -> str:
     """Strip leading/trailing whitespace, commas, and quotes."""
     return _TRAIL_RE.sub("", _LEAD_RE.sub("", (value or "").strip())).strip()
-
-
-# ---------------------------------------------------------------------------
-#  Known manufacturer prefixes  (sorted longest-first for greedy matching)
-# ---------------------------------------------------------------------------
-_KNOWN_MANUFACTURERS: List[str] = [
-    "Analog Devices",
-    "AVX Corporation",
-    "Broadcom",
-    "Bourns",
-    "CUI Devices",
-    "Diodes Incorporated",
-    "EPCOS",
-    "Infineon Technologies",
-    "International Rectifier",
-    "Kemet",
-    "Littelfuse",
-    "Microchip Technology",
-    "Molex",
-    "Murata Manufacturing",
-    "Murata",
-    "NXP Semiconductors",
-    "NXP",
-    "ON Semiconductor",
-    "Panasonic",
-    "Renesas Electronics",
-    "Renesas",
-    "Rohm Semiconductor",
-    "Rohm",
-    "Samsung Electro-Mechanics",
-    "Samsung",
-    "Semtech",
-    "STMicroelectronics",
-    "Taiyo Yuden",
-    "TDK Corporation",
-    "TDK",
-    "Texas Instruments",
-    "TE Connectivity",
-    "Vishay",
-    "Würth Elektronik",
-    "Wurth Elektronik",
-    "Wurth",
-    "Yageo",
-    "Amphenol",
-    "Hirose",
-    "JAE Electronics",
-    "JST",
-    "Kyocera AVX",
-    "Kyocera",
-    "LCSC",
-    "Maxim Integrated",
-    "Maxim",
-    "Microchip",
-    "Nexperia",
-    "onsemi",
-    "Osram",
-    "ROHM",
-    "SAMSUNG",
-    "Skyworks",
-    "Susumu",
-    "Toshiba",
-    "Vishay Dale",
-    "Vishay Intertechnology",
-    "Winbond",
-    "Alps",
-    "CTS",
-    "Eaton",
-    "IXYS",
-    "KEMET",
-    "Knowles",
-    "Linear Technology",
-    "MCC",
-    "Marvell",
-    "NEXPERIA",
-    "Nichicon",
-    "Nippon Chemi-Con",
-    "Phoenix Contact",
-    "SEMTECH",
-    "Tyco",
-    "Unitrode",
-    "Vicor",
-    "Weidmuller",
-]
-
-_KNOWN_MANUFACTURERS_SORTED = sorted(_KNOWN_MANUFACTURERS, key=len, reverse=True)
 
 
 # ---------------------------------------------------------------------------
@@ -373,7 +288,7 @@ class BomParser:
         Pipeline:
         1. Read the raw MPN value from the sniffed column.
         2. If MPN is empty -> try to intercept metadata, then return None.
-        3. If combined format -> split manufacturer/MPN via prefix heuristic.
+        3. If combined format -> split manufacturer/MPN at the last word.
         4. Sanitise, extract quantity, build normalised dict.
 
         Returns:
@@ -480,29 +395,37 @@ def extract_manufacturer_and_mpn(raw_pn: str) -> Tuple[str, str]:
     """
     Split a combined Altium "Part Number" field into (manufacturer, mpn).
 
-    Strategy: try to match a known manufacturer prefix (greedy, longest
-    first).  If none matches, the entire value is treated as a bare MPN.
+    The MPN is the last word, everything before it is the manufacturer. A list of
+    known names cannot be used for this: "Wurth" also fits "Wurth Electronics 7443"
+    and would leave "Electronics" in the MPN. Of several parts the first one is used.
 
     Examples::
 
-        "Murata GRM32ER61C476KE15L, " -> ("Murata", "GRM32ER61C476KE15L")
-        "TDK CGA4C2C0G1H472J060AA"   -> ("TDK",    "CGA4C2C0G1H472J060AA")
-        "STM32F103C8T6"               -> ("",       "STM32F103C8T6")
+        "Murata GRM32ER61C476KE15L, "       -> ("Murata", "GRM32ER61C476KE15L")
+        "Texas Instruments (TI) CD74HC4017" -> ("Texas Instruments", "CD74HC4017")
+        "STM32F103C8T6"                     -> ("", "STM32F103C8T6")
     """
     cleaned = _clean(raw_pn)
-    if not cleaned:
-        return ("", "")
+    entry = ""
+    for piece in cleaned.split(","):
+        entry = f"{entry},{piece}" if entry else piece
+        manufacturer, _, mpn = entry.strip().rpartition(" ")
+        if any(char.isdigit() for char in mpn):
+            break
+    # An MPN can have a space as well, such as "43045 0412"
+    if not _is_name(manufacturer) or not any(char.isdigit() for char in mpn):
+        return ("", cleaned if manufacturer else mpn)
+    return (clean_manufacturer(manufacturer), mpn)
 
-    cleaned_lower = cleaned.lower()
-    for mfr in _KNOWN_MANUFACTURERS_SORTED:
-        if cleaned_lower.startswith(mfr.lower()):
-            remainder = cleaned[len(mfr) :].strip()
-            mpn = _clean(remainder)
-            if mpn and len(mpn) >= 3:
-                return (mfr, mpn)
 
-    # No known prefix -> the whole thing is the MPN
-    return ("", cleaned)
+def clean_manufacturer(name: str) -> str:
+    """Remove a short form in brackets, as in "Texas Instruments (TI)"."""
+    return _clean(re.sub(r"\s*\([^)]*\)\s*$", "", name))
+
+
+def _is_name(text: str) -> bool:
+    """Company names have letters and hardly any digits, such as "3M"."""
+    return bool(re.search("[^\\W\\d]", text)) and len(re.findall(r"\d", text)) < 2
 
 
 # ═══════════════════════════════════════════════════════════════════════════

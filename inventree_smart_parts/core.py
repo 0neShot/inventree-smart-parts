@@ -178,7 +178,7 @@ class SmartPartsPlugin(
             "name": "Fuzzy Match Threshold",
             "description": (
                 "Minimum confidence score (0-100) for category auto-mapping. "
-                "Lower = more permissive. Recommended: 40-55 with the intelligent engine."
+                "Lower = more permissive. Recommended: 45."
             ),
             "default": 45,
             "validator": int,
@@ -186,7 +186,7 @@ class SmartPartsPlugin(
         "DEFAULT_CATEGORY": {
             "name": "Default Category",
             "description": (
-                "Fallback InvenTree category name if no fuzzy match is found. "
+                "InvenTree category for parts whose category is not found or not certain. "
                 "Leave empty to require manual selection."
             ),
             "default": "Uncategorized",
@@ -257,6 +257,8 @@ class SmartPartsPlugin(
 
     def get_ui_panels(self, request, context, **kwargs):
         """Add Smart Parts panels to Part detail and Category pages."""
+        from users.permissions import check_user_role
+
         panels = []
 
         # Panel on Part detail pages – quick MPN search & supplier data
@@ -273,6 +275,15 @@ class SmartPartsPlugin(
         if context.get("target_model") == "part" and self._is_assembly(
             context.get("target_id")
         ):
+            if check_user_role(request.user, "bom", "add"):
+                panels.append(
+                    {
+                        "key": "smartparts-bom-import",
+                        "title": "Import BOM",
+                        "icon": "ti:file-import",
+                        "source": f"{self.STATIC_URL_BASE}/bom_import_panel.js:renderBomImportPanel",
+                    }
+                )
             panels.append(
                 {
                     "key": "smartparts-order-check",
@@ -341,15 +352,21 @@ class SmartPartsPlugin(
 
     def process_event(self, event, *args, **kwargs):
         """
-        Make a new part of a direct supplier orderable, and learn the category of
-        a part that was moved. Runs in the worker.
+        Make a new part of a direct supplier orderable. If a part was moved, learn
+        its category and add the parameters of it. Runs in the worker.
         """
-        from .services import category_learning, direct_suppliers, part_search
+        from .services import (
+            category_learning,
+            category_parameters,
+            direct_suppliers,
+            part_search,
+        )
 
         if event == "part_part.saved":
             category_learning.learn_from_move(
                 kwargs.get("id"), part_search.default_category_id(self)
             )
+            category_parameters.fill_after_move(self, kwargs.get("id"))
         else:
             direct_suppliers.complete_new(kwargs.get("id"))
 
@@ -532,6 +549,11 @@ class SmartPartsPlugin(
                 "api/v1/direct-suppliers/<int:pk>/",
                 api.DirectSupplierDetail.as_view(),
                 name="api-v1-direct-supplier",
+            ),
+            path(
+                "api/v1/bom-import/<int:pk>/",
+                api.BomImport.as_view(),
+                name="api-v1-bom-import",
             ),
             path(
                 "api/v1/bom-check/<int:pk>/",
