@@ -125,7 +125,7 @@ import './barcode_parser.js';
     }
   }
 
-  const { parse: parseBarcode, keyToChar } = window.SmartPartsBarcodeParser;
+  const { parse: parseBarcode, keyToChar, fixLayout } = window.SmartPartsBarcodeParser;
   const ANSI_HEADER_RE = /(?:\x05\x06)?\[\)?>(?:\x1e)?(?:05|06)(?:\x1d)?/;
 
   // ── Input Protection & Keystroke Wedge Listener ───────────────────────────
@@ -717,7 +717,7 @@ import './barcode_parser.js';
         _initialInputValue = null;
         _activeInputElem = null;
 
-        handleBarcodeScan(captured);
+        handleBarcodeScan(fixLayout(captured));
       } else {
         _initialInputValue = null;
         _activeInputElem = null;

@@ -788,9 +788,10 @@
         }
 
         // ── GS character detection ──
-        var hasGS = raw.indexOf('\x1d') !== -1;
-        var hasRS = raw.indexOf('\x1e') !== -1;
-        var looksLikeDataMatrix = /\[\)>/.test(raw) || /^\x05\x06/.test(raw);
+        var text = SmartPartsBarcodeParser.fixLayout(raw);
+        var hasGS = text.indexOf('\x1d') !== -1;
+        var hasRS = text.indexOf('\x1e') !== -1;
+        var looksLikeDataMatrix = /\[\)>/.test(text) || /^\x05\x06/.test(text);
 
         if (looksLikeDataMatrix && !hasGS) {
             diagWarning.style.display = 'block';

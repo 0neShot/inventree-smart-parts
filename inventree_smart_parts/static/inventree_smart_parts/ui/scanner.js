@@ -15,7 +15,7 @@
 (function (global) {
   'use strict';
 
-  const { parse, keyToChar } = global.SmartPartsBarcodeParser;
+  const { parse, keyToChar, fixLayout } = global.SmartPartsBarcodeParser;
 
   // ── Native InvenTree Model Route Registry ─────────────────────────────────
   function normalizeModelKey(key) {
@@ -227,7 +227,7 @@
         }
 
         // ── 1. Check for native InvenTree internal routes ──
-        const classification = classifyBarcode(captured);
+        const classification = classifyBarcode(fixLayout(captured));
         if (classification.url) {
           navigateToRoute(classification.url, classification.label, classification.id);
           return;

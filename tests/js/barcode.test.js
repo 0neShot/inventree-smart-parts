@@ -94,4 +94,17 @@ describe('browser', () => {
     assert.strictEqual(sent.barcode, digikey.text);
     assert.strictEqual(sent.mpn, '1210L005/90WR');
   });
+
+  it('label scanned with a German scanner on a German Mac', () => {
+    const text = samples.find(({ name }) => name.includes('macOS')).text;
+    let url;
+    globalThis.fetch = (target) => {
+      url = target;
+      return new Promise(() => {});
+    };
+    scan(listeners[0], text);
+
+    // Goes to SmartParts at once instead of being looked up as an unknown code
+    assert.strictEqual(url, '/plugin/smartparts/api/barcode/lookup/');
+  });
 });

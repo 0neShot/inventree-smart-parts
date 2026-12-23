@@ -14,6 +14,7 @@
  * Exported as SmartPartsBarcodeParser:
  *   .parse(text)      { mpn, quantity, batch, supplierSku, poNumber, raw, source }
  *   .keyToChar(event) the character that a key press of the scanner stands for
+ *   .fixLayout(text)  the text without wrong characters from a layout mismatch
  */
 (function (global) {
   'use strict';
@@ -37,6 +38,11 @@
     /\[RS\]/gi,
     /\u241e/g,
   ];
+
+  // A scanner set to German types for Windows. On a German Mac the same keys
+  // give other characters, so that "[)>06~" arrives as "{)\u00b006\u00b1".
+  const GERMAN_MAC_HEADER = '{)\u00b0';
+  const GERMAN_MAC_CHARS = { '{': '[', '\u00b0': '>', '\u00b1': GS };
 
   // Looser "looks like 2D" heuristic used when the header has been stripped
   // but field separators are still present.
@@ -409,6 +415,8 @@
 
     if (!raw || !raw.trim()) return result;
 
+    raw = fixLayout(raw);
+
     // Stage 1: full ANSI structured parse (real separators present)
     if (_tryAnsiParse(raw, result)) return result;
 
@@ -447,6 +455,13 @@
   }
 
 
-  global.SmartPartsBarcodeParser = { parse, keyToChar };
+  /** Undo wrong characters from a German scanner on a German Mac. */
+  function fixLayout(text) {
+    if (!text.trimStart().startsWith(GERMAN_MAC_HEADER)) return text;
+    return text.replace(/[{\u00b0\u00b1]/g, char => GERMAN_MAC_CHARS[char]);
+  }
+
+
+  global.SmartPartsBarcodeParser = { parse, keyToChar, fixLayout };
 
 })(typeof window !== 'undefined' ? window : globalThis);

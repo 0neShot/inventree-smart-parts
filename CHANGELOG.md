@@ -14,6 +14,7 @@ All notable changes to SmartParts are documented in this file.
 - DigiKey labels are read correctly when the scanner sends no control characters. If a quantity is unclear, it stays empty. (#12)
 - The MPN comes from the MPN field of a label, not from your own reference. (#12)
 - Scanners that type control characters as Ctrl+] are understood, also with a German keyboard layout. (#12)
+- Labels scanned with a scanner set to German on a German Mac are read correctly. (#12)
 - The SmartParts pages open again in InvenTree's development version, which no longer has `plugin.registry`.
 
 ## [1.2.0] — 2026-09-09

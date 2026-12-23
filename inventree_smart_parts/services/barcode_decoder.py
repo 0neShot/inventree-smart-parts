@@ -43,6 +43,11 @@ HAS_GS_RE = re.compile(
     r"[\x1d\u241d]|(?:\{GS\}|\[GS\]|~(?=[1-9A-Z])|\|(?=[1-9A-Z]))", re.IGNORECASE
 )
 
+# A scanner set to German types for Windows. On a German Mac the same keys give
+# other characters, so that "[)>06~" arrives as "{)\u00b006\u00b1".
+_GERMAN_MAC_HEADER = "{)\u00b0"
+_GERMAN_MAC_CHARS = str.maketrans({"{": "[", "\u00b0": ">", "\u00b1": GS})
+
 # DI definition table: (prefix, resultKey, isStrong)
 DI_TABLE = [
     ("30P", "supplierSku", True),
@@ -379,6 +384,9 @@ def parse_barcode(raw: str) -> BarcodeData:
     result = BarcodeData(raw=raw or "")
     if not raw or not raw.strip():
         return result
+
+    if raw.lstrip().startswith(_GERMAN_MAC_HEADER):
+        raw = raw.translate(_GERMAN_MAC_CHARS)
 
     # Stage 1: ANSI DataMatrix
     if _try_ansi_parse(raw, result):
