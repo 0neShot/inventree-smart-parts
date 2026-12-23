@@ -5,6 +5,7 @@ All notable changes to SmartParts are documented in this file.
 ## [Unreleased]
 
 ### Added
+- "Import BOM" on the page of an assembly reads a BOM from Altium or another program (.csv or .xlsx), creates the parts that are missing from the distributors, and opens InvenTree's own importer with the prepared rows. Lines without a clear part are shown there and never guessed or left out. Also as `api/v1/bom-import/`. (#59)
 - "All distributors" in InvenTree's import dialog searches every distributor at once and creates the supplier parts of all that have the part. (#57)
 - InvenTree's import dialog shows the category that SmartParts found on each hit and fills it in, before anything is imported. Any other choice is kept and learned for the next parts. The mapping is also learned when an imported part is moved to another category in InvenTree; that needs "Enable event integration". (#58)
 - InvenTree's own dialog "Import from Supplier" searches the distributors that are enabled and have their keys, and shows all hits instead of only the best one. It creates a new part, or adds manufacturer and supplier part to an existing one from its supplier tab. (#42)

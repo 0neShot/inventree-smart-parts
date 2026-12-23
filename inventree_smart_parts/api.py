@@ -17,7 +17,7 @@ from InvenTree.permissions import IsAuthenticatedOrReadScope, RolePermission
 from part.models import Part
 from users.permissions import check_user_role
 
-from .services import direct_suppliers, order_check
+from .services import bom_file, bom_import, direct_suppliers, order_check
 from .services.activity_logger import log_activity, source_of
 
 PURCHASING = "purchase_order"
@@ -200,6 +200,90 @@ class FindSuppliers(APIView):
         from plugin import registry
 
         return registry.get_plugin("smartparts")
+
+
+class BomImportRequest(serializers.Serializer):
+    action = serializers.ChoiceField(["check", "create", "open"], default="check")
+    file = serializers.FileField(required=False)
+    text = serializers.CharField(required=False)
+
+    def validate(self, data):
+        if ("file" in data) == ("text" in data):
+            raise serializers.ValidationError("Send either a file or text")
+        return data
+
+
+class BomImport(APIView):
+    """
+    POST a BOM file, or its CSV content as "text", for an assembly.
+
+    "action": "check" finds the parts and changes nothing. "create" lets a batch
+    create the missing ones, see batch/status/<job>/. "open" starts a session of
+    InvenTree's importer, in which the user checks and imports the rows.
+    """
+
+    role_required = "bom"
+    permission_classes = [IsAuthenticatedOrReadScope, RolePermission]
+    serializer_class = BomImportRequest
+
+    def post(self, request, pk):
+        assembly = _visible_part(request, pk, assembly=True)
+        options = BomImportRequest(data=request.data)
+        options.is_valid(raise_exception=True)
+        options = options.validated_data
+        file = options.get("file")
+        name = file.name if file else "bom.csv"
+        try:
+            lines, skipped = bom_file.read(
+                name, file.read() if file else options["text"].encode()
+            )
+        except ValueError as e:
+            raise ValidationError({"detail": str(e)}) from None
+        if not lines:
+            raise ValidationError({"detail": "The file has no components"})
+
+        matches = bom_import.match(assembly, lines)
+        answer = {"rows": [self._row(item) for item in matches], "skipped": skipped}
+        if options["action"] == "create":
+            answer["job"] = self._create(request, matches, name)
+        elif options["action"] == "open":
+            answer["session"] = bom_import.start_session(
+                assembly, matches, request.user
+            ).pk
+            _log(request, f"BOM import opened: {assembly.name}", name)
+        return Response(answer)
+
+    @staticmethod
+    def _create(request, matches, name):
+        from .batch import jobs
+
+        if not check_user_role(request.user, "part", "add"):
+            raise PermissionDenied()
+        mpns = {
+            item.line.mpn.lower(): item.line.mpn
+            for item in matches
+            if item.status == bom_import.MISSING
+        }
+        if not mpns:
+            raise ValidationError({"detail": "No parts are missing"})
+        return jobs.start(
+            [{"mpn": mpn} for mpn in mpns.values()], request.user, file_name=name
+        )
+
+    @staticmethod
+    def _row(item) -> dict:
+        return {
+            "mpn": item.line.mpn,
+            "manufacturer": item.line.manufacturer,
+            "description": item.line.description,
+            "amount": item.line.amount,
+            "references": item.line.references,
+            "status": item.status,
+            "part": item.part.pk if item.part else None,
+            "part_name": item.part.full_name if item.part else "",
+            "other_manufacturer": item.other_manufacturer,
+            "in_bom": item.in_bom,
+        }
 
 
 def _log(request, message: str, details: str) -> None:
