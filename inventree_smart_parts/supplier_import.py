@@ -191,10 +191,13 @@ def _template(name: str):
 def _current_user():
     """The user of the request, which InvenTree does not pass to these methods."""
     try:
-        from audit.context import get_request_actor
+        from InvenTree.context import get_current_user  # from InvenTree 1.8
     except ImportError:
-        return None  # before InvenTree 1.7
-    return get_request_actor()
+        try:
+            from audit.context import get_request_actor as get_current_user
+        except ImportError:
+            return None  # before InvenTree 1.7
+    return get_current_user()
 
 
 def _log_supplier_part(supplier_part, user) -> None:
