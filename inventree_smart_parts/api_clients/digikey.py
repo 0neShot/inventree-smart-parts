@@ -8,6 +8,7 @@ Uses OAuth2 Client Credentials flow for server-to-server authentication.
 import time
 import logging
 from typing import Optional, Dict, Any, List
+from urllib.parse import urljoin
 
 from .base import (
     BaseApiClient,
@@ -21,6 +22,41 @@ from .base import (
 logger = logging.getLogger("inventree_smart_parts.api.digikey")
 
 
+# DigiKey answers in USD unless the site and the currency match. For the euro, any
+# country of the euro area gives the same currency.
+SITES = {
+    "USD": "US",
+    "EUR": "DE",
+    "GBP": "UK",  # not GB
+    "AUD": "AU",
+    "CAD": "CA",
+    "CHF": "CH",
+    "CNY": "CN",
+    "CZK": "CZ",
+    "DKK": "DK",
+    "HKD": "HK",
+    "HUF": "HU",
+    "ILS": "IL",
+    "INR": "IN",
+    "JPY": "JP",
+    "KRW": "KR",
+    "MXN": "MX",
+    "NOK": "NO",
+    "NZD": "NZ",
+    "PLN": "PL",
+    "RON": "RO",
+    "SEK": "SE",
+    "SGD": "SG",
+    "TWD": "TW",
+    "ZAR": "ZA",
+}
+
+
+def _full_url(url: Optional[str]) -> str:
+    """DigiKey also gives addresses without "https:" or without the host."""
+    return urljoin("https://www.digikey.com", url) if url else ""
+
+
 class DigiKeyClient(BaseApiClient):
     """Client for the DigiKey Product Information API v4."""
 
@@ -29,8 +65,11 @@ class DigiKeyClient(BaseApiClient):
     TOKEN_URL = "https://api.digikey.com/v1/oauth2/token"
     SEARCH_URL = "https://api.digikey.com/products/v4/search/keyword"
 
-    def __init__(self, client_id: str, client_secret: str, **kwargs):
+    def __init__(
+        self, client_id: str, client_secret: str, currency: str = "USD", **kwargs
+    ):
         super().__init__(**kwargs)
+        self.currency = currency if currency in SITES else "USD"
         self.client_id = client_id
         self.client_secret = client_secret
         self._access_token: Optional[str] = None
@@ -81,6 +120,9 @@ class DigiKeyClient(BaseApiClient):
         return {
             "Authorization": f"Bearer {self._access_token}",
             "X-DIGIKEY-Client-Id": self.client_id,
+            "X-DIGIKEY-Locale-Site": SITES[self.currency],
+            "X-DIGIKEY-Locale-Language": "en",
+            "X-DIGIKEY-Locale-Currency": self.currency,
             "Content-Type": "application/json",
             "Accept": "application/json",
         }
@@ -104,230 +146,99 @@ class DigiKeyClient(BaseApiClient):
             "POST", self.SEARCH_URL, headers=headers, json_data=payload
         )
 
-        products = data.get("Products", [])
-        if not products:
+        products = (data.get("ExactMatches") or []) + (data.get("Products") or [])
+        best = self._find_best_match(products, mpn)
+        if best is None:
             logger.info(f"[DigiKey] No results found for MPN: {mpn}")
             return None
 
-        # Find best match
-        best = self._find_best_match(products, mpn)
-        if best is None:
-            best = products[0]
-
-        return self._parse_part(best, mpn)
+        used = (data.get("SearchLocaleUsed") or {}).get("Currency") or self.currency
+        return self._parse_part(best, mpn, used)
 
     def _find_best_match(self, products: List[Dict], mpn: str) -> Optional[Dict]:
         """Find product with closest MPN match."""
-        mpn_lower = mpn.lower().strip()
+        wanted = mpn.lower().strip()
 
         for product in products:
-            mfr_pn = product.get("ManufacturerPartNumber", "").lower().strip()
-            if mfr_pn == mpn_lower:
+            numbers = [product.get("ManufacturerProductNumber")] + [
+                variation.get("DigiKeyProductNumber")
+                for variation in product.get("ProductVariations") or []
+            ]
+            if wanted in [(number or "").lower().strip() for number in numbers]:
                 return product
 
         for product in products:
-            mfr_pn = product.get("ManufacturerPartNumber", "").lower().strip()
-            if mpn_lower in mfr_pn:
+            if wanted in (product.get("ManufacturerProductNumber") or "").lower():
                 return product
 
         return None
 
-    def _parse_part(self, raw: Dict[str, Any], search_mpn: str) -> PartData:
+    def _parse_part(
+        self, raw: Dict[str, Any], search_mpn: str, currency: str
+    ) -> PartData:
         """Convert DigiKey product data to PartData."""
-        # Price breaks — handle both v3 (StandardPricing at root) and
-        # v4 (StandardPricing nested inside ProductVariations).
-        price_breaks = []
-        pricing_list = raw.get("StandardPricing", [])
+        # A product has one variation per packaging, such as reel or cut tape. Order
+        # number, prices and minimum quantity have to come from the same one.
+        variations = raw.get("ProductVariations") or [{}]
+        variation = next((v for v in variations if v.get("StandardPricing")), None)
+        variation = variation or variations[0]
 
-        # Fallback: v4 nests pricing inside ProductVariations
-        if not pricing_list:
-            for variation in raw.get("ProductVariations", []):
-                pricing_list = variation.get("StandardPricing", [])
-                if pricing_list:
-                    break
+        price_breaks = [
+            PriceBreak(
+                quantity=int(price["BreakQuantity"]),
+                price=float(price["UnitPrice"]),
+                currency=currency,
+            )
+            for price in variation.get("StandardPricing") or []
+            if price.get("BreakQuantity") and price.get("UnitPrice")
+        ]
+        if not price_breaks and raw.get("UnitPrice"):
+            price_breaks.append(
+                PriceBreak(quantity=1, price=float(raw["UnitPrice"]), currency=currency)
+            )
 
-        for pb in pricing_list:
-            try:
-                qty = int(pb.get("BreakQuantity", 0))
-                price = float(pb.get("UnitPrice", 0) or pb.get("Price", 0))
-                currency = pb.get("Currency", "USD")
-                if qty > 0 and price > 0:
-                    price_breaks.append(
-                        PriceBreak(
-                            quantity=qty,
-                            price=price,
-                            currency=currency,
-                        )
-                    )
-            except (ValueError, TypeError):
-                continue
+        parameters = [
+            PartParameter(name=param["ParameterText"], value=param["ValueText"])
+            for param in raw.get("Parameters") or []
+            if param.get("ParameterText")
+            and param.get("ValueText") not in (None, "", "-")
+        ]
+        values = {param.name: param.value for param in parameters}
 
-        # Last resort: single unit price from top-level field
-        if not price_breaks:
-            unit_price = raw.get("UnitPrice", 0)
-            if unit_price:
-                try:
-                    price_breaks.append(
-                        PriceBreak(
-                            quantity=1,
-                            price=float(unit_price),
-                            currency=(
-                                raw.get("Currency", {}).get("Code", "USD")
-                                if isinstance(raw.get("Currency"), dict)
-                                else "USD"
-                            ),
-                        )
-                    )
-                except (ValueError, TypeError):
-                    pass
+        # The category contains its subcategory, and so on
+        categories = []
+        category = raw.get("Category")
+        while category:
+            categories.append(category.get("Name") or "")
+            category = next(iter(category.get("ChildCategories") or []), None)
 
-        # Parameters
-        parameters = []
-        for param in raw.get("Parameters", []):
-            p_name = param.get("ParameterText", "")
-            p_value = param.get("ValueText", "")
-            if p_name and p_value:
-                parameters.append(
-                    PartParameter(
-                        name=p_name,
-                        value=p_value,
-                    )
-                )
-
-        # Stock
-        stock = None
-        qty_available = raw.get("QuantityAvailable", None)
-        if qty_available is not None:
-            try:
-                stock = int(qty_available)
-            except (ValueError, TypeError):
-                pass
-
-        # Category
-        category_parts = []
-        cat = raw.get("Category", {})
-        if isinstance(cat, dict):
-            cat_name = cat.get("Name", "")
-            if cat_name:
-                category_parts.append(cat_name)
-            # Check for parent category
-            parent = cat.get("ParentCategory", {})
-            if isinstance(parent, dict):
-                parent_name = parent.get("Name", "")
-                if parent_name:
-                    category_parts.insert(0, parent_name)
-        elif isinstance(cat, str):
-            category_parts.append(cat)
-
-        category = " > ".join(category_parts) if category_parts else ""
-
-        # Datasheet — DigiKey v4 field name changed across API versions;
-        # try all known locations in priority order.
-        datasheet_url = (
-            raw.get("DatasheetUrl", "")  # v4 primary field
-            or raw.get("PrimaryDatasheet", "")  # v3 / legacy alias
-            or ""
-        )
-        if not datasheet_url:
-            # MediaLinks array: [{"MediaType": "Datasheets", "Url": "..."}]
-            for link in raw.get("MediaLinks") or raw.get("MediaLinks", []):
-                if isinstance(link, dict):
-                    media_type = (
-                        link.get("MediaType", "")
-                        or link.get("Type", "")
-                        or link.get("mediaType", "")
-                    ).lower()
-                    if "datasheet" in media_type:
-                        datasheet_url = link.get("Url", "") or link.get("url", "")
-                        break
-        if datasheet_url and not datasheet_url.startswith("http"):
-            datasheet_url = f"https://www.digikey.com{datasheet_url}"
-
-        # Image
-        image_url = ""
-        primary_photo = raw.get("PrimaryPhoto", "")
-        if primary_photo:
-            image_url = primary_photo
-
-        mpn_result = raw.get("ManufacturerPartNumber", search_mpn)
-        manufacturer_info = raw.get("Manufacturer", {})
-        manufacturer = ""
-        if isinstance(manufacturer_info, dict):
-            manufacturer = manufacturer_info.get("Name", "")
-        elif isinstance(manufacturer_info, str):
-            manufacturer = manufacturer_info
-
-        description = raw.get("ProductDescription", "") or raw.get(
-            "DetailedDescription", ""
-        )
-
-        # Packaging
-        package = ""
-        packaging_info = raw.get("Packaging", {})
-        if isinstance(packaging_info, dict):
-            package = packaging_info.get("Name", "")
-
-        # DigiKey part number as SKU — fallback chain for edge-case MPNs
-        # where the primary field is empty.
-        dk_pn = raw.get("DigiKeyPartNumber", "").strip()
-
-        # Fallback 1: Check ExactDigiKeyPartNumber (v4 alternate field)
-        if not dk_pn:
-            dk_pn = raw.get("ExactDigiKeyPartNumber", "").strip()
-
-        # Fallback 2: Packaging/ordering variations may carry a part number
-        if not dk_pn:
-            for variation in raw.get("ProductVariations", []):
-                pn = (
-                    variation.get("DigiKeyProductNumber", "")
-                    or variation.get("DigiKeyPartNumber", "")
-                ).strip()
-                if pn:
-                    dk_pn = pn
-                    break
-
-        # Fallback 3: Synthesise from MPN (last resort — data confirmed by API)
-        if not dk_pn and mpn_result:
-            dk_pn = mpn_result
-
-        # Product URL
-        product_url = raw.get("ProductUrl", "")
-        if product_url and not product_url.startswith("http"):
-            product_url = f"https://www.digikey.com{product_url}"
-
-        # Min order
-        min_qty = 1
-        min_val = raw.get("MinimumOrderQuantity", None)
-        if min_val:
-            try:
-                min_qty = int(min_val)
-            except (ValueError, TypeError):
-                pass
-
-        # Confidence
-        confidence = 1.0
-        if mpn_result.lower().strip() != search_mpn.lower().strip():
-            confidence = 0.8
+        mpn = raw.get("ManufacturerProductNumber") or search_mpn
+        manufacturer = (raw.get("Manufacturer") or {}).get("Name") or ""
+        description = raw.get("Description") or {}
 
         return PartData(
-            mpn=mpn_result,
+            mpn=mpn,
             manufacturer=manufacturer,
-            description=description,
-            name=f"{manufacturer} {mpn_result}" if manufacturer else mpn_result,
-            category=category,
+            description=description.get("DetailedDescription")
+            or description.get("ProductDescription")
+            or "",
+            name=f"{manufacturer} {mpn}" if manufacturer else mpn,
+            category=" > ".join(filter(None, categories)),
             supplier_name="DigiKey",
-            supplier_sku=dk_pn,
-            supplier_url=product_url,
-            datasheet_url=datasheet_url,
-            image_url=image_url,
-            package=package,
+            supplier_sku=variation.get("DigiKeyProductNumber") or mpn,
+            supplier_url=_full_url(raw.get("ProductUrl")),
+            datasheet_url=_full_url(raw.get("DatasheetUrl")),
+            image_url=_full_url(raw.get("PhotoUrl")),
+            package=values.get("Supplier Device Package")
+            or values.get("Package / Case")
+            or "",
             parameters=parameters,
             price_breaks=price_breaks,
-            stock_available=stock,
-            minimum_order_qty=min_qty,
+            stock_available=raw.get("QuantityAvailable"),
+            minimum_order_qty=variation.get("MinimumOrderQuantity") or 1,
             source="digikey",
             raw_data=raw,
-            confidence=confidence,
+            confidence=1.0 if mpn.lower() == search_mpn.lower().strip() else 0.8,
         )
 
     def test_connection(self) -> Dict[str, Any]:

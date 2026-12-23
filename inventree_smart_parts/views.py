@@ -332,6 +332,8 @@ def _run_all_api_searches(plugin, mpn: str):
     Enabled sources are driven entirely by plugin settings so no code change is
     needed here when new distributors are added to core.py.
     """
+    from common.currency import currency_code_default
+
     from .api_clients import MouserClient, DigiKeyClient, LCSCClient
 
     results: dict = {}
@@ -357,6 +359,7 @@ def _run_all_api_searches(plugin, mpn: str):
             client = DigiKeyClient(
                 client_id=plugin.get_setting("DIGIKEY_CLIENT_ID"),
                 client_secret=plugin.get_setting("DIGIKEY_CLIENT_SECRET"),
+                currency=currency_code_default(),
             )
             r = client.search_by_mpn(mpn)
             if r:
@@ -1090,6 +1093,8 @@ def test_connection(request, provider: str):
     if not plugin:
         return JsonResponse({"error": "Plugin not loaded"}, status=500)
 
+    from common.currency import currency_code_default
+
     from .api_clients import (
         MouserClient,
         DigiKeyClient,
@@ -1104,6 +1109,7 @@ def test_connection(request, provider: str):
         client = DigiKeyClient(
             client_id=plugin.get_setting("DIGIKEY_CLIENT_ID"),
             client_secret=plugin.get_setting("DIGIKEY_CLIENT_SECRET"),
+            currency=currency_code_default(),
         )
     elif provider == "lcsc":
         client = LCSCClient()

@@ -446,6 +446,8 @@ def _process_single_row(
     """
     Process a single batch row: search APIs → merge → check dups → create.
     """
+    from common.currency import currency_code_default
+
     from ..api_clients import MouserClient, DigiKeyClient, LCSCClient
     from ..services.data_merger import merge_part_data
     from ..services.duplicate_checker import check_duplicate
@@ -495,6 +497,7 @@ def _process_single_row(
             client = DigiKeyClient(
                 client_id=plugin_instance.get_setting("DIGIKEY_CLIENT_ID"),
                 client_secret=plugin_instance.get_setting("DIGIKEY_CLIENT_SECRET"),
+                currency=currency_code_default(),
             )
             r = client.search_by_mpn(mpn)
             if r:
