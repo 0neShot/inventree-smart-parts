@@ -12,8 +12,13 @@ All notable changes to SmartParts are documented in this file.
 ### Changed
 - All labels are read on the server, with one small module per label format. (#13)
 - SmartParts now requires InvenTree 1.6 and Python 3.12.
+- The import API no longer creates a part that already exists. Without `update_existing` it answers with the action `skipped` and the existing part. (#29)
 
 ### Fixed
+- Parameters keep their unit. 100 nF became 100 F when the parameter template is in F. Parts that were imported before are not corrected. (#28)
+- "10k" and "10M" are read as resistance instead of kelvin and metres, "4m7" as milliohm, and "10 nC", "50 mS" and "2000h" are left as they are. (#28)
+- An update by batch or API adds missing parameters and no longer replaces existing values or the image. In the editor, values that differ stay marked after the category is set. (#30)
+- Duplicates are also found by part name, without the packaging suffix on either side, and in a batch by the MPN that a supplier number stands for. Different parts such as LM358DR and LM358-TR are no longer mixed up. (#29)
 - MPN, description, image, package and category are read from DigiKey again. The searched text was shown as the MPN, even if DigiKey had found another part. (#27)
 - Farnell, Newark and element14 prices have the currency of the store. They were always marked as GBP. (#6)
 - DigiKey prices are requested in InvenTree's default currency. They were always in USD. (#6)

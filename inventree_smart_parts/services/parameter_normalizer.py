@@ -51,6 +51,7 @@ for _p in SI_PREFIXES:
 _PREFIX_MAP["u"] = _PREFIX_MAP["µ"]  # ASCII u for micro
 _PREFIX_MAP["μ"] = _PREFIX_MAP["µ"]  # Greek mu
 _PREFIX_MAP["micro"] = _PREFIX_MAP["µ"]
+_PREFIX_MAP["K"] = _PREFIX_MAP["k"]  # "10 KΩ"; kelvin takes no prefix
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -87,13 +88,25 @@ UNITS = [
 ]
 
 # Build lookup: alias → UnitDef
+#
+# A single letter only matches as written, because case changes the meaning:
+# "S" is siemens and "s" second, "h" is hour and "H" henry, "M" is mega and "m" metre.
+# Longer names match in any case.
 _UNIT_MAP = {}
 for _u in UNITS:
-    _UNIT_MAP[_u.symbol.lower()] = _u
-    for _a in _u.aliases:
-        _UNIT_MAP[_a.lower()] = _u
-# Ω aliases
-_UNIT_MAP["ω"] = _UNIT_MAP["ω"] if "ω" in _UNIT_MAP else _UNIT_MAP.get("ohm")
+    for _name in (_u.symbol, *_u.aliases):
+        _UNIT_MAP[_name if len(_name) == 1 else _name.lower()] = _u
+for _name, _symbol in (("f", "F"), ("v", "V"), ("a", "A"), ("w", "W")):
+    _UNIT_MAP[_name] = _UNIT_MAP[_symbol]
+for _name in ("R", "\u2126"):  # U+2126 is the ohm sign, UNITS has the Greek letter
+    _UNIT_MAP[_name] = _UNIT_MAP["ohm"]
+_UNIT_MAP["C"] = _UNIT_MAP["celsius"]
+
+
+def _find_unit(name: str) -> Optional[UnitDef]:
+    return _UNIT_MAP.get(name) or (
+        _UNIT_MAP.get(name.lower()) if len(name) > 1 else None
+    )
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -106,8 +119,8 @@ _SHORTHAND_UNIT = {
     "R": ("Ω", 0),
     "k": ("Ω", 3),
     "K": ("Ω", 3),
-    "m": ("Ω", 6),
-    "M": ("Ω", 6),  # In EE shorthand, M = Mega for resistance
+    "m": ("Ω", -3),
+    "M": ("Ω", 6),
 }
 
 
@@ -153,7 +166,7 @@ def _find_unit_and_prefix(unit_str: str) -> Optional[Tuple[UnitDef, SIPrefix]]:
     raw = unit_str.strip()
 
     # Direct match on full string (e.g. "ohm", "Hz", "°C", "dB", "%")
-    u = _UNIT_MAP.get(raw.lower())
+    u = _find_unit(raw)
     if u:
         return u, SI_PREFIXES[4]  # no prefix
 
@@ -165,8 +178,9 @@ def _find_unit_and_prefix(unit_str: str) -> Optional[Tuple[UnitDef, SIPrefix]]:
 
         # Handle "µF", "kΩ" etc.
         p = _PREFIX_MAP.get(prefix_char)
-        u = _UNIT_MAP.get(rest.lower())
-        if p and u:
+        u = _find_unit(rest)
+        # "nC" is nanocoulomb, not a prefix on °C
+        if p and u and u.preferred_prefixes != (0,):
             return u, p
 
     # Try word-form prefix: "microfarad", "kiloohm", "millivolt"
@@ -174,8 +188,8 @@ def _find_unit_and_prefix(unit_str: str) -> Optional[Tuple[UnitDef, SIPrefix]]:
     for pfx in SI_PREFIXES:
         if pfx.name and raw_lower.startswith(pfx.name):
             remainder = raw_lower[len(pfx.name) :]
-            u = _UNIT_MAP.get(remainder)
-            if u:
+            u = _find_unit(remainder)
+            if u and u.preferred_prefixes != (0,):
                 return u, pfx
 
     return None
@@ -270,7 +284,7 @@ def normalize_parameter(name: str, value: str, unit: str = "") -> NormalizedPara
     shorthand = _parse_shorthand(raw_value)
     if shorthand:
         num, base_sym, exp = shorthand
-        u_def = _UNIT_MAP.get(base_sym.lower())
+        u_def = _find_unit(base_sym)
         if u_def:
             best_val, best_pfx = _choose_best_prefix(num, u_def, exp)
             return NormalizedParam(
@@ -281,22 +295,28 @@ def normalize_parameter(name: str, value: str, unit: str = "") -> NormalizedPara
             )
 
     # ── 2. Combined value+unit in the value field (e.g. "10uF", "100nF") ──
-    combined = raw_value + raw_unit  # try both
-    for attempt in ([raw_value] if raw_unit else [raw_value]):
-        m = _VALUE_UNIT_RE.match(attempt)
-        if m and m.group(2):
-            num_str, unit_str = m.group(1), m.group(2).strip()
+    m = _VALUE_UNIT_RE.match(raw_value)
+    if m and m.group(2):
+        num_str, unit_str = m.group(1), m.group(2).strip()
+        parsed = None
+        if unit_str in _PREFIX_MAP and len(unit_str) == 1:
+            # Only a prefix: the unit is in its own field ("10k" + "Ω"), or it is
+            # a resistance written without one ("10M")
+            unit = raw_unit or ("Ω" if "resistance" in name.lower() else "")
+            if unit and unit != unit_str:
+                parsed = _find_unit_and_prefix(unit_str + unit)
+        if not parsed:
             parsed = _find_unit_and_prefix(unit_str)
-            if parsed:
-                u_def, pfx = parsed
-                num = float(num_str)
-                best_val, best_pfx = _choose_best_prefix(num, u_def, pfx.exponent)
-                return NormalizedParam(
-                    name=name,
-                    value=_format_value(best_val),
-                    unit=f"{best_pfx.symbol}{u_def.symbol}",
-                    normalized=True,
-                )
+        if parsed:
+            u_def, pfx = parsed
+            num = float(num_str)
+            best_val, best_pfx = _choose_best_prefix(num, u_def, pfx.exponent)
+            return NormalizedParam(
+                name=name,
+                value=_format_value(best_val),
+                unit=f"{best_pfx.symbol}{u_def.symbol}",
+                normalized=True,
+            )
 
     # ── 3. Separate value and unit fields (e.g. value="0.00001", unit="F") ──
     if raw_unit:
@@ -317,6 +337,29 @@ def normalize_parameter(name: str, value: str, unit: str = "") -> NormalizedPara
 
     # ── 4. No normalization possible – return as-is ──
     return NormalizedParam(name=name, value=raw_value, unit=raw_unit)
+
+
+def is_number(value: str) -> bool:
+    return bool(_SCI_FULL_RE.match(value))
+
+
+def parameter_text(value: str, unit: str, template_unit: str) -> str:
+    """The text to store for a value, so that InvenTree reads the right quantity.
+
+    InvenTree reads a bare number in the unit of the template, so any other unit has
+    to be part of the text: 100 nF is "100 nF" if the template is in F.
+    """
+    value, unit = str(value).strip(), str(unit or "").strip()
+    if not unit or unit == template_unit or not is_number(value):
+        return value
+    return f"{value} {unit}"
+
+
+def same_quantity(value_a: str, unit_a: str, value_b: str, unit_b: str) -> bool:
+    """True if both are the same quantity, for example 100 nF and 0.1 µF."""
+    a = normalize_parameter("", value_a, unit_a)
+    b = normalize_parameter("", value_b, unit_b)
+    return (a.value, a.unit) == (b.value, b.unit)
 
 
 def normalize_parameter_list(parameters: list) -> list:

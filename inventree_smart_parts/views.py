@@ -687,6 +687,7 @@ def create_part(request):
         update_existing=update_existing,
         existing_part_id=existing_part_id,
         auto_create_companies=plugin.get_setting("AUTO_CREATE_MANUFACTURERS"),
+        overwrite_parameters=True,  # the user has reviewed them in the editor
     )
 
     _log_activity(
@@ -808,6 +809,7 @@ def api_get_part(request, part_id: int):
         from company.models import ManufacturerPart, SupplierPart, SupplierPriceBreak
         from common.models import Parameter
         from django.contrib.contenttypes.models import ContentType
+        from .services.parameter_normalizer import is_number, normalize_parameter
 
         part = Part.objects.get(pk=part_id)
         part_type = ContentType.objects.get_for_model(part)
@@ -838,11 +840,17 @@ def api_get_part(request, part_id: int):
         for p in Parameter.objects.filter(
             model_type=part_type, model_id=part.pk
         ).select_related("template"):
+            # In the same form as the distributor values it is compared with
+            normalized = normalize_parameter(
+                p.template.name, p.data or "", p.template.units or ""
+            )
+            if not normalized.normalized and not is_number(normalized.value):
+                normalized.unit = ""  # a text such as "±1%" holds its own unit
             parameters.append(
                 {
-                    "name": p.template.name,
-                    "value": p.data or "",
-                    "unit": getattr(p.template, "units", "") or "",
+                    "name": normalized.name,
+                    "value": normalized.value,
+                    "unit": normalized.unit,
                 }
             )
 
