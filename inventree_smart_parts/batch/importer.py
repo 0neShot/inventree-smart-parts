@@ -450,7 +450,7 @@ def _process_single_row(
 
     from ..api_clients import MouserClient, DigiKeyClient, LCSCClient
     from ..services import mapping_store
-    from ..services.data_merger import merge_part_data
+    from ..services.data_merger import merge_part_data, split_by_part
     from ..services.duplicate_checker import check_duplicate
     from ..services.category_mapper import fuzzy_match_category
     from ..services.part_creator import create_part_from_data
@@ -518,6 +518,7 @@ def _process_single_row(
         return result
 
     # ── Step 3: Merge data ──
+    api_results, _ = split_by_part(api_results, mpn, priority_order)
     merged = merge_part_data(api_results, priority_order)
     if not merged:
         result.status = "error"

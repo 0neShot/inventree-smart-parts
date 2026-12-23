@@ -6,8 +6,9 @@ First source with a non-empty field wins for that field.
 """
 
 import logging
-from typing import List, Optional
+from typing import List, Optional, Tuple
 from ..api_clients.base import PartData, PartParameter
+from .duplicate_checker import strip_suffixes
 
 logger = logging.getLogger("inventree_smart_parts.services.merger")
 
@@ -23,6 +24,44 @@ MERGEABLE_FIELDS = [
     "image_url",
     "package",
 ]
+
+
+def split_by_part(
+    results: List[PartData], searched: str, priority_order: List[str]
+) -> Tuple[List[PartData], List[PartData]]:
+    """
+    Separate the results for the same part from those for another one.
+
+    A search for "LM358" can give LM358DR from one source and LM358P from the next.
+    Merged, that would be one part with the order numbers of two.
+
+    The part is the one whose MPN or order number was searched, or else the one from
+    the source with the highest priority.
+
+    Returns:
+        (results for the part, results for other parts)
+    """
+    if not results:
+        return [], []
+
+    wanted = searched.strip().lower()
+
+    def rank(result: PartData):
+        exact = wanted in (result.mpn.lower(), str(result.supplier_sku).lower())
+        known = result.source in priority_order
+        return (
+            not exact,
+            priority_order.index(result.source) if known else len(priority_order),
+        )
+
+    def key(result: PartData) -> str:
+        return "".join(c for c in strip_suffixes(result.mpn) if c.isalnum())
+
+    part = key(min(results, key=rank))
+    return (
+        [result for result in results if key(result) == part],
+        [result for result in results if key(result) != part],
+    )
 
 
 def merge_part_data(

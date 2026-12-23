@@ -13,6 +13,18 @@ from .base import BaseApiClient, PartData, PriceBreak, PartParameter, ApiError
 logger = logging.getLogger("inventree_smart_parts.api.mouser")
 
 
+def _parse_price(text: str) -> float:
+    """Read a price such as "$1,234.56", "1.234,56 €" or "0,123 €"."""
+    digits = "".join(c for c in text if c.isdigit() or c in ".,")
+    decimal = max(digits.rfind("."), digits.rfind(","))
+    if decimal >= 0 and digits.count(digits[decimal]) == 1:
+        whole, fraction = digits[:decimal], digits[decimal + 1 :]
+    else:  # a mark that occurs twice separates thousands: 1,234,567
+        whole, fraction = digits, ""
+    whole = whole.replace(".", "").replace(",", "")
+    return float(f"{whole or 0}.{fraction or 0}")
+
+
 class MouserClient(BaseApiClient):
     """Client for the Mouser Electronics Search API v2."""
 
@@ -67,10 +79,10 @@ class MouserClient(BaseApiClient):
             logger.info(f"[Mouser] No results found for MPN: {mpn}")
             return None
 
-        # Find the best match – prefer exact MPN match
         best_match = self._find_best_match(parts, mpn)
         if best_match is None:
-            best_match = parts[0]
+            logger.info(f"[Mouser] None of the results matches MPN: {mpn}")
+            return None
 
         return self._parse_part(best_match, mpn)
 
@@ -78,15 +90,15 @@ class MouserClient(BaseApiClient):
         """Find the part with the closest MPN match."""
         mpn_lower = mpn.lower().strip()
 
-        # First pass: exact manufacturer part number match
+        # First pass: exact manufacturer or Mouser part number
         for part in parts:
-            mfr_pn = part.get("ManufacturerPartNumber", "").lower().strip()
-            if mfr_pn == mpn_lower:
-                return part
+            for key in ("ManufacturerPartNumber", "MouserPartNumber"):
+                if (part.get(key) or "").lower().strip() == mpn_lower:
+                    return part
 
         # Second pass: manufacturer part number contains the search term
         for part in parts:
-            mfr_pn = part.get("ManufacturerPartNumber", "").lower().strip()
+            mfr_pn = (part.get("ManufacturerPartNumber") or "").lower().strip()
             if mpn_lower in mfr_pn:
                 return part
 
@@ -99,19 +111,8 @@ class MouserClient(BaseApiClient):
         for pb in raw.get("PriceBreaks", []):
             try:
                 qty = int(pb.get("Quantity", 0))
-                # Price comes as string like "€1.23" or "$1.23"
-                price_str = pb.get("Price", "0")
+                price = _parse_price(pb.get("Price", "0"))
                 currency = pb.get("Currency", "EUR")
-                # Strip currency symbols and whitespace
-                price_clean = "".join(c for c in price_str if c.isdigit() or c in ".,")
-                # Handle European comma-as-decimal
-                if "," in price_clean and "." not in price_clean:
-                    price_clean = price_clean.replace(",", ".")
-                elif "," in price_clean and "." in price_clean:
-                    price_clean = price_clean.replace(",", "")
-
-                price = float(price_clean) if price_clean else 0.0
-
                 if qty > 0 and price > 0:
                     price_breaks.append(
                         PriceBreak(

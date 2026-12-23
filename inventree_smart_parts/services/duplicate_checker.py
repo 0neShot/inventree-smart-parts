@@ -85,11 +85,11 @@ def check_duplicate(mpn: str, manufacturer: str = "") -> DuplicateResult:
             confidence=0.9,
         )
 
-    base = _strip_suffixes(mpn)
+    base = strip_suffixes(mpn)
     similar = [
         match
         for match in candidates.filter(MPN__istartswith=base)
-        if _strip_suffixes(match.MPN) == base
+        if strip_suffixes(match.MPN) == base
     ]
     if similar:
         return result(best(similar), "fuzzy_mpn", 0.7)
@@ -114,7 +114,7 @@ def check_duplicates_batch(mpn_list: List[str]) -> Dict[str, DuplicateResult]:
 _SUFFIXES = ("-ND", "-TR", "-CT", "/NOPB", "-REEL", "-TUBE", "-BULK", "#PBF", "-PBF")
 
 
-def _strip_suffixes(mpn: str) -> str:
+def strip_suffixes(mpn: str) -> str:
     """Strip common ordering suffixes from MPNs."""
     result = mpn.strip().upper()
     while suffix := next((s for s in _SUFFIXES if result.endswith(s)), None):
