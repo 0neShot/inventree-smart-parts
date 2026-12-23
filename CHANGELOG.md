@@ -5,6 +5,7 @@ All notable changes to SmartParts are documented in this file.
 ## [Unreleased]
 
 ### Added
+- Language models can use SmartParts through the plugin [inventree-mcp](https://github.com/inventree/inventree-mcp): look up and import a part, check an existing one, receive stock, and make a BOM orderable. An import needs the code of a lookup, and a category that is not certain has to be chosen first. Every call is in Recent Activity with its user. The same as an API: `api/v1/part-lookup/`, `part-import/`, `part-check/` and `receive-stock/`. (#70)
 - "All distributors" in InvenTree's import dialog searches every distributor at once and creates the supplier parts of all that have the part. (#57)
 - InvenTree's import dialog shows the category that SmartParts found on each hit and fills it in, before anything is imported. Any other choice is kept and learned for the next parts. The mapping is also learned when an imported part is moved to another category in InvenTree; that needs "Enable event integration". (#58)
 - InvenTree's own dialog "Import from Supplier" searches the distributors that are enabled and have their keys, and shows all hits instead of only the best one. It creates a new part, or adds manufacturer and supplier part to an existing one from its supplier tab. (#42)

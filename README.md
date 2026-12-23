@@ -135,6 +135,28 @@ SmartParts contains a robust Keyboard Wedge parsing pipeline designed to interpr
 
 ---
 
+## 🤖 Language Models (MCP)
+
+With the plugin [inventree-mcp](https://github.com/inventree/inventree-mcp), a language model such as Claude can work with SmartParts:
+
+1. Install `inventree-mcp` like any other plugin, turn it on and restart the server. SmartParts adds its tools by itself.
+2. Turn off its setting **Read Only** if the model may also create something. Without that, it can only search and check.
+3. Create an API token for each user and connect the client to `https://<your-server>/plugin/inventree-mcp/mcp/`, as the README of inventree-mcp describes.
+
+| Tool | What it does |
+| :--- | :--- |
+| `smartparts_find_part` | Searches the distributors and shows what an import would create |
+| `smartparts_import_part` | Creates that part. Needs the code from `smartparts_find_part` |
+| `smartparts_check_part` | Finds missing parameters, wrong units, duplicates and missing suppliers of a part |
+| `smartparts_receive_stock` | Books new stock at a location |
+| `smartparts_check_bom`, `smartparts_complete_bom` | Which parts of an assembly cannot be ordered, and adds those of direct suppliers |
+| `smartparts_find_offers`, `smartparts_add_offers` | Searches order numbers for a part and adds the chosen ones |
+| `smartparts_list_direct_suppliers`, `smartparts_set_direct_supplier` | Manufacturers that sell their parts themselves |
+
+A tool can do what the roles of the user allow, and nothing more. Every call is in **Recent Activity** with the user and "MCP".
+
+---
+
 ## ⚙️ Configuration Reference
 
 Configure settings in **InvenTree Settings → Admin Center → Plugins → SmartParts**.
