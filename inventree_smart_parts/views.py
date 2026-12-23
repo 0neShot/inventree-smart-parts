@@ -640,6 +640,13 @@ def create_part(request):
             "source_image_urls": source_image_urls,
         }
 
+    if body.get("all_parameters"):
+        part_data.raw_data["all_parameters"] = [
+            PartParameter(p.get("name", ""), p.get("value", ""), p.get("unit", ""))
+            for p in body["all_parameters"]
+            if p.get("name")
+        ]
+
     # If no supplier_data but we have direct supplier info
     if not supplier_data and body.get("supplier_name"):
         part_data.supplier_name = body.get("supplier_name", "")

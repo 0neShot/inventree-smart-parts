@@ -341,15 +341,21 @@ class SmartPartsPlugin(
 
     def process_event(self, event, *args, **kwargs):
         """
-        Make a new part of a direct supplier orderable, and learn the category of
-        a part that was moved. Runs in the worker.
+        Make a new part of a direct supplier orderable. If a part was moved, learn
+        its category and add the parameters of it. Runs in the worker.
         """
-        from .services import category_learning, direct_suppliers, part_search
+        from .services import (
+            category_learning,
+            category_parameters,
+            direct_suppliers,
+            part_search,
+        )
 
         if event == "part_part.saved":
             category_learning.learn_from_move(
                 kwargs.get("id"), part_search.default_category_id(self)
             )
+            category_parameters.fill_after_move(self, kwargs.get("id"))
         else:
             direct_suppliers.complete_new(kwargs.get("id"))
 
