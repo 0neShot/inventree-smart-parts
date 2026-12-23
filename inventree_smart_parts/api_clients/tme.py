@@ -28,6 +28,10 @@ logger = logging.getLogger("inventree_smart_parts.api.tme")
 _BASE_URL = "https://api.tme.eu"
 
 
+# Hits of a search to get prices, files and parameters for
+MAX_HITS = 10
+
+
 class TMEClient(BaseApiClient):
     """
     Client for the TME REST API v2.0 using OAuth 2.0 Bearer authentication.
@@ -82,31 +86,33 @@ class TMEClient(BaseApiClient):
         """
         Search TME for a part by MPN and enrich with prices, files, and parameters.
         """
-        if not self.token or not self.secret:
-            raise ApiAuthError("TME API token and/or secret are not configured")
-
-        logger.info(f"[TME] Searching for MPN: {mpn}")
-
-        # Step 1 – search
-        symbol = self._search_symbol(mpn)
-        if not symbol:
+        best = _find_best_symbol(self._find_products(mpn), mpn)
+        if not best:
             logger.info(f"[TME] No results for MPN: {mpn}")
             return None
+        return self._enrich([best], mpn)[0]
 
-        symbol_name = symbol.get("symbol", "")
+    def search(self, term: str) -> List[PartData]:
+        return self._enrich(self._find_products(term)[:MAX_HITS], term)
 
-        # Steps 2-4 – enrich sequentially
-        prices_data = self._get_prices([symbol_name])
-        files_data = self._get_files([symbol_name])
-        params_data = self._get_parameters([symbol_name])
-
-        return self._build_part_data(
-            symbol=symbol,
-            mpn=mpn,
-            prices_data=prices_data,
-            files_data=files_data,
-            params_data=params_data,
-        )
+    def _enrich(self, products: List[Dict], term: str) -> List[PartData]:
+        """Add prices, files and parameters, with one request each for all products."""
+        if not products:
+            return []
+        symbols = [product.get("symbol", "") for product in products]
+        prices_data = self._get_prices(symbols)
+        files_data = self._get_files(symbols)
+        params_data = self._get_parameters(symbols)
+        return [
+            self._build_part_data(
+                symbol=product,
+                mpn=term,
+                prices_data=prices_data,
+                files_data=files_data,
+                params_data=params_data,
+            )
+            for product in products
+        ]
 
     def test_connection(self) -> Dict[str, Any]:
         """Verify TME API credentials with a minimal search."""
@@ -149,21 +155,20 @@ class TMEClient(BaseApiClient):
 
     # ── API sub-calls ─────────────────────────────────────────────────────────
 
-    def _search_symbol(self, mpn: str) -> Optional[Dict[str, Any]]:
-        """Call /products/search and return the best-matching product element."""
+    def _find_products(self, term: str) -> List[Dict]:
+        """Call /products/search and return the products."""
+        if not self.token or not self.secret:
+            raise ApiAuthError("TME API token and/or secret are not configured")
+
+        logger.info(f"[TME] Searching for: {term}")
         params = {
-            "phrase": mpn,
+            "phrase": term,
             "scope[]": "products",
             "country": self.country,
         }
         data = self._request_v2("GET", "/products/search", params)
 
-        product_list = data.get("data", {}).get("products", {}).get("elements", [])
-        if not product_list:
-            return None
-
-        # Find the best matching symbol
-        return _find_best_symbol(product_list, mpn)
+        return data.get("data", {}).get("products", {}).get("elements") or []
 
     def _get_prices(self, symbols: List[str]) -> Dict[str, Any]:
         """Call /products/data for a list of TME symbols."""

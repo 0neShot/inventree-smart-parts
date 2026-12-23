@@ -1,6 +1,7 @@
 """What an import does to the parts that are already in InvenTree."""
 
 import json
+from dataclasses import replace
 from unittest.mock import patch
 
 from django.contrib.contenttypes.models import ContentType
@@ -203,7 +204,8 @@ class ImportTest(SmartPartsTestCase):
         part = add_part("Amplifier", "LM358")
 
         with patch("inventree_smart_parts.api_clients.LCSCClient") as client:
-            client.return_value.search_by_mpn.return_value = found()
+            part_data = replace(found(), supplier_sku="C7950")
+            client.return_value.search_by_mpn.return_value = part_data
             row = _process_single_row({"mpn": "C7950"}, 1, self.plugin)
 
         self.assertEqual((row.status, row.part_id), ("duplicate", part.pk))

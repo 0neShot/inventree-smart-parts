@@ -5,6 +5,7 @@ All notable changes to SmartParts are documented in this file.
 ## [Unreleased]
 
 ### Added
+- InvenTree's own dialog "Import from Supplier" searches the distributors that are enabled and have their keys, and shows all hits instead of only the best one. It creates a new part, or adds manufacturer and supplier part to an existing one from its supplier tab. (#42)
 - Order Check on the page of an assembly lists the parts of the BOM and its sub-assemblies that cannot be ordered yet, and why. Parts of direct suppliers are added with one click. For the others SmartParts searches the distributors and adds supplier parts with their real order numbers. Also as `api/v1/bom-check/` and `api/v1/find-suppliers/`. (#41)
 - Recent Activity and the activity log show who did something and how: in the browser, with an API token, in a batch or through inventree-mcp. The log can be filtered by user, and also has the parts of a batch, stock and labels from the API, supplier parts from direct suppliers and the Order Check, and changed mapping lists. (#43)
 - Direct suppliers: for a manufacturer that sells its parts itself, such as a sponsor, SmartParts creates the supplier parts with the MPN as SKU, so that they can be ordered. Turn it on under "Direct Supplier" on the company page, which shows first what is missing. New manufacturer parts follow automatically; for those added outside SmartParts, "Enable event integration" has to be on in InvenTree. Also as `api/v1/direct-suppliers/`. (#40)
@@ -15,6 +16,7 @@ All notable changes to SmartParts are documented in this file.
 
 ### Changed
 - Batch imports need InvenTree's background worker. Without it they wait, and the page says so. (#54)
+- Only an exact MPN or order number is used directly. A search for `TFCR` took the first part that contains the text, such as S29GL256P90TFCR10. Now the dashboard and the panel list the similar parts to choose from, the import API returns them as `candidates` and creates nothing, and a batch marks the row as failed and names them. (#53)
 - The default stock label template and the label printer plugin are chosen from a list in the settings instead of entered as an ID and a slug. (#46)
 - The activity log is stored next to InvenTree's configuration, so it survives plugin updates. It is kept for `LOG_RETENTION_DAYS`, by default a year, instead of 500 entries. Only administrators can clear it, which is logged. (#43)
 - All labels are read on the server, with one small module per label format. (#13)

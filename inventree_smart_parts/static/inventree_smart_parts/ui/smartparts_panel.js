@@ -6,6 +6,7 @@
  * rendered inline for full compatibility.
  */
 
+import './candidate_list.js';
 import './scanner_global.js';
 
 export function renderSmartPartsPanel(target, context) {
@@ -98,7 +99,7 @@ export function renderSmartPartsPanel(target, context) {
         el.innerHTML = msg;
     }
 
-    function doSearch(mpn) {
+    function doSearch(mpn, manufacturer) {
         showStatus('⏳ Searching for <strong>' + esc(mpn) + '</strong> across all sources...', 'info');
         const resultsEl = document.getElementById('sp-results');
         if (resultsEl) resultsEl.style.display = 'none';
@@ -109,7 +110,7 @@ export function renderSmartPartsPanel(target, context) {
         fetch(PLUGIN_API, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrf() },
-            body: JSON.stringify({ mpn: mpn })
+            body: JSON.stringify({ mpn, manufacturer })
         })
         .then(r => {
             // Guard: reject non-JSON responses before parsing
@@ -153,6 +154,16 @@ export function renderSmartPartsPanel(target, context) {
         const container = document.getElementById('sp-results');
         if (!container) return;
         container.style.display = 'block';
+
+        if (!data.merged && data.candidates?.length) {
+            document.getElementById('sp-status').style.display = 'none';
+            const card = document.createElement('div');
+            card.style.cssText = 'border:1px solid #e5e7eb;border-radius:10px;padding:16px;background:#fff;color:#374151';
+            card.append(window.SmartPartsCandidateList.create(
+                data, (candidate) => doSearch(candidate.mpn, candidate.manufacturer)));
+            container.replaceChildren(card);
+            return;
+        }
 
         if (!data.merged) {
             showStatus('⚠️ No results found for <strong>' + esc(data.mpn) + '</strong>', 'error');

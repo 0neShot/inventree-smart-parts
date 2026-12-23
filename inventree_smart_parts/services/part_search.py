@@ -6,19 +6,35 @@ API and the batch all use this, so that they find the same.
 """
 
 import logging
-from typing import Dict, List, Optional, Tuple, Union
+from typing import Dict, List, NamedTuple, Optional, Union
 
-from ..api_clients.base import BaseApiClient, PartData
+from ..api_clients.base import ApiError, BaseApiClient, PartData
 from . import mapping_store
 from .category_mapper import fuzzy_match_category
 from .data_merger import merge_part_data, split_by_part
+from .order_check import same_manufacturer
 
 logger = logging.getLogger("inventree_smart_parts.services.search")
 
 SOURCES = ("mouser", "digikey", "lcsc", "element14", "tme")
 
+# Settings without which a source cannot be searched
+_KEYS = {
+    "mouser": ("MOUSER_API_KEY",),
+    "digikey": ("DIGIKEY_CLIENT_ID", "DIGIKEY_CLIENT_SECRET"),
+    "lcsc": (),
+    "element14": ("ELEMENT14_API_KEY",),
+    "tme": ("TME_API_TOKEN", "TME_API_SECRET"),
+}
+
 # What each source answered: the part, None if it has none, or an error message
 SourceResults = Dict[str, Union[PartData, None, str]]
+
+
+class SearchResult(NamedTuple):
+    part: Optional[PartData]  # merged from all sources, None without an exact match
+    sources: SourceResults
+    similar: List[List[PartData]]  # parts to choose from, each with its offers
 
 
 def create_client(plugin, source: str) -> BaseApiClient:
@@ -53,6 +69,27 @@ def create_client(plugin, source: str) -> BaseApiClient:
     raise ValueError(f"Unknown provider: {source}")
 
 
+def is_ready(plugin, source: str) -> bool:
+    """True if the source is enabled and its keys are entered."""
+    return bool(plugin.get_setting(f"{source.upper()}_ENABLED")) and all(
+        plugin.get_setting(key) for key in _KEYS[source]
+    )
+
+
+def search_all(plugin, source: str, term: str) -> List[PartData]:
+    """
+    Return all hits of one source, which can be different parts.
+
+    An error is raised without the keys, so that it can be shown to the user.
+    """
+    try:
+        return create_client(plugin, source).search(term)
+    except Exception as e:
+        message = _without_keys(plugin, str(e) or type(e).__name__)
+        logger.warning(f"Search for {term} at {source} failed: {message}")
+        raise ApiError(message) from None
+
+
 def search_sources(plugin, mpn: str) -> SourceResults:
     """Ask every enabled source for the MPN. Disabled ones are not in the result."""
     results: SourceResults = {}
@@ -80,19 +117,102 @@ def found_parts(results: SourceResults) -> List[PartData]:
     ]
 
 
-def find_part(plugin, mpn: str) -> Tuple[Optional[PartData], SourceResults]:
+def find_part(plugin, mpn: str, manufacturer: str = "") -> SearchResult:
     """
-    Search the MPN and merge what the sources found.
+    Search the MPN or order number and merge what the sources found.
+
+    Only an exact match is used. If there is none, the result has the similar parts
+    instead, and someone has to choose one. The choice is searched with its MPN and
+    manufacturer, because different manufacturers can use the same MPN.
 
     A source that found another part is not merged. It gets an error instead of the
     data, so that nothing of the other part is shown or saved.
     """
-    results = search_sources(plugin, mpn)
+    if manufacturer:
+        results = _search_choice(plugin, mpn, manufacturer)
+    else:
+        results = search_sources(plugin, mpn)
+    parts = found_parts(results)
     priority_order = get_priority(plugin)
-    same, others = split_by_part(found_parts(results), mpn, priority_order)
-    for other in others:
-        results[other.source] = f"found another part: {other.mpn}"
-    return merge_part_data(same, priority_order), results
+
+    if any(part.is_exactly(mpn) for part in parts):
+        same, others = split_by_part(parts, mpn, priority_order)
+        for other in others:
+            results[other.source] = f"found another part: {other.mpn}"
+        return SearchResult(merge_part_data(same, priority_order), results, [])
+
+    hits = []
+    for source, answer in results.items():
+        if isinstance(answer, str):
+            continue  # it would fail again
+        results[source] = None
+        try:
+            hits += search_all(plugin, source, mpn)
+        except ApiError as e:
+            results[source] = str(e)
+    return SearchResult(None, results, _group_similar(hits, mpn, priority_order))
+
+
+def _search_choice(plugin, mpn: str, manufacturer: str) -> SourceResults:
+    """Ask every enabled source for the MPN of this manufacturer."""
+    results: SourceResults = {}
+    for source in SOURCES:
+        if not plugin.get_setting(f"{source.upper()}_ENABLED"):
+            continue
+        try:
+            results[source] = next(
+                (
+                    hit
+                    for hit in search_all(plugin, source, mpn)
+                    if hit.is_exactly(mpn)
+                    and same_manufacturer(hit.manufacturer, manufacturer)
+                ),
+                None,
+            )
+        except ApiError as e:
+            results[source] = str(e)
+    return results
+
+
+def _group_similar(
+    hits: List[PartData], term: str, priority_order: List[str]
+) -> List[List[PartData]]:
+    """
+    Return the hits that contain the term, those for the same part together.
+
+    Distributors also return parts that have nothing to do with the term.
+    """
+
+    def plain(number) -> str:
+        return "".join(c for c in str(number or "").lower() if c.isalnum())
+
+    def rank(hit: PartData) -> int:
+        known = hit.source in priority_order
+        return priority_order.index(hit.source) if known else len(priority_order)
+
+    wanted = plain(term)
+    groups: List[List[PartData]] = []
+    for hit in sorted(hits, key=rank):
+        numbers = (hit.mpn, hit.supplier_sku)
+        if not wanted or not hit.mpn or not any(wanted in plain(n) for n in numbers):
+            continue
+        for group in groups:
+            first = group[0]
+            if first.mpn.lower() == hit.mpn.lower() and (
+                first.manufacturer.lower() == hit.manufacturer.lower()
+                or same_manufacturer(first.manufacturer, hit.manufacturer)
+            ):
+                group.append(hit)
+                break
+        else:
+            groups.append([hit])
+    return sorted(
+        groups,
+        key=lambda group: (
+            not plain(group[0].mpn).startswith(wanted),
+            group[0].mpn.lower(),
+        ),
+    )
 
 
 def match_category(plugin, distributor_category: str) -> Optional[dict]:

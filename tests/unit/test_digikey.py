@@ -52,8 +52,20 @@ def test_parameters_without_a_value_are_left_out(client):
 
 
 def test_part_is_found_by_its_digikey_number(client):
-    assert client.search_by_mpn("296-TEST-2-ND").mpn == "LM358DR"
+    for number in ("296-TEST-2-ND", "296-test-6-nd"):  # reel and Digi-Reel
+        part = client.search_by_mpn(number)
+
+        assert part.mpn == "LM358DR"
+        assert part.is_exactly(number)
+    assert not part.is_exactly("LM358")
 
 
 def test_another_part_is_no_result(client):
     assert client.search_by_mpn("BQ24075RGTR") is None
+
+
+def test_all_hits_once(client):
+    numbers = [hit.supplier_sku for hit in client.search("amplifier")]
+
+    assert "296-TEST-2-ND" in numbers
+    assert len(numbers) == len(set(numbers))

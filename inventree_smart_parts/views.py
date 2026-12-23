@@ -332,6 +332,32 @@ def _results_to_dict(results: dict) -> dict:
     }
 
 
+def _similar_to_dict(similar: list) -> list:
+    """Convert the parts to choose from, see part_search, to JSON."""
+
+    def first(offers, name):
+        return next((value for o in offers if (value := getattr(o, name))), "")
+
+    return [
+        {
+            "mpn": offers[0].mpn,
+            "manufacturer": offers[0].manufacturer,
+            "description": first(offers, "description"),
+            "package": first(offers, "package"),
+            "image_url": first(offers, "image_url"),
+            "offers": [
+                {
+                    "supplier": offer.supplier_name,
+                    "sku": offer.supplier_sku,
+                    "stock": offer.stock_available,
+                }
+                for offer in offers
+            ],
+        }
+        for offers in similar
+    ]
+
+
 def _duplicate_to_dict(duplicate) -> dict:
     return {
         "is_duplicate": True,
@@ -368,6 +394,7 @@ def api_search(request):
     mpn = body.get("mpn", "").strip()
     if not mpn:
         return JsonResponse({"error": "MPN is required"}, status=400)
+    manufacturer = str(body.get("manufacturer") or "").strip()
 
     plugin = _get_plugin()
     if not plugin:
@@ -379,7 +406,7 @@ def api_search(request):
     from .services.category_mapper import get_all_categories_for_ui
     from .services.part_search import find_part, match_category
 
-    merged, found = find_part(plugin, mpn)
+    merged, found, similar = find_part(plugin, mpn, manufacturer)
     results = _results_to_dict(found)
     hits = sum(1 for result in results.values() if result and "error" not in result)
 
@@ -460,6 +487,8 @@ def api_search(request):
         "mpn": mpn,
         "sources": results,
         "merged": merged_dict,
+        # Parts to choose from if there is no exact match
+        "candidates": _similar_to_dict(similar),
         "category_match": category_match,
         "duplicate": dup_info,
         "categories": all_categories,
@@ -474,7 +503,11 @@ def api_search(request):
         request,
         "INFO",
         f"Search complete for {mpn}",
-        f"{hits} source(s) returned data",
+        (
+            f"No exact match, {len(similar)} similar part(s) to choose from"
+            if similar
+            else f"{hits} source(s) returned data"
+        ),
     )
 
     return JsonResponse(response)
@@ -1652,6 +1685,11 @@ def api_v1_import(request):
 
     Body (JSON):
         mpn             str   – required. Manufacturer part number to look up.
+                                Only an exact MPN or order number is used.
+                                Otherwise "found" is false, nothing is created,
+                                and "candidates" has the similar parts.
+        manufacturer    str   – optional. Only the part of this manufacturer, to
+                                choose one of the candidates.
         auto_create     bool  – default false.  Set true to persist the part.
         dry_run         bool  – default false.  If true, forces no DB writes
                                 regardless of auto_create.
@@ -1668,7 +1706,9 @@ def api_v1_import(request):
           "mpn": "...", "found": true, "manufacturer": "...",
           "description": "...", "category_suggestion": {...},
           "duplicate": {...}, "sources_queried": [...],
-          "sources_found": [...], "dry_run": false, "auto_create": false,
+          "sources_found": [...],
+          "candidates": [{"mpn": "...", "manufacturer": "...", "offers": [...]}],
+          "dry_run": false, "auto_create": false,
           "created": false, "action": null, "part_id": null,
           "part_name": null, "message": "", "errors": []
         }
@@ -1695,6 +1735,7 @@ def api_v1_import(request):
     if not mpn:
         return JsonResponse({"error": "mpn is required"}, status=400)
 
+    manufacturer = str(body.get("manufacturer") or "").strip()
     auto_create = bool(body.get("auto_create", False))
     dry_run = bool(body.get("dry_run", False))
     full_response = bool(body.get("full_response", False))
@@ -1723,7 +1764,7 @@ def api_v1_import(request):
     )
     from .services.part_search import find_part, match_category
 
-    merged, found = find_part(plugin, mpn)
+    merged, found, similar = find_part(plugin, mpn, manufacturer)
     results_dict = _results_to_dict(found)
     category_match = match_category(plugin, merged.category) if merged else None
 
@@ -1773,13 +1814,19 @@ def api_v1_import(request):
         "duplicate": dup_info,
         "sources_queried": list(results_dict.keys()),
         "sources_found": sources_found,
+        "candidates": _similar_to_dict(similar),
         "dry_run": dry_run,
         "auto_create": auto_create,
         "created": False,
         "action": None,
         "part_id": None,
         "part_name": None,
-        "message": "",
+        "message": (
+            "No exact match. Search again with the mpn and manufacturer of one of "
+            "the candidates."
+            if similar
+            else ""
+        ),
         "errors": [],
     }
 
