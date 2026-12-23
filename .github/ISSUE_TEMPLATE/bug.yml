@@ -1,0 +1,48 @@
+name: Bug
+description: Something does not work, for example a label scan, distributor data or an import
+labels: [bug]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Barcode or label scan
+        - Distributor data (prices, parameters, images)
+        - Category mapping
+        - CSV or BOM import
+        - User interface
+        - Installation or settings
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can it be reproduced?
+      description: |
+        - Label scan: the scanned text, who printed the label, and the scanner
+        - Distributor data: the distributor, the MPN and a link to the product page
+        - Import: a short example file
+
+        Remove API keys, order numbers and customer data first. Codes on a photo can contain them too.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: SmartParts and InvenTree version
+      placeholder: SmartParts 1.2.0, InvenTree 1.7.7
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error message or log
+      render: text

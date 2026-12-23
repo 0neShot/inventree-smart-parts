@@ -1,18 +1,17 @@
 name: Feature
-description: A new function or an improvement
-title: "Feature: "
+description: A new function or an improvement, including tests, CI and documentation
 labels: [enhancement]
 body:
   - type: textarea
     id: problem
     attributes:
-      label: What are you trying to do, and what is in the way?
+      label: What is missing or in the way?
     validations:
       required: true
   - type: textarea
     id: solution
     attributes:
-      label: What should SmartParts do?
+      label: What should change?
     validations:
       required: true
   - type: textarea
@@ -20,5 +19,4 @@ body:
     attributes:
       label: Done when
       description: Points that a test can check.
-      placeholder: |
-        - [ ] ...
+      placeholder: "- [ ] ..."
