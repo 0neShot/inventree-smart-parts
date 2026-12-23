@@ -447,6 +447,7 @@ def _process_single_row(
     Process a single batch row: search APIs → merge → check dups → create.
     """
     from ..api_clients import MouserClient, DigiKeyClient, LCSCClient
+    from ..services import mapping_store
     from ..services.data_merger import merge_part_data
     from ..services.duplicate_checker import check_duplicate
     from ..services.category_mapper import fuzzy_match_category
@@ -537,16 +538,12 @@ def _process_single_row(
     if cat_source:
         threshold = plugin_instance.get_setting("FUZZY_THRESHOLD") or 65
         default_cat = plugin_instance.get_setting("DEFAULT_CATEGORY") or ""
-        user_synonyms = plugin_instance.get_setting("CATEGORY_SYNONYMS") or "{}"
-        learned_mappings = (
-            plugin_instance.get_setting("LEARNED_CATEGORY_MAPPINGS") or "{}"
-        )
         cat_id, cat_path, score = fuzzy_match_category(
             cat_source,
             threshold,
             default_cat,
-            user_synonyms_json=user_synonyms,
-            learned_mappings_json=learned_mappings,
+            user_synonyms=mapping_store.load(mapping_store.CATEGORY_SYNONYMS),
+            learned_mappings=mapping_store.load(mapping_store.LEARNED_CATEGORIES),
         )
         category_id = cat_id
 

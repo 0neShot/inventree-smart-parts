@@ -28,10 +28,11 @@ Final score formula (0-100):
 Threshold default: 45  (lower than before because scoring is tighter)
 """
 
-import json
 import logging
 import re
 from typing import Dict, List, Optional, Set, Tuple
+
+from . import mapping_store
 
 logger = logging.getLogger("inventree_smart_parts.services.category")
 
@@ -885,40 +886,12 @@ def get_all_categories_for_ui() -> List[Dict]:
 # -----------------------------------------------------------------------------
 
 
-def parse_user_synonyms(json_str: str) -> Dict[str, str]:
-    """
-    Parse the user-supplied synonym JSON string into a normalised dict.
-
-    Expected format (either of):
-        {"MLCC": "Ceramic Capacitor", "MCU": "Microcontroller"}
-        [{"from": "MLCC", "to": "Ceramic Capacitor"}, ...]
-
-    Returns dict mapping lowercase source --- lowercase target.
-    Invalid JSON is logged and silently ignored.
-    """
-    if not json_str or not json_str.strip():
-        return {}
-    try:
-        raw = json.loads(json_str)
-        if isinstance(raw, dict):
-            return {
-                k.lower().strip(): v.lower().strip() for k, v in raw.items() if k and v
-            }
-        if isinstance(raw, list):
-            result = {}
-            for item in raw:
-                if isinstance(item, dict) and item.get("from") and item.get("to"):
-                    result[item["from"].lower().strip()] = item["to"].lower().strip()
-            return result
-    except (json.JSONDecodeError, TypeError) as e:
-        logger.warning(f"[CategoryMapper] Could not parse user synonyms: {e}")
-    return {}
-
-
-def build_synonym_table(user_synonyms_json: str = "") -> Dict[str, str]:
+def build_synonym_table(user_synonyms: Optional[Dict[str, str]] = None) -> Dict:
     """Merge built-in synonyms with user-defined ones (user takes priority)."""
     table = dict(_BUILTIN_SYNONYMS)
-    table.update(parse_user_synonyms(user_synonyms_json))
+    for source, target in (user_synonyms or {}).items():
+        if source and target:
+            table[source.lower().strip()] = str(target).lower().strip()
     return table
 
 
@@ -1046,8 +1019,8 @@ def fuzzy_match_category(
     distributor_category: str,
     threshold: int = 60,
     default_category_name: str = "",
-    user_synonyms_json: str = "",
-    learned_mappings_json: str = "",
+    user_synonyms: Optional[Dict[str, str]] = None,
+    learned_mappings: Optional[Dict[str, str]] = None,
 ) -> Tuple[Optional[int], str, int]:
     """
     Find the best matching InvenTree category for a distributor category string.
@@ -1057,8 +1030,8 @@ def fuzzy_match_category(
                                (e.g., "Semiconductors > Voltage Regulators")
         threshold:             Minimum confidence score (0-100) to accept.
         default_category_name: Fallback category name if no match found.
-        user_synonyms_json:    JSON string of user-defined synonyms from settings.
-        learned_mappings_json: JSON string of learned mappings from settings.
+        user_synonyms:         User-defined synonyms.
+        learned_mappings:      Learned mappings.
                                Keys are exact distributor category strings;
                                values are InvenTree category path strings.
                                A match here returns 100% confidence immediately.
@@ -1077,38 +1050,32 @@ def fuzzy_match_category(
         threshold = 60
 
     # -- Step 0: Check Learned Mappings (absolute override) --
-    if learned_mappings_json:
-        try:
-            learned: Dict[str, str] = json.loads(learned_mappings_json)
-            if isinstance(learned, dict) and distributor_category in learned:
-                target_path = learned[distributor_category]
-                target_norm = _normalize_path(target_path)
-                # Resolve to an actual category ID (separator-independent comparison)
-                categories = get_category_tree()
-                for cat in categories:
-                    if (
-                        _normalize_path(cat["full_path"]) == target_norm
-                        or _normalize_path(cat["name"]) == target_norm
-                    ):
-                        logger.info(
-                            f"Category matched via Learned Mapping: "
-                            f"'{distributor_category}' -> '{cat['full_path']}'"
-                        )
-                        return (cat["id"], cat["full_path"], 100)
-                # Path stored but category no longer exists -- log and continue
-                logger.warning(
-                    f"Learned mapping for '{distributor_category}' points to "
-                    f"'{target_path}' which was not found in InvenTree categories. "
-                    f"Falling back to fuzzy match."
+    target_path = (learned_mappings or {}).get(distributor_category)
+    if target_path:
+        target_norm = _normalize_path(str(target_path))
+        # Resolve to an actual category ID (separator-independent comparison)
+        for cat in get_category_tree():
+            if target_norm in (
+                _normalize_path(cat["full_path"]),
+                _normalize_path(cat["name"]),
+            ):
+                logger.info(
+                    f"Category matched via Learned Mapping: "
+                    f"'{distributor_category}' -> '{cat['full_path']}'"
                 )
-        except (json.JSONDecodeError, Exception) as e:
-            logger.debug(f"Could not parse learned_mappings_json: {e}")
+                return (cat["id"], cat["full_path"], 100)
+        # Path stored but category no longer exists -- log and continue
+        logger.warning(
+            f"Learned mapping for '{distributor_category}' points to "
+            f"'{target_path}' which was not found in InvenTree categories. "
+            f"Falling back to fuzzy match."
+        )
 
     categories = get_category_tree()
     if not categories:
         return _get_default_category(default_category_name)
 
-    synonyms = build_synonym_table(user_synonyms_json)
+    synonyms = build_synonym_table(user_synonyms)
 
     # Parse the distributor category into path segments and strip noise
     dist_parts_raw = [
@@ -1338,17 +1305,15 @@ def _normalize_path(path: str) -> str:
 def learn_category_mapping(
     distributor_category: str,
     chosen_category_path: str,
-    plugin,
 ) -> bool:
     """
-    Persist a manual category correction into LEARNED_CATEGORY_MAPPINGS.
+    Remember a manual category correction for future imports.
 
     Args:
         distributor_category:  The raw distributor category string
                                (e.g. "Semiconductors > Voltage Regulators").
         chosen_category_path:  The InvenTree category path the user actually chose
                                (e.g. "Power > LDO Regulators").
-        plugin:                The live InvenTree plugin instance with get/set_setting.
 
     Returns:
         True on success, False on error.
@@ -1356,20 +1321,9 @@ def learn_category_mapping(
     if not distributor_category or not chosen_category_path:
         return False
     try:
-        current_json = plugin.get_setting("LEARNED_CATEGORY_MAPPINGS") or "{}"
-        mappings: Dict[str, str] = json.loads(current_json)
-        if not isinstance(mappings, dict):
-            mappings = {}
-
-        if mappings.get(distributor_category) == chosen_category_path:
-            logger.debug(
-                f"Learned mapping already correct: '{distributor_category}' --- '{chosen_category_path}'"
-            )
-            return True  # already up-to-date
-
-        mappings[distributor_category] = chosen_category_path
-        plugin.set_setting(
-            "LEARNED_CATEGORY_MAPPINGS", json.dumps(mappings, ensure_ascii=False)
+        mapping_store.update(
+            mapping_store.LEARNED_CATEGORIES,
+            lambda mappings: {**mappings, distributor_category: chosen_category_path},
         )
         logger.info(
             f"Learned category mapping saved: '{distributor_category}' --- '{chosen_category_path}'"
@@ -1386,7 +1340,9 @@ def learn_category_mapping(
 
 
 def debug_match(
-    distributor_category: str, top_n: int = 5, user_synonyms_json: str = ""
+    distributor_category: str,
+    top_n: int = 5,
+    user_synonyms: Optional[Dict[str, str]] = None,
 ) -> List[Dict]:
     """
     Return the top-N scored candidates for a distributor category string.
@@ -1397,7 +1353,7 @@ def debug_match(
         debug_match("Semiconductors > Power > LDO Regulators")
     """
     categories = get_category_tree()
-    synonyms = build_synonym_table(user_synonyms_json)
+    synonyms = build_synonym_table(user_synonyms)
     dist_parts_raw = [
         p.strip() for p in re.split(r"[>/|]", distributor_category) if p.strip()
     ]

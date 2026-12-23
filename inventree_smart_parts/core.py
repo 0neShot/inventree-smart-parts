@@ -168,42 +168,6 @@ class SmartPartsPlugin(
             ),
             "default": "Uncategorized",
         },
-        "CATEGORY_SYNONYMS": {
-            "name": "Category Synonym Map (JSON)",
-            "description": (
-                "Custom synonym pairs to improve category matching. "
-                "JSON object: keys are distributor terms, values are your InvenTree equivalents. "
-                'Example: {"MLCC": "Ceramic Capacitor", "MCU": "Microcontroller"}'
-            ),
-            "default": "{}",
-        },
-        "LEARNED_CATEGORY_MAPPINGS": {
-            "name": "Learned Category Mappings (JSON)",
-            "description": (
-                "Auto-populated by the plugin when you manually correct a category during import. "
-                "Each key is the exact distributor category string; each value is the InvenTree "
-                "category path you chose. Acts as a 100%% confidence override – edit or delete "
-                "entries here to fix incorrect learning. "
-                'Example: {"Semiconductors > Voltage Regulators": "Power > LDO Regulators"}'
-            ),
-            "default": "{}",
-        },
-        "LEARNED_PARAMETER_MAPPINGS": {
-            "name": "Learned Parameter Mappings (JSON)",
-            "description": (
-                "JSON dictionary mapping raw distributor parameter names to canonical names. "
-                'Example: {"ic mounting": "Mounting Type", "capacitance - value": "Capacitance"}'
-            ),
-            "default": "{}",
-        },
-        "TRACKED_UNKNOWN_PARAMETERS": {
-            "name": "Tracked Unknown Parameters (JSON)",
-            "description": (
-                "Automatically populated with unknown parameter names and their frequency counts. "
-                "Map these in Learned Parameter Mappings to standardize them."
-            ),
-            "default": "{}",
-        },
         # ── Duplicate Handling ──
         "DUPLICATE_ACTION": {
             "name": "Duplicate Part Action",
