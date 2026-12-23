@@ -43,3 +43,9 @@ keys, order numbers and customer data removed.
 - Merge to `main` only through a pull request with a green "CI passed" check.
 - Add user-visible changes to `CHANGELOG.md` under "Unreleased". The version
   only changes when a release is made, not with every pull request.
+
+## New InvenTree versions
+
+The workflow "New InvenTree release" looks once a day for a new stable version
+and tests the plugin only if there is one. You can also start it by hand on the
+Actions tab.
