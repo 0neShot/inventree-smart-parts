@@ -686,6 +686,7 @@ def create_part(request):
         update_existing=update_existing,
         existing_part_id=existing_part_id,
         auto_create_companies=plugin.get_setting("AUTO_CREATE_MANUFACTURERS"),
+        overwrite_parameters=True,  # the user has reviewed them in the editor
     )
 
     _log_activity(
@@ -807,6 +808,7 @@ def api_get_part(request, part_id: int):
         from company.models import ManufacturerPart, SupplierPart, SupplierPriceBreak
         from common.models import Parameter
         from django.contrib.contenttypes.models import ContentType
+        from .services.parameter_normalizer import is_number, normalize_parameter
 
         part = Part.objects.get(pk=part_id)
         part_type = ContentType.objects.get_for_model(part)
@@ -837,11 +839,17 @@ def api_get_part(request, part_id: int):
         for p in Parameter.objects.filter(
             model_type=part_type, model_id=part.pk
         ).select_related("template"):
+            # In the same form as the distributor values it is compared with
+            normalized = normalize_parameter(
+                p.template.name, p.data or "", p.template.units or ""
+            )
+            if not normalized.normalized and not is_number(normalized.value):
+                normalized.unit = ""  # a text such as "±1%" holds its own unit
             parameters.append(
                 {
-                    "name": p.template.name,
-                    "value": p.data or "",
-                    "unit": getattr(p.template, "units", "") or "",
+                    "name": normalized.name,
+                    "value": normalized.value,
+                    "unit": normalized.unit,
                 }
             )
 
@@ -1671,7 +1679,10 @@ def api_v1_import(request):
         dry_run         bool  – default false.  If true, forces no DB writes
                                 regardless of auto_create.
         update_existing mixed – null (default) = use plugin's DUPLICATE_ACTION
-                                setting; true/false = explicit override.
+                                setting; true = update; false = leave the
+                                existing part alone. A duplicate is never
+                                created: the action is then "skipped" and
+                                part_id is the existing part.
         full_response   bool  – default false.  When true, includes the full
                                 merged PartData, per-source dicts, and parameters.
 
@@ -1834,21 +1845,28 @@ def api_v1_import(request):
 
     # ── Part creation (only if requested and not dry_run) ────────────
     if auto_create and not dry_run and merged is not None:
-        from .services.part_creator import create_part_from_data
+        from .services.part_creator import CreationResult, create_part_from_data
 
-        existing_part_id = None
-        if dup_info and dup_info["is_duplicate"] and effective_update_existing:
-            existing_part_id = dup_info["part_id"]
+        if dup_info["is_duplicate"] and not effective_update_existing:
+            creation_result = CreationResult(
+                success=True,
+                action="skipped",
+                part_id=dup_info["part_id"],
+                part_name=dup_info["part_name"],
+                message=f"'{dup_info['part_name']}' already exists, nothing changed.",
+            )
+        else:
+            creation_result = create_part_from_data(
+                part_data=merged,
+                category_id=category_match["id"] if category_match else None,
+                update_existing=effective_update_existing,
+                existing_part_id=dup_info.get("part_id"),
+                auto_create_companies=plugin.get_setting("AUTO_CREATE_MANUFACTURERS"),
+            )
 
-        creation_result = create_part_from_data(
-            part_data=merged,
-            category_id=category_match["id"] if category_match else None,
-            update_existing=effective_update_existing,
-            existing_part_id=existing_part_id,
-            auto_create_companies=plugin.get_setting("AUTO_CREATE_MANUFACTURERS"),
+        response["created"] = (
+            creation_result.success and creation_result.action != "skipped"
         )
-
-        response["created"] = creation_result.success
         response["action"] = creation_result.action
         response["part_id"] = creation_result.part_id
         response["part_name"] = creation_result.part_name

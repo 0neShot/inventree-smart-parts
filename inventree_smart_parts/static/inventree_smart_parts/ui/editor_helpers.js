@@ -50,8 +50,8 @@ function mergeParams(apiParams, dbParams) {
     const db = dbMap[key];
     let status = 'existing', dbVal = null;
     if (!db) { status = 'new'; }
-    else if (String(p.value).trim() !== String(db.value).trim()) {
-      status = 'changed'; dbVal = db.value;
+    else if (String(p.value).trim() !== String(db.value).trim() || (p.unit || '') !== (db.unit || '')) {
+      status = 'changed'; dbVal = `${db.value} ${db.unit || ''}`.trim();
     }
     rows.push({ name: p.name, value: p.value, unit: p.unit || '', status, dbVal, manual: false });
   });
@@ -366,14 +366,11 @@ function loadCategoryParameters(catId) {
     if (!tbody) return;
 
     // Accepted rows from the category filter (distributor parameters)
-    const acceptedRows = accepted.map(p => ({
-      name: p.name,
-      value: p.value,
-      unit: p.unit || '',
-      status: 'new',
-      dbVal: null,
-      manual: false,
-    }));
+    // that are compared with the part again, so a changed value stays marked.
+    // A row that only the part has (dbRows) is not replaced.
+    const dbNames = new Set(dbRows.map(p => p.name.toLowerCase()));
+    const acceptedRows = mergeParams(accepted, _existingData?.parameters)
+      .filter(p => p.status !== 'db_only' && !dbNames.has(p.name.toLowerCase()));
 
     // Merge: accepted API rows + existing DB rows + user manual rows
     const mergedRows = [

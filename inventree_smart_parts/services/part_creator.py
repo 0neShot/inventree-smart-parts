@@ -82,6 +82,7 @@ def create_part_from_data(
     update_existing: bool = False,
     existing_part_id: Optional[int] = None,
     auto_create_companies: bool = True,
+    overwrite_parameters: bool = False,
 ) -> CreationResult:
     """
     Create or update an InvenTree Part from merged PartData.
@@ -97,6 +98,8 @@ def create_part_from_data(
         update_existing: Whether to update an existing part
         existing_part_id: ID of existing part to update
         auto_create_companies: Auto-create manufacturer/supplier companies
+        overwrite_parameters: Replace parameter values the part already has. Only
+            for values a user has reviewed, as in the dashboard editor.
 
     Returns:
         CreationResult with details of what was created
@@ -205,13 +208,16 @@ def create_part_from_data(
                     part,
                     part_data.parameters,
                     category_id=category_id,
+                    overwrite=overwrite_parameters,
                 )
                 result.dropped_parameters = dropped
 
             # ── Step 5: Media Import (Image & Datasheet) ──
             from .image_handler import auto_import_media, attach_datasheet_to_part
 
-            if part_data.image_url or part_data.raw_data.get("source_image_urls"):
+            if part.image:
+                logger.debug(f"Part {part.pk} keeps its image")
+            elif part_data.image_url or part_data.raw_data.get("source_image_urls"):
                 img_result = auto_import_media(part, part_data)
                 if img_result.success:
                     logger.info(f"Image: {img_result.message}")
@@ -675,6 +681,7 @@ def _create_parameters(
     part,
     parameters: List[Any],
     category_id: Optional[int] = None,
+    overwrite: bool = False,
 ) -> List[Dict]:
     """Create Parameter entries for the Part.
 
@@ -687,10 +694,8 @@ def _create_parameters(
     part's InvenTree category hierarchy are persisted. Parameters excluded
     solely by this rule are collected in the returned audit list.
 
-    User-managed parameters that already exist on the part are never deleted
-    or overwritten (``update_or_create`` only sets ``data`` on new rows;
-    existing user edits are preserved because we key on ``template`` and
-    only supply defaults, not forced updates).
+    Parameters that already exist on the part are never deleted. Their values
+    are kept as well, unless ``overwrite`` is set.
 
     Returns:
         List of dropped-parameter audit dicts
@@ -714,7 +719,9 @@ def _create_parameters(
     from .parameter_normalizer import (
         is_parameter_ignored,
         load_learned_parameters,
-        normalize_parameter_list,
+        normalize_parameter,
+        parameter_text,
+        same_quantity,
     )
 
     learned = load_learned_parameters()
@@ -743,10 +750,7 @@ def _create_parameters(
         try:
             from part.models import PartCategory
             from ..core import get_resolved_category_templates
-            from .parameter_normalizer import (
-                filter_parameters_by_category,
-                normalize_parameter_list,
-            )
+            from .parameter_normalizer import filter_parameters_by_category
 
             category = PartCategory.objects.get(pk=category_id)
             resolved_templates = get_resolved_category_templates(category)
@@ -806,26 +810,30 @@ def _create_parameters(
     # ── Persist accepted parameters ──────────────────────────────────────────
     for param in clean_params:
         try:
-            # Get or create the parameter template
+            value, unit = str(param.value).strip(), getattr(param, "unit", "") or ""
+            if not getattr(param, "manual", False):
+                normalized = normalize_parameter(param.name, value, unit)
+                value, unit = normalized.value, normalized.unit
+
             template, _ = ParameterTemplate.objects.get_or_create(
                 name=param.name,
-                defaults={
-                    "units": param.unit if hasattr(param, "unit") and param.unit else ""
-                },
+                defaults={"units": unit},
             )
+            existing = Parameter.objects.filter(
+                model_type=part_type, model_id=part.pk, template=template
+            ).first()
+            if existing and (
+                not overwrite
+                or same_quantity(existing.data, template.units, value, unit)
+            ):
+                continue
 
-            # Create or update the parameter value for this part.
-            # update_or_create keys on (model_type, model_id, template) and only
-            # supplies "data" as a *default* — if the row already exists with a
-            # user-edited value, Django will NOT overwrite it because we use
-            # defaults (not forced kwargs).  This preserves manual user edits.
-            Parameter.objects.update_or_create(
-                model_type=part_type,
-                model_id=part.pk,
-                template=template,
-                defaults={"data": str(param.value).strip()[:2000]},
+            parameter = existing or Parameter(
+                model_type=part_type, model_id=part.pk, template=template
             )
-            logger.debug(f"Parameter {param.name}={param.value} for Part {part.pk}")
+            parameter.data = parameter_text(value, unit, template.units)[:500]
+            parameter.save()
+            logger.debug(f"Parameter {template.name}={parameter.data} for {part.pk}")
         except Exception as e:
             logger.warning(f"Failed to create parameter {param.name}: {e}")
 

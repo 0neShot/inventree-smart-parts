@@ -464,20 +464,17 @@ def _process_single_row(
         return result
 
     # ── Step 1: Check duplicates ──
-    dup_action = plugin_instance.get_setting("DUPLICATE_ACTION")
+    update_existing = plugin_instance.get_setting("DUPLICATE_ACTION") == "update"
     dup_result = check_duplicate(mpn, row.get("manufacturer", ""))
 
-    if dup_result.is_duplicate:
-        if dup_action == "skip":
-            result.status = "duplicate"
-            result.message = f"Duplicate: exists as '{dup_result.existing_part_name}'"
-            result.part_id = dup_result.existing_part_id
-            return result
-        elif dup_action == "ask":
-            result.status = "duplicate"
-            result.message = f"Duplicate found: '{dup_result.existing_part_name}' – skipped in batch mode"
-            result.part_id = dup_result.existing_part_id
-            return result
+    def skip_duplicate():
+        result.status = "duplicate"
+        result.message = f"Duplicate: exists as '{dup_result.existing_part_name}'"
+        result.part_id = dup_result.existing_part_id
+        return result
+
+    if dup_result.is_duplicate and not update_existing:
+        return skip_duplicate()
 
     # ── Step 2: Search APIs ──
     api_results = []
@@ -533,6 +530,12 @@ def _process_single_row(
     if row.get("description"):
         merged.description = row["description"]
 
+    # The row can hold a supplier number, so check the MPN that was found as well
+    if not dup_result.is_duplicate:
+        dup_result = check_duplicate(merged.mpn, merged.manufacturer)
+        if dup_result.is_duplicate and not update_existing:
+            return skip_duplicate()
+
     # ── Step 4: Map category ──
     category_id = None
     cat_from_row = row.get("category", "")
@@ -551,14 +554,11 @@ def _process_single_row(
         category_id = cat_id
 
     # ── Step 5: Create part ──
-    update_existing = dup_action == "update" and dup_result.is_duplicate
-    existing_id = dup_result.existing_part_id if update_existing else None
-
     creation = create_part_from_data(
         part_data=merged,
         category_id=category_id,
         update_existing=update_existing,
-        existing_part_id=existing_id,
+        existing_part_id=dup_result.existing_part_id,
         auto_create_companies=plugin_instance.get_setting("AUTO_CREATE_MANUFACTURERS"),
     )
 
