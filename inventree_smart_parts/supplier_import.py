@@ -15,10 +15,19 @@ from plugin.mixins import SupplierMixin, supplier
 from .api_clients.base import PartData
 from .services import direct_suppliers, order_check, part_creator
 from .services.activity_logger import log_activity
+from .services.category_mapper import learn_category_mapping
 from .services.creator import add_creation_note
 from .services.data_merger import merge_part_data
 from .services.parameter_normalizer import normalize_parameter, parameter_text
-from .services.part_search import SOURCES, is_ready, search_all
+from .services.part_search import (
+    SOURCES,
+    default_category_id,
+    get_priority,
+    is_ready,
+    match_category,
+    search_all,
+    search_everywhere,
+)
 
 # As the clients name the suppliers
 NAMES = {
@@ -28,6 +37,9 @@ NAMES = {
     "element14": "Farnell / element14",
     "tme": "TME",
 }
+
+# The entry that asks all of them
+ALL = "all"
 
 
 class SupplierImportMixin(SupplierMixin):
@@ -39,55 +51,118 @@ class SupplierImportMixin(SupplierMixin):
         self.SETTINGS.pop("SUPPLIER", None)
 
     def get_suppliers(self) -> list:
-        return [
+        suppliers = [
             supplier.Supplier(slug=source, name=NAMES[source])
             for source in SOURCES
             if is_ready(self, source)
         ]
+        if len(suppliers) > 1:
+            suppliers.insert(0, supplier.Supplier(slug=ALL, name="All distributors"))
+        return suppliers
 
     def get_search_results(self, supplier_slug: str, term: str) -> list:
         term = term.strip()
-        hits = [
-            hit
-            for hit in search_all(self, supplier_slug, term)
-            if hit.supplier_sku and hit.mpn
+        parts = [
+            offers
+            for offers in self._search(supplier_slug, term)
+            if offers[0].supplier_sku and offers[0].mpn
         ]
-        imported = _imported_parts(hits)
-        results = [
-            supplier.SearchResult(
-                sku=hit.supplier_sku,
-                id=f"{hit.supplier_sku}|{hit.mpn}",
-                name=hit.name or hit.mpn,
-                exact=term.lower() in (hit.mpn.lower(), hit.supplier_sku.lower()),
-                description=hit.description,
-                price=_price(hit),
-                link=hit.supplier_url,
-                image_url=hit.image_url,
-                # InvenTree offers no import for these. A part that only lacks this
-                # supplier part must not be named here.
-                existing_part=imported.get(hit.supplier_sku.lower()),
+        imported = _imported_parts([offer for offers in parts for offer in offers])
+        results = []
+        for offers in parts:
+            hit = offers[0]
+            existing = [
+                imported.get((offer.supplier_name.lower(), offer.supplier_sku.lower()))
+                for offer in offers
+            ]
+            category = self._find_category(
+                next((offer.category for offer in offers if offer.category), "")
             )
-            for hit in hits
-        ]
+            # It decides about the parameters, so it is shown before the import
+            path = category["path"] if category else "not found"
+            text = [f"Category: {path}", hit.description]
+            if supplier_slug == ALL:
+                number, name = hit.mpn, hit.manufacturer
+                hit_id = [hit.mpn, hit.manufacturer]
+                text.insert(1, ", ".join(offer.supplier_name for offer in offers))
+            else:
+                number, name = hit.supplier_sku, hit.name or hit.mpn
+                hit_id = [hit.supplier_sku, hit.mpn]
+            results.append(
+                supplier.SearchResult(
+                    sku=number,
+                    # import_dialog.js reads the category from it
+                    id="|".join([*hit_id, str(category["id"] if category else "")]),
+                    name=name,
+                    exact=any(offer.is_exactly(term) for offer in offers),
+                    description=" · ".join(filter(None, text)),
+                    price=_price(hit),
+                    link=hit.supplier_url,
+                    image_url=next((o.image_url for o in offers if o.image_url), ""),
+                    # InvenTree offers no import for these. A part that only lacks
+                    # one of the supplier parts must not be named here.
+                    existing_part=existing[0] if all(existing) else None,
+                )
+            )
         return sorted(results, key=lambda result: not result.exact)
 
     def get_import_data(self, supplier_slug: str, part_id: str) -> PartData:
-        sku, _, mpn = part_id.partition("|")
+        first, second, *_ = [*part_id.split("|"), ""]
+        if supplier_slug == ALL:
+            mpn, manufacturer = first, second
+            for offers in self._search(ALL, mpn):
+                if offers[0].mpn.lower() == mpn.lower() and any(
+                    offer.manufacturer.lower() == manufacturer.lower()
+                    or order_check.same_manufacturer(offer.manufacturer, manufacturer)
+                    for offer in offers
+                ):
+                    return merge_part_data(offers, get_priority(self))
+            raise supplier.PartNotFoundError()
+
+        sku, mpn = first, second
         # Not every distributor finds its own order numbers
         for term in filter(None, (sku, mpn)):
             for hit in search_all(self, supplier_slug, term):
                 if hit.supplier_sku == sku:
-                    hit.parameters = merge_part_data([hit]).parameters
-                    return hit
+                    return merge_part_data([hit])
         raise supplier.PartNotFoundError()
+
+    def _search(self, supplier_slug: str, term: str) -> list:
+        """Return the hits as [[offer, ...], ...], one inner list for each part."""
+        if supplier_slug != ALL:
+            return [[hit] for hit in search_all(self, supplier_slug, term)]
+        parts = []
+        for offers in search_everywhere(self, term):
+            # The first offer of each distributor, and none without an order number
+            by_source = {o.source: o for o in reversed(offers) if o.supplier_sku}
+            if by_source:
+                parts.append([o for o in offers if by_source.get(o.source) is o])
+        return parts
+
+    def _find_category(self, distributor_category: str):
+        """Return the ID and path of the category that fits, except the default one."""
+        match = match_category(self, distributor_category)
+        if match and match["id"] not in (None, default_category_id(self)):
+            return match
+        return None
 
     def import_part(self, data: PartData, *, category, creation_user):
         from part.models import Part
 
+        category_id = category.pk if category else None
+        match = self._find_category(data.category)
+        corrected = False
+        if category_id != default_category_id(self):
+            corrected = category and (not match or match["id"] != category_id)
+        elif match:
+            category_id = match["id"]
+            # InvenTree only adds the parameters of the category it knows
+            data.raw_data["category_id"] = category_id
+
         result = part_creator.create_part_from_data(
             # The user picks the parameters in the next step of the dialog
             replace(data, parameters=[]),
-            category_id=category.pk if category else None,
+            category_id=category_id,
             user=creation_user,
         )
         if result.action == "skipped":
@@ -97,6 +172,12 @@ class SupplierImportMixin(SupplierMixin):
         if not result.success:
             raise supplier.PartImportError(result.message)
         _log(f"Part created: {result.part_name}", result.message, creation_user)
+        if corrected and learn_category_mapping(data.category, category.pathstring):
+            _log(
+                f"Category learned: {data.category}",
+                f"{category.pathstring}, because it was picked for {result.part_name}",
+                creation_user,
+            )
         return Part.objects.get(pk=result.part_id)
 
     def import_manufacturer_part(self, data: PartData, *, part):
@@ -117,25 +198,23 @@ class SupplierImportMixin(SupplierMixin):
         return manufacturer_part
 
     def import_supplier_part(self, data: PartData, *, part, manufacturer_part):
-        supplier_part, is_new = part_creator._create_supplier_part(
-            part,
-            data,
-            {
-                "name": data.supplier_name,
-                "sku": data.supplier_sku,
-                "url": data.supplier_url,
-                "price_breaks": data.price_breaks,
-            },
-        )
-        if not supplier_part:
-            raise supplier.PartImportError(
-                f"There is no supplier '{data.supplier_name}' in InvenTree."
+        user = _current_user()
+        supplier_parts = []
+        for entry in part_creator._get_supplier_entries(data):
+            supplier_part, is_new = part_creator._create_supplier_part(
+                part, data, entry
             )
-        if is_new:
-            user = _current_user()
-            add_creation_note(supplier_part, user)
-            _log_supplier_part(supplier_part, user)
-        return supplier_part
+            if supplier_part:
+                supplier_parts.append(supplier_part)
+            if is_new:
+                add_creation_note(supplier_part, user)
+                _log_supplier_part(supplier_part, user)
+        if not supplier_parts:
+            names = [item["supplier_name"] for item in data.raw_data["supplier_data"]]
+            raise supplier.PartImportError(
+                f"There is no supplier '{', '.join(names)}' in InvenTree."
+            )
+        return supplier_parts[0]
 
     def get_pricing_data(self, data: PartData) -> dict:
         return {pb.quantity: (pb.price, pb.currency) for pb in data.price_breaks}
@@ -160,20 +239,42 @@ class SupplierImportMixin(SupplierMixin):
                     parameter_template=template,
                 )
             )
+        return _add_category_parameters(parameters, data.raw_data.get("category_id"))
+
+
+def _add_category_parameters(parameters: list, category_id) -> list:
+    """Do what InvenTree does for the category that the user picked."""
+    from .core import get_resolved_category_templates
+
+    if not category_id:
         return parameters
+    for item in get_resolved_category_templates(category_id).values():
+        known = [p for p in parameters if p.parameter_template == item.template]
+        for parameter in known:
+            parameter.on_category = True
+        if not known:
+            parameters.append(
+                supplier.ImportParameter(
+                    name=item.template.name,
+                    value=item.default_value,
+                    on_category=True,
+                    parameter_template=item.template,
+                )
+            )
+    return sorted(parameters, key=lambda parameter: not parameter.on_category)
 
 
-def _imported_parts(hits: list) -> dict:
-    """The parts that have a supplier part for one of the hits: {SKU: part}."""
+def _imported_parts(offers: list) -> dict:
+    """The parts with a supplier part for an offer: {(supplier, SKU): part}."""
     from company.models import SupplierPart
 
-    if not hits:
-        return {}
     supplier_parts = SupplierPart.objects.filter(
-        supplier__name__iexact=hits[0].supplier_name,
-        SKU__in=[hit.supplier_sku for hit in hits],
-    ).select_related("part")
-    return {item.SKU.lower(): item.part for item in supplier_parts}
+        SKU__in=[offer.supplier_sku for offer in offers]
+    ).select_related("part", "supplier")
+    return {
+        (item.supplier.name.lower(), item.SKU.lower()): item.part
+        for item in supplier_parts
+    }
 
 
 def _price(hit: PartData):

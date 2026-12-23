@@ -608,7 +608,7 @@ def create_part(request):
         manufacturer=body.get("manufacturer", ""),
         description=body.get("description", ""),
         name=body.get("name", ""),
-        category=body.get("category_name", ""),
+        category=body.get("distributor_category", ""),
         datasheet_url=body.get("datasheet_url", ""),
         image_url=body.get("image_url", ""),
         package=body.get("package", ""),
