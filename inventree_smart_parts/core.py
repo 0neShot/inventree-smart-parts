@@ -336,14 +336,22 @@ class SmartPartsPlugin(
 
     # ── EventMixin Handler ───────────────────────────────────────────
     def wants_process_event(self, event):
-        """Only new manufacturer parts are of interest."""
-        return event == "company_manufacturerpart.created"
+        """New manufacturer parts, and parts that may have been moved."""
+        return event in ("company_manufacturerpart.created", "part_part.saved")
 
     def process_event(self, event, *args, **kwargs):
-        """Make a new part of a direct supplier orderable. Runs in the worker."""
-        from .services import direct_suppliers
+        """
+        Make a new part of a direct supplier orderable, and learn the category of
+        a part that was moved. Runs in the worker.
+        """
+        from .services import category_learning, direct_suppliers, part_search
 
-        direct_suppliers.complete_new(kwargs.get("id"))
+        if event == "part_part.saved":
+            category_learning.learn_from_move(
+                kwargs.get("id"), part_search.default_category_id(self)
+            )
+        else:
+            direct_suppliers.complete_new(kwargs.get("id"))
 
     # ── Batch Import ─────────────────────────────────────────────────
     def run_batch_step(self, job_id):
@@ -432,7 +440,7 @@ class SmartPartsPlugin(
         _ensure_download_user_agent()
 
         # ── Ensure global barcode scanner script is injected into InvenTree web UI ──
-        _ensure_global_scanner_script()
+        _ensure_global_scripts()
 
         return [
             # Dashboard / Home
@@ -620,18 +628,22 @@ def _ensure_download_user_agent():
         logger.warning(f"SmartParts: Could not set download user agent: {e}")
 
 
-def _ensure_global_scanner_script():
+def _ensure_global_scripts():
     """
-    Ensure InvenTree's web interface includes the SmartParts global barcode scanner script.
-    Appends the script tag to InvenTree's favicon.html template (which is included in <head>
-    by both web/templates/web/index.html and base.html) so scanner_global.js is loaded across
+    Ensure InvenTree's web interface includes the scripts that SmartParts needs on every
+    page: the barcode scanner, and the category in the import dialog.
+    Appends the script tags to InvenTree's favicon.html template (which is included in <head>
+    by both web/templates/web/index.html and base.html) so they are loaded across
     all routes in the web application.
     """
     try:
         import os
         from django.conf import settings
 
-        target_tag = '<script type="module" src="/static/plugins/smartparts/inventree_smart_parts/ui/scanner_global.js"></script>'
+        tags = [
+            f'<script type="module" src="/static/plugins/smartparts/inventree_smart_parts/ui/{name}.js"></script>'
+            for name in ("scanner_global", "import_dialog")
+        ]
 
         candidate_paths = []
         for tpl_cfg in getattr(settings, "TEMPLATES", []):
@@ -645,17 +657,14 @@ def _ensure_global_scanner_script():
             if os.path.exists(fpath):
                 with open(fpath, "r", encoding="utf-8") as f:
                     content = f.read()
-                if target_tag not in content:
+                missing = [tag for tag in tags if tag not in content]
+                if missing:
                     with open(fpath, "a", encoding="utf-8") as f:
-                        f.write(
-                            f"\n<!-- SmartParts Global Barcode Scanner -->\n{target_tag}\n"
-                        )
-                    logger.info(
-                        f"SmartParts: Injected global scanner script into {fpath}"
-                    )
+                        f.write("\n".join(["\n<!-- SmartParts -->", *missing, ""]))
+                    logger.info(f"SmartParts: Injected global scripts into {fpath}")
                 break
     except Exception as e:
-        logger.warning(f"SmartParts: Could not ensure global scanner script: {e}")
+        logger.warning(f"SmartParts: Could not ensure global scripts: {e}")
 
 
 def _ensure_plugin_static_served():
@@ -708,7 +717,7 @@ def _ensure_plugin_static_served():
 _ensure_media_url_served()
 _ensure_plugin_static_served()
 _ensure_download_user_agent()
-_ensure_global_scanner_script()
+_ensure_global_scripts()
 
 
 # ── Category Template Resolution ─────────────────────────────────────────────

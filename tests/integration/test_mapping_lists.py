@@ -153,7 +153,6 @@ class MappingListTest(SmartPartsTestCase):
 
         # Mouser and DigiKey are not asked, because they have no API key.
         with (
-            patch(f"{package}.services.category_mapper._category_cache_flat", None),
             patch(f"{package}.api_clients.LCSCClient.search_by_mpn", lambda *_: found),
         ):
             for url, field in (
