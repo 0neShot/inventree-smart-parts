@@ -14,6 +14,7 @@
  * Exported as SmartPartsBarcodeParser:
  *   .parse(text)      { mpn, quantity, batch, supplierSku, poNumber, raw, source }
  *   .keyToChar(event) the character that a key press of the scanner stands for
+ *   .isScan(text, times) whether a scanner typed the text
  *   .fixLayout(text)  the text without wrong characters from a layout mismatch
  */
 (function (global) {
@@ -462,6 +463,36 @@
   }
 
 
-  global.SmartPartsBarcodeParser = { parse, keyToChar, fixLayout };
+  // ────────────────────────────────────────────────────────────────────────────
+  //  Public: isScan()
+  // ────────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Tell a scan from text typed by hand, by content and speed. Bluetooth
+   * scanners slow down on long codes, so those get more time per character.
+   *
+   * @param {string}   text   the typed characters
+   * @param {number[]} times  when each of them was typed, in milliseconds
+   */
+  function isScan(text, times) {
+    if (/^\s*\[\)>/.test(fixLayout(text))) return true;  // nobody types a label header
+
+    const gaps = times.slice(1).map((time, i) => time - times[i]);
+    const count = Math.max(gaps.length, 1);
+    const fast = gaps.filter(gap => gap < 50).length / count;
+    const average = gaps.reduce((sum, gap) => sum + gap, 0) / count;
+    if (fast >= 0.8 || (text.length >= 30 && average <= 70)) return true;
+
+    if (text.length >= 30) {
+      console.info(
+        `[SmartParts] Not taken as a scan: ${text.length} characters, `
+        + `${Math.round(average)} ms each, ${Math.round(fast * 100)} % below 50 ms`
+      );
+    }
+    return false;
+  }
+
+
+  global.SmartPartsBarcodeParser = { parse, keyToChar, fixLayout, isScan };
 
 })(typeof window !== 'undefined' ? window : globalThis);

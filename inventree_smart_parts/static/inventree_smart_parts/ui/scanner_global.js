@@ -125,11 +125,10 @@ import './barcode_parser.js';
     }
   }
 
-  const { parse: parseBarcode, keyToChar, fixLayout } = window.SmartPartsBarcodeParser;
+  const { parse: parseBarcode, keyToChar, fixLayout, isScan } = window.SmartPartsBarcodeParser;
   const ANSI_HEADER_RE = /(?:\x05\x06)?\[\)?>(?:\x1e)?(?:05|06)(?:\x1d)?/;
 
   // ── Input Protection & Keystroke Wedge Listener ───────────────────────────
-  const MAX_INTER_KEY_MS = 50;
   const MIN_SCAN_LENGTH  = 4;
   const IDLE_RESET_MS    = 600;
 
@@ -670,7 +669,7 @@ import './barcode_parser.js';
       return;
     }
 
-    const now = Date.now();
+    const now = e.timeStamp || Date.now();
     const delta = now - _lastTime;
     _lastTime = now;
 
@@ -686,16 +685,7 @@ import './barcode_parser.js';
         return;
       }
 
-      let fastGaps = 0;
-      for (let i = 1; i < capturedTimes.length; i++) {
-        if (capturedTimes[i] - capturedTimes[i - 1] < MAX_INTER_KEY_MS) {
-          fastGaps++;
-        }
-      }
-      const totalGaps = Math.max(capturedTimes.length - 1, 1);
-      const fastRatio = fastGaps / totalGaps;
-
-      if (fastRatio >= 0.8) {
+      if (isScan(captured, capturedTimes)) {
         // Barcode scan burst confirmed
         e.preventDefault();
         e.stopPropagation();

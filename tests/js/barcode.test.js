@@ -9,8 +9,11 @@ const listeners = [];
 
 function setUpBrowser() {
   globalThis.window = globalThis;
+  globalThis.requestAnimationFrame = () => {};
   globalThis.location = { pathname: '/web/home', hash: '', search: '' };
   globalThis.document = {
+    getElementById: () => ({ appendChild() {} }),
+    createElement: () => ({ style: {}, appendChild() {} }),
     activeElement: null,
     addEventListener: (_type, listener) => listeners.push(listener),
     removeEventListener: () => {},
@@ -18,8 +21,12 @@ function setUpBrowser() {
   };
 }
 
+let clock = 1000;
+let msPerKey = 5;
+
 function press(listener, key, modifiers = {}) {
-  listener({ key, preventDefault() {}, stopPropagation() {}, ...modifiers });
+  clock += msPerKey;
+  listener({ key, timeStamp: clock, preventDefault() {}, stopPropagation() {}, ...modifiers });
 }
 
 // How a scanner types control characters: Ctrl+], Ctrl+^ and Ctrl+D.
@@ -80,15 +87,34 @@ describe('browser', () => {
     });
   }
 
+  // Text, time per character, and whether it counts as a scan
+  const speeds = [
+    ['a label, from a slow Bluetooth scanner', digikey.text.replace(/[\x00-\x1f]/g, ''), 120, true],
+    ['a long code without label header', 'B2040212130' + '1234567890'.repeat(5), 60, true],
+    ['a short code', 'INV-SI722', 5, true],
+    ['a short word typed by hand', 'LM7805CT', 120, false],
+    ['a long text typed by hand', 'a note about this part that somebody types', 110, false],
+  ];
+
+  for (const [name, text, ms, expected] of speeds) {
+    it(`${expected ? 'recognises' : 'ignores'} ${name}`, () => {
+      let scanned;
+      scanner.init((_text, parsed) => { scanned = parsed; });
+      msPerKey = ms;
+      scan(listeners.at(-1), text);
+      msPerKey = 5;
+      scanner.destroy();
+
+      assert.strictEqual(Boolean(scanned), expected);
+    });
+  }
+
   it('control characters typed with Ctrl on any InvenTree page', () => {
     let sent;
     globalThis.fetch = (_url, options) => {
       sent = JSON.parse(options.body);
       return new Promise(() => {});
     };
-    document.getElementById = () => ({ appendChild() {} });
-    document.createElement = () => ({ style: {}, appendChild() {} });
-    globalThis.requestAnimationFrame = () => {};
     scan(listeners[0], digikey.text);
 
     assert.strictEqual(sent.barcode, digikey.text);

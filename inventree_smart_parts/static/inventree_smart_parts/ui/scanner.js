@@ -15,7 +15,7 @@
 (function (global) {
   'use strict';
 
-  const { parse, keyToChar, fixLayout } = global.SmartPartsBarcodeParser;
+  const { parse, keyToChar, fixLayout, isScan } = global.SmartPartsBarcodeParser;
 
   // ── Native InvenTree Model Route Registry ─────────────────────────────────
   function normalizeModelKey(key) {
@@ -105,18 +105,10 @@
 
   // ── Scanner Wedge Listener ─────────────────────────────────────────────────
   //
-  // Barcode scanners in USB HID / keyboard-wedge mode emit characters very
-  // rapidly (< 2 ms between chars) and finish with an Enter keystroke.
-  // Human typing is typically > 80 ms between keystrokes.
-  //
-  // Strategy:
-  //   • Accumulate all keystrokes and their timestamps in a buffer.
-  //   • On Enter, inspect timing: if ≥ 80 % of inter-key gaps were < 50 ms
-  //     AND the buffer is long enough → treat as barcode scan.
-  //   • Consume the Enter and invoke the callback with the raw string.
-  //   • Clear any chars that accidentally landed in the active input element.
+  // A scanner in keyboard mode types much faster than a person and finishes with
+  // Enter. All key presses go into a buffer. On Enter, isScan() decides whether
+  // it was a scan. Then the characters that landed in an input are removed.
 
-  const MAX_INTER_KEY_MS = 50;   // threshold: chars faster than this = scanner
   const MIN_SCAN_LENGTH  = 4;    // lowered from 6 – short MPNs (e.g. "LM35") still qualify
   const IDLE_RESET_MS    = 600;  // reset buffer after idle
 
@@ -190,7 +182,7 @@
       e._handledBySmartParts = true;
     } catch (_) {}
 
-    const now   = Date.now();
+    const now = e.timeStamp || Date.now();
     const delta = now - _lastTime;
     _lastTime   = now;
 
@@ -203,15 +195,7 @@
 
       if (captured.length < MIN_SCAN_LENGTH) return; // too short
 
-      // Measure how many inter-key gaps were "scanner fast"
-      let fastGaps = 0;
-      for (let i = 1; i < capturedTimes.length; i++) {
-        if (capturedTimes[i] - capturedTimes[i - 1] < MAX_INTER_KEY_MS) fastGaps++;
-      }
-      const totalGaps = Math.max(capturedTimes.length - 1, 1);
-      const fastRatio = fastGaps / totalGaps;
-
-      if (fastRatio >= 0.8) {
+      if (isScan(captured, capturedTimes)) {
         // ✅ Barcode scan detected
         e.preventDefault();
         e.stopPropagation();
