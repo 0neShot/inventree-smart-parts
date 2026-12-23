@@ -4,6 +4,7 @@ import json
 from unittest.mock import patch
 
 from django.contrib.contenttypes.models import ContentType
+from django.core.files.uploadedfile import SimpleUploadedFile
 
 from common.models import Attachment, Note
 from part.models import Part, PartCategory
@@ -68,7 +69,7 @@ class CreateTestCase(SmartPartsTestCase):
             self.client.post(
                 f"{URL}batch/upload/",
                 {
-                    "file": importer.io.StringIO("mpn"),
+                    "file": SimpleUploadedFile("mpn.csv", b"mpn"),
                     "reviewed_rows": json.dumps([{"mpn": mpn} for mpn in mpns]),
                     "create_assembly": "true" if assembly_name else "",
                     "assembly_name": assembly_name,

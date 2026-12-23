@@ -334,7 +334,11 @@ def _run_batch(
     Phase 1: Process all CSV rows (search APIs, create/update parts).
     Phase 2+3: If assembly_name is set, create an Assembly Part and link BomItems.
     """
+    from ..services.activity_logger import log_activity
     from ..services.assembly_builder import create_assembly_with_bom, BomItemSpec
+
+    def log(level, message, details=""):
+        log_activity(level, message, details, user, "Batch")
 
     job.status = "running"
     logger.info(f"Batch job {job.job_id} starting – {job.total_rows} rows")
@@ -349,6 +353,11 @@ def _run_batch(
             job.results.append(row_result)
 
             if row_result.status == "success":
+                log(
+                    "INFO",
+                    f"Part {row_result.action}: {row_result.part_name}",
+                    row_result.message,
+                )
                 if row_result.action == "created":
                     job.created += 1
                 elif row_result.action == "updated":
@@ -386,6 +395,7 @@ def _run_batch(
                         )
                     )
             else:
+                log("ERROR", f"Import failed for {row_result.mpn}", row_result.error)
                 job.failed += 1
                 job.errors.append(
                     {
@@ -397,6 +407,7 @@ def _run_batch(
 
         except Exception as e:
             logger.error(f"Batch row {idx} unexpected error: {e}", exc_info=True)
+            log("ERROR", f"Import failed for {row.get('mpn', '?')}", str(e))
             job.failed += 1
             job.errors.append(
                 {
@@ -436,8 +447,18 @@ def _run_batch(
         job.assembly_url = asm_result.assembly_url
         job.assembly_bom_count = asm_result.bom_items_created
         job.assembly_errors = asm_result.errors
-        if not asm_result.success:
-            logger.error(f"Batch job {job.job_id} assembly failed: {asm_result.errors}")
+        if asm_result.assembly_part_id:
+            log(
+                "INFO",
+                f"Assembly created: {asm_result.assembly_part_name}",
+                "; ".join(asm_result.errors),
+            )
+        else:
+            log(
+                "ERROR",
+                f"Assembly not created: {job.assembly_name}",
+                "; ".join(asm_result.errors),
+            )
     elif job.assembly_name and not bom_specs:
         job.assembly_errors = [
             "No parts were successfully imported – assembly not created."
@@ -446,10 +467,10 @@ def _run_batch(
     job.status = "completed"
     job.completed_at = datetime.now().isoformat()
 
-    logger.info(
-        f"Batch job {job.job_id} finished: "
-        f"{job.created} created, {job.updated} updated, "
-        f"{job.skipped} skipped, {job.failed} failed"
+    log(
+        "INFO",
+        f"Batch finished: {job.created} created, {job.updated} updated, "
+        f"{job.skipped} skipped, {job.failed} failed",
     )
 
 

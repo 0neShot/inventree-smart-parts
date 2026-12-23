@@ -5,12 +5,14 @@ All notable changes to SmartParts are documented in this file.
 ## [Unreleased]
 
 ### Added
+- Recent Activity and the activity log show who did something and how: in the browser, with an API token, in a batch or through inventree-mcp. The log can be filtered by user, and also has the parts of a batch, stock and labels from the API, and changed mapping lists. (#43)
 - LCSC and TME QR codes and MAT labels (VDA 4992, for example from WIMA) are read. (#13)
 - When a code contains no MPN, SmartParts asks for it and keeps the quantity and batch. Vishay reel labels are read this way. (#20)
 - Everything SmartParts creates records the current user, also from a batch or the API: parts, assemblies, parameters, datasheets and stock. New parts get a note "Created with SmartParts by <name>". (#37)
 - Local InvenTree for development, unit and integration tests, and CI against several InvenTree versions.
 
 ### Changed
+- The activity log is stored next to InvenTree's configuration, so it survives plugin updates. It is kept for `LOG_RETENTION_DAYS`, by default a year, instead of 500 entries. Only administrators can clear it, which is logged. (#43)
 - All labels are read on the server, with one small module per label format. (#13)
 - Category synonyms, learned mappings and unknown parameters are no longer plugin settings, so the settings page stays short. Edit them on the SmartParts pages. Existing entries are kept. (#25)
 - SmartParts now requires InvenTree 1.6 and Python 3.12.
