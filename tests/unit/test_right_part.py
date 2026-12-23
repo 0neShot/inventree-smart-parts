@@ -51,6 +51,13 @@ def test_order_number_is_found(client, number):
     assert client("LM358DR").search_by_mpn(number).mpn == "LM358DR"
 
 
+@pytest.mark.parametrize("client", [mouser, element14, tme])
+def test_a_search_for_all_hits_keeps_other_parts(client):
+    hits = client("NE555P").search("timer")
+
+    assert [hit.mpn for hit in hits] == ["NE555P"]
+
+
 def test_tme_gives_the_mpn_that_was_searched():
     assert tme("LM358D", "LM358DR").search_by_mpn("LM358DR").mpn == "LM358DR"
 

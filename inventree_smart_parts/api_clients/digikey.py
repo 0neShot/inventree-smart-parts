@@ -7,7 +7,7 @@ Uses OAuth2 Client Credentials flow for server-to-server authentication.
 
 import time
 import logging
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any, List, Tuple
 from urllib.parse import urljoin
 
 from .base import (
@@ -129,31 +129,42 @@ class DigiKeyClient(BaseApiClient):
 
     def search_by_mpn(self, mpn: str) -> Optional[PartData]:
         """Search DigiKey for a part by MPN."""
+        products, currency = self._find_products(mpn)
+        best = self._find_best_match(products, mpn)
+        if best is None:
+            logger.info(f"[DigiKey] No results found for MPN: {mpn}")
+            return None
+
+        return self._parse_part(best, mpn, currency)
+
+    def search(self, term: str) -> List[PartData]:
+        products, currency = self._find_products(term)
+        parts = [self._parse_part(raw, term, currency) for raw in products]
+        # An exact match is also among the other products
+        return list({part.supplier_sku: part for part in parts}.values())
+
+    def _find_products(self, term: str) -> Tuple[List[Dict], str]:
+        """Return the products and the currency of their prices."""
         if not self.client_id or not self.client_secret:
             raise ApiError("DigiKey credentials are not configured")
 
         headers = self._get_auth_headers()
 
         payload = {
-            "Keywords": mpn,
+            "Keywords": term,
             "RecordCount": 10,
             "RecordStartPosition": 0,
             "ExcludeMarketPlaceProducts": True,
         }
 
-        logger.info(f"[DigiKey] Searching for MPN: {mpn}")
+        logger.info(f"[DigiKey] Searching for: {term}")
         data = self._request(
             "POST", self.SEARCH_URL, headers=headers, json_data=payload
         )
 
         products = (data.get("ExactMatches") or []) + (data.get("Products") or [])
-        best = self._find_best_match(products, mpn)
-        if best is None:
-            logger.info(f"[DigiKey] No results found for MPN: {mpn}")
-            return None
-
         used = (data.get("SearchLocaleUsed") or {}).get("Currency") or self.currency
-        return self._parse_part(best, mpn, used)
+        return products, used
 
     def _find_best_match(self, products: List[Dict], mpn: str) -> Optional[Dict]:
         """Find product with closest MPN match."""

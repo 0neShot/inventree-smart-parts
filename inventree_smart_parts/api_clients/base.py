@@ -240,6 +240,15 @@ class BaseApiClient(ABC):
         ...
 
     @abstractmethod
+    def search(self, term: str) -> List[PartData]:
+        """
+        Search for parts and return all hits, in the order of the distributor.
+
+        Unlike search_by_mpn, the hits may be other parts than the searched one.
+        """
+        ...
+
+    @abstractmethod
     def test_connection(self) -> Dict[str, Any]:
         """
         Test the API connection and credentials.

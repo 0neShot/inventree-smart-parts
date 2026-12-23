@@ -331,101 +331,25 @@ def _run_all_api_searches(plugin, mpn: str):
     - results_dict: mapping of source name → serialized dict, None (not found),
                     or {"error": "..."} (exception during search)
 
-    Enabled sources are driven entirely by plugin settings so no code change is
-    needed here when new distributors are added to core.py.
+    Only enabled sources are asked, see services/distributors.py.
     """
-    from common.currency import currency_code_default
-
-    from .api_clients import MouserClient, DigiKeyClient, LCSCClient
+    from .services.distributors import DISTRIBUTORS, create_client, is_enabled
 
     results: dict = {}
     api_results: list = []
-
-    # ── Mouser ──────────────────────────────────────────────────────
-    if plugin.get_setting("MOUSER_ENABLED"):
+    for source, (name, _) in DISTRIBUTORS.items():
+        if not is_enabled(plugin, source):
+            continue
         try:
-            client = MouserClient(api_key=plugin.get_setting("MOUSER_API_KEY"))
-            r = client.search_by_mpn(mpn)
+            r = create_client(plugin, source).search_by_mpn(mpn)
             if r:
                 api_results.append(r)
-                results["mouser"] = _part_data_to_dict(r)
+                results[source] = _part_data_to_dict(r)
             else:
-                results["mouser"] = None
+                results[source] = None
         except Exception as e:
-            results["mouser"] = {"error": str(e)}
-            logger.warning(f"Mouser search error: {e}")
-
-    # ── DigiKey ─────────────────────────────────────────────────────
-    if plugin.get_setting("DIGIKEY_ENABLED"):
-        try:
-            client = DigiKeyClient(
-                client_id=plugin.get_setting("DIGIKEY_CLIENT_ID"),
-                client_secret=plugin.get_setting("DIGIKEY_CLIENT_SECRET"),
-                currency=currency_code_default(),
-            )
-            r = client.search_by_mpn(mpn)
-            if r:
-                api_results.append(r)
-                results["digikey"] = _part_data_to_dict(r)
-            else:
-                results["digikey"] = None
-        except Exception as e:
-            results["digikey"] = {"error": str(e)}
-            logger.warning(f"DigiKey search error: {e}")
-
-    # ── LCSC ────────────────────────────────────────────────────────
-    if plugin.get_setting("LCSC_ENABLED"):
-        try:
-            client = LCSCClient()
-            r = client.search_by_mpn(mpn)
-            if r:
-                api_results.append(r)
-                results["lcsc"] = _part_data_to_dict(r)
-            else:
-                results["lcsc"] = None
-        except Exception as e:
-            results["lcsc"] = {"error": str(e)}
-            logger.warning(f"LCSC search error: {e}")
-
-    # ── element14 / Farnell ─────────────────────────────────────────
-    if plugin.get_setting("ELEMENT14_ENABLED"):
-        try:
-            from .api_clients import Element14Client
-
-            client = Element14Client(
-                api_key=plugin.get_setting("ELEMENT14_API_KEY"),
-                store_name=plugin.get_setting("ELEMENT14_STORE") or "uk.farnell.com",
-            )
-            r = client.search_by_mpn(mpn)
-            if r:
-                api_results.append(r)
-                results["element14"] = _part_data_to_dict(r)
-            else:
-                results["element14"] = None
-        except Exception as e:
-            results["element14"] = {"error": str(e)}
-            logger.warning(f"element14 search error: {e}")
-
-    # ── TME ─────────────────────────────────────────────────────────
-    if plugin.get_setting("TME_ENABLED"):
-        try:
-            from .api_clients import TMEClient
-
-            client = TMEClient(
-                token=plugin.get_setting("TME_API_TOKEN"),
-                secret=plugin.get_setting("TME_API_SECRET"),
-                country=plugin.get_setting("TME_COUNTRY") or "DE",
-                currency=plugin.get_setting("TME_CURRENCY") or "EUR",
-            )
-            r = client.search_by_mpn(mpn)
-            if r:
-                api_results.append(r)
-                results["tme"] = _part_data_to_dict(r)
-            else:
-                results["tme"] = None
-        except Exception as e:
-            results["tme"] = {"error": str(e)}
-            logger.warning(f"TME search error: {e}")
+            results[source] = {"error": str(e)}
+            logger.warning(f"{name} search error: {e}")
 
     return api_results, results
 
@@ -1163,40 +1087,12 @@ def test_connection(request, provider: str):
     if not plugin:
         return JsonResponse({"error": "Plugin not loaded"}, status=500)
 
-    from common.currency import currency_code_default
+    from .services.distributors import create_client
 
-    from .api_clients import (
-        MouserClient,
-        DigiKeyClient,
-        LCSCClient,
-        Element14Client,
-        TMEClient,
-    )
-
-    if provider == "mouser":
-        client = MouserClient(api_key=plugin.get_setting("MOUSER_API_KEY"))
-    elif provider == "digikey":
-        client = DigiKeyClient(
-            client_id=plugin.get_setting("DIGIKEY_CLIENT_ID"),
-            client_secret=plugin.get_setting("DIGIKEY_CLIENT_SECRET"),
-            currency=currency_code_default(),
-        )
-    elif provider == "lcsc":
-        client = LCSCClient()
-    elif provider == "element14":
-        client = Element14Client(
-            api_key=plugin.get_setting("ELEMENT14_API_KEY"),
-            store_name=plugin.get_setting("ELEMENT14_STORE") or "uk.farnell.com",
-        )
-    elif provider == "tme":
-        client = TMEClient(
-            token=plugin.get_setting("TME_API_TOKEN"),
-            secret=plugin.get_setting("TME_API_SECRET"),
-            country=plugin.get_setting("TME_COUNTRY") or "DE",
-            currency=plugin.get_setting("TME_CURRENCY") or "EUR",
-        )
-    else:
-        return JsonResponse({"error": f"Unknown provider: {provider}"}, status=400)
+    try:
+        client = create_client(plugin, provider)
+    except ValueError as e:
+        return JsonResponse({"error": str(e)}, status=400)
 
     result = client.test_connection()
 

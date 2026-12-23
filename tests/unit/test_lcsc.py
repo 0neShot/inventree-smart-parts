@@ -48,6 +48,13 @@ def test_another_part_is_no_result(client):
     assert client.search_by_mpn("BQ24075RGTR") is None
 
 
+def test_all_hits(client):
+    hits = client.search("resistor 10k")
+
+    assert len(hits) == len(ANSWER["result"]["dataList"])
+    assert "C25744" in [hit.supplier_sku for hit in hits]
+
+
 def test_changed_api_is_an_error(client, monkeypatch):
     monkeypatch.setattr(client, "_request", lambda *args, **kwargs: GONE)
 
