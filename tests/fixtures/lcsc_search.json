@@ -1,0 +1,129 @@
+{
+  "code": 200,
+  "msg": null,
+  "result": {
+    "totalRow": 3,
+    "dataList": [
+      {
+        "productCode": "C25744",
+        "productModel": "0402WGF1002TCE",
+        "brandNameEn": "UNI-ROYAL",
+        "encapStandard": "0402",
+        "minBuyNumber": 100,
+        "stockNumber": 14815600,
+        "productPriceList": [
+          {
+            "ladder": 100,
+            "productPrice": "0.0010",
+            "usdPrice": 0.001
+          },
+          {
+            "ladder": 1000,
+            "productPrice": "0.0007",
+            "usdPrice": 0.0007
+          }
+        ],
+        "paramVOList": [
+          {
+            "paramName": "阻值",
+            "paramNameEn": "Resistance",
+            "paramValue": "10kΩ",
+            "paramValueEn": "10kΩ"
+          },
+          {
+            "paramName": "功率",
+            "paramNameEn": "Power(Watts)",
+            "paramValue": "62.5mW",
+            "paramValueEn": "62.5mW"
+          }
+        ],
+        "pdfUrl": "https://datasheet.lcsc.com/datasheet/pdf/0a975aaa49b7c97f38a963127be4a823.pdf?productCode=C25744",
+        "productImageUrl": "https://assets.lcsc.com/images/lcsc/96x96/20221229_UNI-ROYAL-Uniroyal-Elec-0402WGF1002TCE_C25744_front.jpg",
+        "productImageUrlBig": "https://assets.lcsc.com/images/lcsc/900x900/20221229_UNI-ROYAL-Uniroyal-Elec-0402WGF1002TCE_C25744_front.jpg",
+        "productDescEn": "10kΩ ±1% 62.5mW 0402 Thick Film Resistor",
+        "parentCatalogName": "Resistors",
+        "catalogName": "Chip Resistor - Surface Mount"
+      },
+      {
+        "productCode": "C41348209",
+        "productModel": "LM7805MPX-TP",
+        "brandNameEn": "TECH PUBLIC",
+        "encapStandard": "SOT-223",
+        "minBuyNumber": 1,
+        "stockNumber": 7107,
+        "productPriceList": [
+          {
+            "ladder": 1,
+            "productPrice": "0.5955",
+            "usdPrice": 0.5955
+          },
+          {
+            "ladder": 10,
+            "productPrice": "0.4880",
+            "usdPrice": 0.488
+          }
+        ],
+        "paramVOList": [
+          {
+            "paramName": "输出电压",
+            "paramNameEn": "Output Voltage",
+            "paramValue": "5V",
+            "paramValueEn": "5V"
+          },
+          {
+            "paramName": "输出通道数",
+            "paramNameEn": "Number of Outputs",
+            "paramValue": "1",
+            "paramValueEn": "1"
+          }
+        ],
+        "pdfUrl": "https://datasheet.lcsc.com/datasheet/pdf/75b031f07d402e603aa9f5ca2b66130f.pdf?productCode=C41348209",
+        "productImageUrl": "https://assets.lcsc.com/images/lcsc/96x96/20250613_TECH-PUBLIC-LM7805MPX-TP_C41348209_front.jpg",
+        "productImageUrlBig": "https://assets.lcsc.com/images/lcsc/900x900/20250613_TECH-PUBLIC-LM7805MPX-TP_C41348209_front.jpg",
+        "productDescEn": "Linear Voltage Regulator IC Fixed SOT-223",
+        "parentCatalogName": "Power Management (PMIC)",
+        "catalogName": "Voltage Regulators - Linear, Low Drop Out (LDO) Regulators"
+      },
+      {
+        "productCode": "C2848241",
+        "productModel": "LM7805MPX/NOPB",
+        "brandNameEn": "TI",
+        "encapStandard": "SOT-223-4",
+        "minBuyNumber": 1,
+        "stockNumber": 1316,
+        "productPriceList": [
+          {
+            "ladder": 1,
+            "productPrice": "1.9771",
+            "usdPrice": 1.9771
+          },
+          {
+            "ladder": 10,
+            "productPrice": "1.7207",
+            "usdPrice": 1.7207
+          }
+        ],
+        "paramVOList": [
+          {
+            "paramName": "输出电压",
+            "paramNameEn": "Output Voltage",
+            "paramValue": "5V",
+            "paramValueEn": "5V"
+          },
+          {
+            "paramName": "输出通道数",
+            "paramNameEn": "Number of Outputs",
+            "paramValue": "1",
+            "paramValueEn": "1"
+          }
+        ],
+        "pdfUrl": "https://datasheet.lcsc.com/datasheet/pdf/3df1ff56391960cb308cdbea638f01f2.pdf?productCode=C2848241",
+        "productImageUrl": "https://assets.lcsc.com/images/lcsc/96x96/20230810_Texas-Instruments-LM7805MPX-NOPB_C2848241_front.jpg",
+        "productImageUrlBig": "https://assets.lcsc.com/images/lcsc/900x900/20230810_Texas-Instruments-LM7805MPX-NOPB_C2848241_front.jpg",
+        "productDescEn": null,
+        "parentCatalogName": "Power Management (PMIC)",
+        "catalogName": "Voltage Regulators - Linear, Low Drop Out (LDO) Regulators"
+      }
+    ]
+  }
+}

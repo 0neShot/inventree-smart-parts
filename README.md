@@ -226,7 +226,7 @@ SmartParts/
     │   ├── base.py                   # Standard HTTP Client with bot bypass and regex credential filtering
     │   ├── mouser.py                 # Mouser Search API Integration
     │   ├── digikey.py                # DigiKey API integration
-    │   ├── lcsc.py                   # LCSC HTML scraper client
+    │   ├── lcsc.py                   # LCSC client
     │   ├── element14.py              # element14/Farnell/Newark REST Client
     │   └── tme.py                    # TME API Integration with HMAC signatures
     │
