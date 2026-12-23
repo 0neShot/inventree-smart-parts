@@ -740,7 +740,8 @@
 </script>
 
 <!-- Scanner parser (reuse the same DataMatrix decoder used by PureScan) -->
-<script src="/static/plugins/smartparts/inventree_smart_parts/ui/scanner.js?v=4"></script>
+<script src="/static/plugins/smartparts/inventree_smart_parts/ui/barcode_parser.js?v=4"></script>
+<script src="/static/plugins/smartparts/inventree_smart_parts/ui/scanner.js?v=9"></script>
 <script>
     // ── Scanner Diagnostic Tool ──────────────────────────────────────────────
 
@@ -787,9 +788,10 @@
         }
 
         // ── GS character detection ──
-        var hasGS = raw.indexOf('\x1d') !== -1;
-        var hasRS = raw.indexOf('\x1e') !== -1;
-        var looksLikeDataMatrix = /\[\)>/.test(raw) || /^\x05\x06/.test(raw);
+        var text = SmartPartsBarcodeParser.fixLayout(raw);
+        var hasGS = text.indexOf('\x1d') !== -1;
+        var hasRS = text.indexOf('\x1e') !== -1;
+        var looksLikeDataMatrix = /\[\)>/.test(text) || /^\x05\x06/.test(text);
 
         if (looksLikeDataMatrix && !hasGS) {
             diagWarning.style.display = 'block';

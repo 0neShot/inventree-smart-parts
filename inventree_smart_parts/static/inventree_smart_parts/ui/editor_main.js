@@ -478,6 +478,10 @@ document.addEventListener('DOMContentLoaded', function() {
     const input = document.getElementById('mpnInput');
     if (input) {
       input.value = mpn;
+      // Quantity and batch of the label that led here
+      const quantity = parseInt(params.get('quantity'), 10) || null;
+      const batch = params.get('batch') || '';
+      if (quantity || batch) window._pendingScan = { mpn, quantity, batch };
       // Small delay so the page fully renders before triggering search
       setTimeout(function() {
         const btn = document.getElementById('searchBtn');

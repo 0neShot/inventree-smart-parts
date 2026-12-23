@@ -245,20 +245,21 @@
   </div>
 </div>
 
-<script src="/static/plugins/smartparts/inventree_smart_parts/ui/scanner.js?v=5"></script>
+<script src="/static/plugins/smartparts/inventree_smart_parts/ui/barcode_parser.js?v=4"></script>
+<script src="/static/plugins/smartparts/inventree_smart_parts/ui/scanner.js?v=9"></script>
 <script src="/static/plugins/smartparts/inventree_smart_parts/ui/editor_helpers.js"></script>
-<script src="/static/plugins/smartparts/inventree_smart_parts/ui/editor_main.js"></script>
+<script src="/static/plugins/smartparts/inventree_smart_parts/ui/editor_main.js?v=2"></script>
 <script>
 (function() {
   // ── Scan toast helpers ────────────────────────────────────────────────────
   let _toastTimer = null;
   function showScanToast(parsed) {
-    document.getElementById('scanToastMpn').textContent   = parsed.mpn   || '–';
+    document.getElementById('scanToastMpn').textContent   = parsed.mpn || 'Not in this code, please enter it';
     document.getElementById('scanToastQty').textContent   = parsed.quantity != null ? parsed.quantity : '–';
     document.getElementById('scanToastBatch').textContent = parsed.batch  || '–';
 
     // Show parse source to help the user understand what was extracted
-    const srcMap = { ansi: '2D DataMatrix', heuristic: '2D DataMatrix (heuristic)', regex: '2D (no separators)', fallback: '1D / Plain scan', '': 'Scan' };
+    const srcMap = { ansi: '2D DataMatrix', heuristic: '2D DataMatrix (heuristic)', regex: '2D (no separators)', fallback: '1D / Plain scan', vishay: 'Vishay', unknown: 'Unknown code', '': 'Scan' };
     document.getElementById('scanToastSource').textContent =
       parsed.supplierSku
         ? 'SKU: ' + parsed.supplierSku.slice(0, 14)
@@ -279,11 +280,15 @@
   // ── Scanner callback ──────────────────────────────────────────────────────
   if (window.SmartPartsScanner) {
     SmartPartsScanner.init(function(rawString, parsed) {
-      // Two-stage result: mpn is always populated after the fallback stage
-      // (either from a structured 2D parse or from the raw string itself).
       if (!parsed.mpn) {
-        // Edge case: truly empty after all stages – nothing useful to do.
-        console.warn('[SmartParts] Scan detected but yielded no MPN:', rawString);
+        // Keep quantity and batch, and let the user enter the MPN
+        window._pendingScan = parsed;
+        showScanToast(parsed);
+        const input = document.getElementById('mpnInput');
+        if (input) {
+          input.value = '';
+          input.focus();
+        }
         return;
       }
 

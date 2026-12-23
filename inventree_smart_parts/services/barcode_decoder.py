@@ -1,12 +1,14 @@
 """
 Barcode Decoder
 ===============
-Server-side Python implementation of the three-stage DataMatrix and barcode
-sanitization pipeline from scanner.js.
+Server-side Python implementation of the DataMatrix and barcode parser.
+static/inventree_smart_parts/ui/barcode_parser.js does the same in the browser.
+tests/barcodes.json holds the samples that both must read alike.
 
 Stages:
   1. Strict ANSI/ISO DataMatrix with Group Separator (GS / \x1d) and substitutes
   2. GS-Stripped DataMatrix with strong-boundary regex algorithm
+     (DigiKey labels first, their fixed layout makes them unambiguous)
   2b. Whitespace-delimited Data Identifier regex scan
   3. Graceful fallback (bare MPN / clean alphanumeric string)
 """
@@ -41,6 +43,11 @@ HAS_GS_RE = re.compile(
     r"[\x1d\u241d]|(?:\{GS\}|\[GS\]|~(?=[1-9A-Z])|\|(?=[1-9A-Z]))", re.IGNORECASE
 )
 
+# A scanner set to German types for Windows. On a German Mac the same keys give
+# other characters, so that "[)>06~" arrives as "{)\u00b006\u00b1".
+_GERMAN_MAC_HEADER = "{)\u00b0"
+_GERMAN_MAC_CHARS = str.maketrans({"{": "[", "\u00b0": ">", "\u00b1": GS})
+
 # DI definition table: (prefix, resultKey, isStrong)
 DI_TABLE = [
     ("30P", "supplierSku", True),
@@ -54,7 +61,7 @@ DI_TABLE = [
     ("4L", None, True),
     ("6D", None, True),
     ("9D", None, False),
-    ("PN", "mpn", False),
+    ("PN", "reference", False),
     ("PO", "poNumber", False),
     ("QT", "quantity", False),
     ("BT", "batch", False),
@@ -64,12 +71,33 @@ DI_TABLE = [
     ("RV", None, False),
     ("K", "poNumber", False),
     ("Q", "quantity", False),
-    ("P", "mpn", False),
+    ("P", "reference", False),
     ("V", None, False),
     ("S", None, False),
 ]
 
-_STRONG_BOUNDARY_RE = re.compile(r"(?=30P|QTY|1[PTKSE]|2S|3S|4L|6D|Q(?=\d)|$)")
+# Data identifiers that can follow a quantity directly when the scanner sends no
+# separators.
+_DI_AFTER_QUANTITY = (
+    "30P|1P|1T|1K|10K|11K|14K|1S|2S|3S|4L|6D|9D|10D|16D|11Z|12Z|13Z|20Z"
+)
+
+# "BQ24075RGTR" contains Q and digits, but no quantity: no identifier follows.
+_STRONG_BOUNDARY_RE = re.compile(
+    r"(?=30P|QTY|1[PTKSE]|2S|3S|4L|6D" rf"|Q\d+(?:{_DI_AFTER_QUANTITY}|[^0-9A-Z]|$)|$)"
+)
+
+# Vishay: fixed columns without identifiers. macOS can turn the double spaces
+# into periods when the scan goes into a text field.
+_VISHAY_RE = re.compile(
+    r"^.*?[A-Z0-9]{10}\d\d/\d\d/\d\d[\s.]+\d{3}[\s.]+"
+    r"(?P<batch>[A-Z0-9]+)[\s.]+(?P<quantity>\d{1,9})\.000[\s.]+\d{8}(?!\d)"
+)
+
+_DIGIKEY_STRIPPED_RE = re.compile(
+    r"P.*?1P(?P<mpn>.+?)30P(?P<sku>.*?)K.*?1K\d+10K\d+.*?"
+    r"1T(?P<batch>.*)11K\d+4L[A-Z]{0,2}Q(?P<quantity>\d+)11ZPICK"
+)
 
 
 @dataclass
@@ -93,6 +121,7 @@ class BarcodeData:
 
 def _extract_fields(fields: List[str], result: BarcodeData):
     """Populate BarcodeData according to ANSI MH10.8.2 DI assignments."""
+    reference = ""
     for f in fields:
         t = f.strip()
         if not t:
@@ -113,13 +142,9 @@ def _extract_fields(fields: List[str], result: BarcodeData):
                 result.supplier_sku = t[3:].strip()
             continue
 
-        # P -> Generic MPN / SKU
+        # P -> Customer reference, often the MPN
         if len(t) > 1 and t.startswith("P") and not t.startswith("PO"):
-            val = t[1:].strip()
-            if not result.mpn:
-                result.mpn = val
-            elif not result.supplier_sku:
-                result.supplier_sku = val
+            reference = reference or t[1:].strip()
             continue
 
         # Q -> Quantity
@@ -143,6 +168,12 @@ def _extract_fields(fields: List[str], result: BarcodeData):
             if not result.po_number:
                 result.po_number = t[1:].strip()
             continue
+
+    # Only 1P is always the MPN. P can be the customer's own number.
+    if not result.mpn:
+        result.mpn = reference
+    elif not result.supplier_sku:
+        result.supplier_sku = reference
 
 
 def _try_ansi_parse(raw: str, result: BarcodeData) -> bool:
@@ -169,7 +200,47 @@ def _try_ansi_parse(raw: str, result: BarcodeData) -> bool:
     return found
 
 
+def _quantity_digits(digits: str, rest: str) -> str:
+    """
+    Split a quantity from the identifier that follows without a separator.
+
+    In "Q311K1" the quantity is 3 (then 11K) or 31 (then 1K). Returns "" in such
+    a case, because a wrong quantity is worse than none.
+    """
+    if len(digits) > 9:
+        return ""
+    if not rest or not rest[0].isalpha():
+        return digits
+    text = digits + rest[0]
+    splits = {
+        text[: -len(di)]
+        for di in _DI_AFTER_QUANTITY.split("|")
+        if text.endswith(di) and len(text) > len(di)
+    }
+    if not splits:
+        return digits
+    return splits.pop() if len(splits) == 1 else ""
+
+
+def _try_digikey_parse(body: str, result: BarcodeData) -> bool:
+    if len(body) > 500:  # keeps the pattern fast for any input
+        return False
+    m = _DIGIKEY_STRIPPED_RE.match(body)
+    if not m:
+        return False
+    result.mpn = m["mpn"]
+    result.quantity = int(m["quantity"]) or None
+    result.batch = m["batch"]
+    # The end of the SKU is only clear with DigiKey's usual ending. The order
+    # reference behind it cannot be told apart.
+    sku = re.match(r".+?-ND(?=K)", body[m.start("sku") :])
+    result.supplier_sku = sku.group() if sku else ""
+    result.source = "heuristic"
+    return True
+
+
 def _try_heuristic_parse(raw: str, result: BarcodeData) -> bool:
+    raw = re.sub(r"[\x00-\x1f]", "", raw)
     m = re.match(r"^\[?\)?>?\s*\[\)>(?:05|06)", raw)
     if not m:
         return False
@@ -177,6 +248,9 @@ def _try_heuristic_parse(raw: str, result: BarcodeData) -> bool:
     body = raw[m.end() :]
     if not body:
         return False
+
+    if _try_digikey_parse(body, result):
+        return True
 
     pos = 0
     match_count = 0
@@ -211,25 +285,11 @@ def _try_heuristic_parse(raw: str, result: BarcodeData) -> bool:
             value = ""
 
             if key == "quantity":
-                digits = []
-                for i, char in enumerate(after):
-                    if not char.isdigit():
-                        break
-                    if i > 0 and _STRONG_BOUNDARY_RE.match(after[i:]):
-                        break
-                    (
-                        digits.push(char)
-                        if hasattr(digits, "push")
-                        else digits.append(char)
-                    )
-                value = "".join(digits)
-                if value and key not in fields:
-                    try:
-                        q = int(value)
-                        if q > 0:
-                            fields[key] = q
-                    except ValueError:
-                        pass
+                digits = re.match(r"\d*", after).group()
+                quantity = _quantity_digits(digits, after[len(digits) :])
+                value = quantity or digits
+                if digits and key not in fields:
+                    fields[key] = int(quantity or 0) or None
             else:
                 bm = _STRONG_BOUNDARY_RE.search(after)
                 if bm and bm.start() > 0:
@@ -250,8 +310,7 @@ def _try_heuristic_parse(raw: str, result: BarcodeData) -> bool:
         if not matched:
             pos += 1
 
-    if "mpn" in fields:
-        result.mpn = fields["mpn"]
+    result.mpn = fields.get("mpn") or fields.get("reference", "")
     if "quantity" in fields:
         result.quantity = fields["quantity"]
     if "batch" in fields:
@@ -311,6 +370,17 @@ def _try_regex_parse(raw: str, result: BarcodeData) -> bool:
     return found
 
 
+def _try_vishay_parse(raw: str, result: BarcodeData) -> bool:
+    m = _VISHAY_RE.match(raw) if len(raw) <= 500 else None
+    if not m:
+        return False
+    # The label has no reliable MPN, so the user has to enter it
+    result.quantity = int(m["quantity"]) or None
+    result.batch = m["batch"]
+    result.source = "vishay"
+    return True
+
+
 def _fallback_parse(raw: str, result: BarcodeData):
     cleaned = re.sub(r"[\x00-\x1f\x7f]+", "", raw).strip()
     # Guard: Never treat InvenTree internal JSON barcodes or short codes as fallback MPNs
@@ -318,6 +388,9 @@ def _fallback_parse(raw: str, result: BarcodeData):
         "INV-"
     ):
         result.source = "native_internal"
+        return
+    if len(cleaned) > 80 or re.search(r"\s{2}", cleaned):
+        result.source = "unknown"  # some other code, certainly no MPN
         return
     if cleaned:
         result.mpn = cleaned
@@ -333,12 +406,18 @@ def parse_barcode(raw: str) -> BarcodeData:
     if not raw or not raw.strip():
         return result
 
+    if raw.lstrip().startswith(_GERMAN_MAC_HEADER):
+        raw = raw.translate(_GERMAN_MAC_CHARS)
+
     # Stage 1: ANSI DataMatrix
     if _try_ansi_parse(raw, result):
         return result
 
     # Stage 2: GS-stripped heuristic
     if _try_heuristic_parse(raw, result):
+        return result
+
+    if _try_vishay_parse(raw, result):
         return result
 
     # Stage 2b: Regex
