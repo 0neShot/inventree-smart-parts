@@ -30,90 +30,71 @@ def check_duplicate(mpn: str, manufacturer: str = "") -> DuplicateResult:
     Check if a part with the given MPN already exists in InvenTree.
 
     Checks in order:
-    1. Exact MPN match in ManufacturerPart table
-    2. Case-insensitive MPN match
-    3. Partial MPN match (for variants like -ND, -TR suffixes)
+    1. Same MPN in the ManufacturerPart table, in any case
+    2. Part named like the MPN, for parts without a manufacturer part
+    3. Same MPN apart from packaging suffixes such as -TR
 
-    Args:
-        mpn: Manufacturer Part Number to check
-        manufacturer: Optional manufacturer name for stricter matching
-
-    Returns:
-        DuplicateResult with match details
+    If several match, the one from the given manufacturer is preferred.
+    A database error is raised: treating it as "no duplicate" would create one.
     """
+    from company.models import ManufacturerPart
+    from part.models import Part
+
+    mpn = (mpn or "").strip()
     if not mpn:
         return DuplicateResult()
 
-    try:
-        from company.models import ManufacturerPart
+    def best(matches):
+        wanted = (manufacturer or "").strip().lower()
+        return min(
+            matches,
+            key=lambda match: (
+                (match.manufacturer.name.lower() if match.manufacturer else "")
+                != wanted,
+                match.MPN != mpn,
+                match.pk,
+            ),
+        )
 
-        mpn_clean = mpn.strip()
+    def result(match, match_type, confidence):
+        return DuplicateResult(
+            is_duplicate=True,
+            existing_part_id=match.part.pk,
+            existing_part_name=match.part.name,
+            existing_mpn=match.MPN,
+            existing_manufacturer=(
+                match.manufacturer.name if match.manufacturer else ""
+            ),
+            match_type=match_type,
+            confidence=confidence,
+        )
 
-        # 1. Exact MPN match
-        exact_matches = ManufacturerPart.objects.filter(MPN=mpn_clean)
-        if manufacturer:
-            exact_matches_mfr = exact_matches.filter(
-                manufacturer__name__iexact=manufacturer.strip()
-            )
-            if exact_matches_mfr.exists():
-                exact_matches = exact_matches_mfr
+    candidates = ManufacturerPart.objects.select_related("part", "manufacturer")
 
-        if exact_matches.exists():
-            match = exact_matches.first()
-            return DuplicateResult(
-                is_duplicate=True,
-                existing_part_id=match.part.pk,
-                existing_part_name=match.part.name,
-                existing_mpn=match.MPN,
-                existing_manufacturer=(
-                    str(match.manufacturer) if match.manufacturer else ""
-                ),
-                match_type="exact_mpn",
-                confidence=1.0,
-            )
+    if same := list(candidates.filter(MPN__iexact=mpn)):
+        match = best(same)
+        return result(match, "exact_mpn", 1.0 if match.MPN == mpn else 0.95)
 
-        # 2. Case-insensitive MPN match
-        ci_matches = ManufacturerPart.objects.filter(MPN__iexact=mpn_clean)
-        if ci_matches.exists():
-            match = ci_matches.first()
-            return DuplicateResult(
-                is_duplicate=True,
-                existing_part_id=match.part.pk,
-                existing_part_name=match.part.name,
-                existing_mpn=match.MPN,
-                existing_manufacturer=(
-                    str(match.manufacturer) if match.manufacturer else ""
-                ),
-                match_type="exact_mpn",
-                confidence=0.95,
-            )
+    if part := Part.objects.filter(name__iexact=mpn).order_by("pk").first():
+        return DuplicateResult(
+            is_duplicate=True,
+            existing_part_id=part.pk,
+            existing_part_name=part.name,
+            existing_mpn=part.name,
+            match_type="name_match",
+            confidence=0.9,
+        )
 
-        # 3. Partial match (strip common suffixes)
-        base_mpn = _strip_suffixes(mpn_clean)
-        if base_mpn != mpn_clean:
-            partial = ManufacturerPart.objects.filter(MPN__icontains=base_mpn)
-            if partial.exists():
-                match = partial.first()
-                return DuplicateResult(
-                    is_duplicate=True,
-                    existing_part_id=match.part.pk,
-                    existing_part_name=match.part.name,
-                    existing_mpn=match.MPN,
-                    existing_manufacturer=(
-                        str(match.manufacturer) if match.manufacturer else ""
-                    ),
-                    match_type="fuzzy_mpn",
-                    confidence=0.7,
-                )
+    base = _strip_suffixes(mpn)
+    similar = [
+        match
+        for match in candidates.filter(MPN__istartswith=base)
+        if _strip_suffixes(match.MPN) == base
+    ]
+    if similar:
+        return result(best(similar), "fuzzy_mpn", 0.7)
 
-        return DuplicateResult()
-
-    except ImportError:
-        logger.error("Could not import InvenTree models – running outside InvenTree?")
-        return DuplicateResult()
-    except Exception as e:
-        logger.error(f"Duplicate check failed: {e}")
-        return DuplicateResult()
+    return DuplicateResult()
 
 
 def check_duplicates_batch(mpn_list: List[str]) -> Dict[str, DuplicateResult]:
@@ -128,24 +109,16 @@ def check_duplicates_batch(mpn_list: List[str]) -> Dict[str, DuplicateResult]:
     return results
 
 
+# Packaging and lead-free marks. What is left must still name one part, so "-1" or
+# "-2" cannot be here: they are different parts in many series.
+_SUFFIXES = ("-ND", "-TR", "-CT", "/NOPB", "-REEL", "-TUBE", "-BULK", "#PBF", "-PBF")
+
+
 def _strip_suffixes(mpn: str) -> str:
     """Strip common ordering suffixes from MPNs."""
-    suffixes = [
-        "-ND",
-        "-TR",
-        "-CT",
-        "-1",
-        "-2",
-        "-3",
-        "/NOPB",
-        "-REEL",
-        "-TUBE",
-        "-BULK",
-        "#PBF",
-        "-PBF",
-    ]
-    result = mpn.upper()
-    for suffix in suffixes:
-        if result.endswith(suffix):
-            result = result[: -len(suffix)]
+    result = mpn.strip().upper()
+    while suffix := next((s for s in _SUFFIXES if result.endswith(s)), None):
+        if suffix == result:
+            break
+        result = result[: -len(suffix)]
     return result
