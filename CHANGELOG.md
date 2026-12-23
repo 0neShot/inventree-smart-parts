@@ -11,6 +11,7 @@ All notable changes to SmartParts are documented in this file.
 
 ### Changed
 - All labels are read on the server, with one small module per label format. (#13)
+- Category synonyms, learned mappings and unknown parameters are no longer plugin settings, so the settings page stays short. Edit them on the SmartParts pages. Existing entries are kept. (#25)
 - SmartParts now requires InvenTree 1.6 and Python 3.12.
 - The import API no longer creates a part that already exists. Without `update_existing` it answers with the action `skipped` and the existing part. (#29)
 
@@ -33,6 +34,7 @@ All notable changes to SmartParts are documented in this file.
 - A long label is also read when the scanner sends no Enter after it. (#12)
 - In Firefox, a `/` in a label no longer opens the quick find, which swallowed the rest of the scan. (#12)
 - The SmartParts pages open again in InvenTree's development version, which no longer has `plugin.registry`.
+- Mapping lists longer than 2000 characters are saved. On PostgreSQL, new entries got lost and an import could fail. (#25)
 
 ## [1.2.0] — 2026-09-09
 

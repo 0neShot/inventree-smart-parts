@@ -142,28 +142,30 @@ def sanitize_parameter_name(raw_name: str) -> str:
 
 def _merge_parameters(results: List[PartData]) -> List[PartParameter]:
     """Merge parameters from all sources, deduplicating by name."""
-    from .parameter_normalizer import normalize_parameter_name
-    from plugin import registry
+    from .parameter_normalizer import (
+        is_parameter_ignored,
+        load_learned_parameters,
+        normalize_parameter_name,
+        track_unknown_parameters,
+    )
 
-    plugin = None
-    try:
-        plugin = registry.get_plugin("smartparts")
-    except Exception:
-        pass
-
+    learned = load_learned_parameters()
+    unknown = []
     seen_names = set()
     merged_params = []
 
-    from .parameter_normalizer import is_parameter_ignored
-
     for result in results:
         for param in result.parameters:
-            if is_parameter_ignored(param.name, plugin):
+            if is_parameter_ignored(param.name, learned):
                 logger.debug(f"Silently dropping ignored parameter: {param.name}")
                 continue
 
             sanitized_name = sanitize_parameter_name(param.name)
-            canonical_name = normalize_parameter_name(sanitized_name, plugin)
+            canonical_name = normalize_parameter_name(sanitized_name, learned)
+            if canonical_name is None:
+                canonical_name = sanitized_name
+                if sanitized_name:
+                    unknown.append(sanitized_name)
             param.name = canonical_name
 
             name_key = canonical_name.lower().strip()
@@ -171,4 +173,5 @@ def _merge_parameters(results: List[PartData]) -> List[PartParameter]:
                 seen_names.add(name_key)
                 merged_params.append(param)
 
+    track_unknown_parameters(unknown)
     return merged_params

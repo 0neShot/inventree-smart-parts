@@ -718,10 +718,13 @@ def _create_parameters(
         pass
     from .parameter_normalizer import (
         is_parameter_ignored,
+        load_learned_parameters,
         normalize_parameter,
         parameter_text,
         same_quantity,
     )
+
+    learned = load_learned_parameters()
 
     # ── Pre-filter: sentinel / ignored values ────────────────────────────────
     clean_params = []
@@ -729,7 +732,7 @@ def _create_parameters(
         if (
             not param.name
             or is_useless_value(getattr(param, "value", None))
-            or is_parameter_ignored(param.name, plugin)
+            or is_parameter_ignored(param.name, learned)
         ):
             skipped += 1
             continue
