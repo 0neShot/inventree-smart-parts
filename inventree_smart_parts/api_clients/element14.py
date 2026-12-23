@@ -57,6 +57,45 @@ _KEYWORD_URL_TEMPLATE = (
 )
 
 
+# The API gives prices without a currency. It depends on the store.
+STORE_CURRENCIES = {
+    "uk.farnell.com": "GBP",
+    "cpc.farnell.com": "GBP",
+    "onecall.farnell.com": "GBP",
+    "export.farnell.com": "GBP",
+    "il.farnell.com": "USD",
+    "ch.farnell.com": "CHF",
+    "cz.farnell.com": "CZK",
+    "dk.farnell.com": "DKK",
+    "hu.farnell.com": "HUF",
+    "no.farnell.com": "NOK",
+    "pl.farnell.com": "PLN",
+    "se.farnell.com": "SEK",
+    "tr.farnell.com": "TRY",
+    "www.newark.com": "USD",
+    "canada.newark.com": "CAD",
+    "mexico.newark.com": "MXN",
+    "au.element14.com": "AUD",
+    "cn.element14.com": "CNY",
+    "hk.element14.com": "HKD",
+    "in.element14.com": "INR",
+    "kr.element14.com": "KRW",
+    "my.element14.com": "MYR",
+    "nz.element14.com": "NZD",
+    "ph.element14.com": "PHP",
+    "sg.element14.com": "SGD",
+    "th.element14.com": "THB",
+    "tw.element14.com": "TWD",
+    "vn.element14.com": "VND",
+    **{
+        f"{country}.farnell.com": "EUR"
+        for country in (
+            "at be bg cpcireland de ee es fi fr ie it lt lv nl pt ro si sk".split()
+        )
+    },
+}
+
+
 class Element14Client(BaseApiClient):
     """
     Client for the element14 Product Search REST API.
@@ -73,7 +112,7 @@ class Element14Client(BaseApiClient):
     def __init__(self, api_key: str, store_name: str = "uk.farnell.com", **kwargs):
         super().__init__(**kwargs)
         self.api_key = api_key.strip() if api_key else ""
-        self.store_name = store_name.strip() if store_name else "uk.farnell.com"
+        self.store_name = (store_name or "uk.farnell.com").strip().lower()
         # element14 recommend ≤ 1 req/s for free tier keys
         self._min_request_interval = 1.0
 
@@ -322,11 +361,14 @@ class Element14Client(BaseApiClient):
 
         # ── Pricing ──
         price_breaks: List[PriceBreak] = []
-        for pb in raw.get("prices") or []:
+        currency = STORE_CURRENCIES.get(self.store_name)
+        if not currency:
+            # No price is better than a price in the wrong currency
+            logger.warning(f"[element14] Unknown currency of {self.store_name}")
+        for pb in (raw.get("prices") or []) if currency else []:
             try:
                 qty = int(pb.get("from", 0))
                 price = float(pb.get("cost", 0))
-                currency = pb.get("currency", "GBP")
                 if qty > 0 and price > 0:
                     price_breaks.append(
                         PriceBreak(quantity=qty, price=price, currency=currency)

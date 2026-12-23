@@ -21,6 +21,36 @@ from .base import (
 logger = logging.getLogger("inventree_smart_parts.api.digikey")
 
 
+# DigiKey answers in USD unless the site and the currency match. For the euro, any
+# country of the euro area gives the same currency.
+SITES = {
+    "USD": "US",
+    "EUR": "DE",
+    "GBP": "UK",  # not GB
+    "AUD": "AU",
+    "CAD": "CA",
+    "CHF": "CH",
+    "CNY": "CN",
+    "CZK": "CZ",
+    "DKK": "DK",
+    "HKD": "HK",
+    "HUF": "HU",
+    "ILS": "IL",
+    "INR": "IN",
+    "JPY": "JP",
+    "KRW": "KR",
+    "MXN": "MX",
+    "NOK": "NO",
+    "NZD": "NZ",
+    "PLN": "PL",
+    "RON": "RO",
+    "SEK": "SE",
+    "SGD": "SG",
+    "TWD": "TW",
+    "ZAR": "ZA",
+}
+
+
 class DigiKeyClient(BaseApiClient):
     """Client for the DigiKey Product Information API v4."""
 
@@ -29,8 +59,11 @@ class DigiKeyClient(BaseApiClient):
     TOKEN_URL = "https://api.digikey.com/v1/oauth2/token"
     SEARCH_URL = "https://api.digikey.com/products/v4/search/keyword"
 
-    def __init__(self, client_id: str, client_secret: str, **kwargs):
+    def __init__(
+        self, client_id: str, client_secret: str, currency: str = "USD", **kwargs
+    ):
         super().__init__(**kwargs)
+        self.currency = currency if currency in SITES else "USD"
         self.client_id = client_id
         self.client_secret = client_secret
         self._access_token: Optional[str] = None
@@ -81,6 +114,9 @@ class DigiKeyClient(BaseApiClient):
         return {
             "Authorization": f"Bearer {self._access_token}",
             "X-DIGIKEY-Client-Id": self.client_id,
+            "X-DIGIKEY-Locale-Site": SITES[self.currency],
+            "X-DIGIKEY-Locale-Language": "en",
+            "X-DIGIKEY-Locale-Currency": self.currency,
             "Content-Type": "application/json",
             "Accept": "application/json",
         }
@@ -114,7 +150,8 @@ class DigiKeyClient(BaseApiClient):
         if best is None:
             best = products[0]
 
-        return self._parse_part(best, mpn)
+        used = (data.get("SearchLocaleUsed") or {}).get("Currency") or self.currency
+        return self._parse_part(best, mpn, used)
 
     def _find_best_match(self, products: List[Dict], mpn: str) -> Optional[Dict]:
         """Find product with closest MPN match."""
@@ -132,7 +169,9 @@ class DigiKeyClient(BaseApiClient):
 
         return None
 
-    def _parse_part(self, raw: Dict[str, Any], search_mpn: str) -> PartData:
+    def _parse_part(
+        self, raw: Dict[str, Any], search_mpn: str, currency: str
+    ) -> PartData:
         """Convert DigiKey product data to PartData."""
         # Price breaks — handle both v3 (StandardPricing at root) and
         # v4 (StandardPricing nested inside ProductVariations).
@@ -150,7 +189,6 @@ class DigiKeyClient(BaseApiClient):
             try:
                 qty = int(pb.get("BreakQuantity", 0))
                 price = float(pb.get("UnitPrice", 0) or pb.get("Price", 0))
-                currency = pb.get("Currency", "USD")
                 if qty > 0 and price > 0:
                     price_breaks.append(
                         PriceBreak(
@@ -171,11 +209,7 @@ class DigiKeyClient(BaseApiClient):
                         PriceBreak(
                             quantity=1,
                             price=float(unit_price),
-                            currency=(
-                                raw.get("Currency", {}).get("Code", "USD")
-                                if isinstance(raw.get("Currency"), dict)
-                                else "USD"
-                            ),
+                            currency=currency,
                         )
                     )
                 except (ValueError, TypeError):
