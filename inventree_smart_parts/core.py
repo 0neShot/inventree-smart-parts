@@ -210,6 +210,17 @@ class SmartPartsPlugin(
             "default": True,
             "validator": bool,
         },
+        "COMPLETE_NEW_PARTS": {
+            "name": "Complete New Parts",
+            "description": (
+                "Complete parts that are created without SmartParts, for example with "
+                "InvenTree's 'Import from File', in the background. Only if the name "
+                "or IPN is exactly an MPN that one manufacturer has. Existing values "
+                "are kept. Needs 'Enable event integration'."
+            ),
+            "default": False,
+            "validator": bool,
+        },
         "LOG_RETENTION_DAYS": {
             "name": "Log Retention (days)",
             "description": "Number of days to keep plugin activity logs (0 = forever)",
@@ -347,18 +358,22 @@ class SmartPartsPlugin(
 
     # ── EventMixin Handler ───────────────────────────────────────────
     def wants_process_event(self, event):
-        """New manufacturer parts, and parts that may have been moved."""
+        """New manufacturer parts, new parts, and parts that may have been moved."""
+        if event == "part_part.created":
+            return bool(self.get_setting("COMPLETE_NEW_PARTS"))
         return event in ("company_manufacturerpart.created", "part_part.saved")
 
     def process_event(self, event, *args, **kwargs):
         """
         Make a new part of a direct supplier orderable. If a part was moved, learn
-        its category and add the parameters of it. Runs in the worker.
+        its category and add the parameters of it. Complete new parts if that is
+        turned on. Runs in the worker.
         """
         from .services import (
             category_learning,
             category_parameters,
             direct_suppliers,
+            new_parts,
             part_search,
         )
 
@@ -367,6 +382,8 @@ class SmartPartsPlugin(
                 kwargs.get("id"), part_search.default_category_id(self)
             )
             category_parameters.fill_after_move(self, kwargs.get("id"))
+        elif event == "part_part.created":
+            new_parts.complete_new(self, kwargs.get("id"))
         else:
             direct_suppliers.complete_new(kwargs.get("id"))
 

@@ -197,6 +197,7 @@ Category synonyms, learned category mappings, learned parameter mappings and unk
 | Key | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `AUTO_CREATE_MANUFACTURERS`| `bool` | `True` | Auto-create the manufacturer Company in InvenTree if not present. |
+| `COMPLETE_NEW_PARTS` | `bool` | `False` | Complete parts that are created without SmartParts, such as with "Import from File", if their name or IPN is exactly an MPN. |
 | `AUTO_CREATE_SUPPLIERS` | `bool` | `True` | Auto-create the supplier Company in InvenTree if not present. |
 | `DEFAULT_STOCK_LABEL` | label template | empty | Template for stock labels, chosen from a list. If empty, the first stock item template is used. |
 | `DEFAULT_PRINT_PLUGIN` | label plugin | automatic | Where labels are printed, chosen from a list. Automatic uses the last used label printer, or creates a PDF if there is none. |
