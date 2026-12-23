@@ -9,6 +9,8 @@
  * Coexists cleanly with the dedicated PureScan terminal (/plugin/smartparts/purescan/).
  */
 
+import './barcode_parser.js';
+
 (function () {
   'use strict';
 
@@ -123,187 +125,8 @@
     }
   }
 
-  // ── Constants & Parsing Pipeline (from scanner.js) ────────────────────────
-  const GS  = '\x1d';
-  const RS  = '\x1e';
-  const EOT = '\x04';
-
-  const GS_SUBSTITUTES = [
-    /\{GS\}/gi,
-    /\[GS\]/gi,
-    /\u241d/g,
-    /\|(?=[1-9A-Z])/g,
-    /~(?=[1-9A-Z])/g,
-  ];
-
-  const RS_SUBSTITUTES = [
-    /\{RS\}/gi,
-    /\[RS\]/gi,
-    /\u241e/g,
-  ];
-
+  const { parse: parseBarcode, keyToChar } = window.SmartPartsBarcodeParser;
   const ANSI_HEADER_RE = /(?:\x05\x06)?\[\)?>(?:\x1e)?(?:05|06)(?:\x1d)?/;
-  const HAS_GS_RE = /\x1d|\{GS\}|\[GS\]|\u241d/;
-
-  function _extractFields(fields, result) {
-    for (const f of fields) {
-      const t = f.trim();
-      if (!t) continue;
-      if (t === '[)>' || t === '06' || t === '05' || t.startsWith('[)>')) continue;
-
-      if (t.length > 2 && t.startsWith('1P')) {
-        result.mpn = result.mpn || t.slice(2).trim();
-        continue;
-      }
-      if (t.length > 3 && t.startsWith('30P')) {
-        result.supplierSku = result.supplierSku || t.slice(3).trim();
-        continue;
-      }
-      if (t.length > 1 && t.startsWith('P') && !t.startsWith('PO')) {
-        if (!result.mpn) {
-          result.mpn = t.slice(1).trim();
-        } else {
-          result.supplierSku = result.supplierSku || t.slice(1).trim();
-        }
-        continue;
-      }
-      if (t.length > 1 && t.startsWith('Q') && /^[0-9]/.test(t.slice(1))) {
-        const n = parseInt(t.slice(1), 10);
-        if (!isNaN(n) && result.quantity === null) result.quantity = n;
-        continue;
-      }
-      if (t.length > 2 && t.startsWith('1T')) {
-        result.batch = result.batch || t.slice(2).trim();
-        continue;
-      }
-      if (t.length > 1 && (t.startsWith('K') || t.startsWith('1K'))) {
-        const pfx = t.startsWith('1K') ? 2 : 1;
-        result.poNumber = result.poNumber || t.slice(pfx).trim();
-        continue;
-      }
-    }
-  }
-
-  function _tryAnsiParse(raw, result) {
-    let s = raw;
-    for (const pat of RS_SUBSTITUTES) s = s.replace(pat, RS);
-    for (const pat of GS_SUBSTITUTES) s = s.replace(pat, GS);
-
-    const isAnsi = ANSI_HEADER_RE.test(s) || (HAS_GS_RE.test(s) && (s.includes('1P') || s.includes('30P') || s.includes('P')));
-    if (!isAnsi) return false;
-
-    s = s.replace(ANSI_HEADER_RE, '').replace(new RegExp(`^${RS}+`), '').replace(new RegExp(`${EOT}.*$`), '');
-    const records = s.split(RS);
-    const allFields = [];
-    for (const record of records) {
-      const fields = record.split(GS);
-      for (const f of fields) {
-        if (f.trim()) allFields.push(f.trim());
-      }
-    }
-
-    // If separators were stripped, let the strong-boundary heuristic parser handle it
-    if (allFields.length < 2) return false;
-
-    _extractFields(allFields, result);
-
-    const found = !!(result.mpn || result.quantity !== null || result.batch);
-    if (found) result.source = 'ansi';
-    return found;
-  }
-
-  const _STRONG_BOUNDARY_RE = /(?:1P|1T|1K|30P|6D|(?<=[^A-Z]|^)Q\d)/g;
-
-  function _tryHeuristicParse(raw, result) {
-    let s = raw;
-    for (const pat of RS_SUBSTITUTES) s = s.replace(pat, RS);
-    for (const pat of GS_SUBSTITUTES) s = s.replace(pat, GS);
-
-    const match = s.match(/(?:\x05\x06)?\[\)?>(?:05|06|1e05|1e06)?/i);
-    if (!match) return false;
-
-    let body = s.slice(match.index + match[0].length).replace(/^[\x1e\x1d\s]+/, '').replace(/[\x04\x1e\r\n]+$/, '');
-    if (!body) return false;
-
-    const indices = [];
-    let m;
-    _STRONG_BOUNDARY_RE.lastIndex = 0;
-    while ((m = _STRONG_BOUNDARY_RE.exec(body)) !== null) {
-      indices.push(m.index);
-    }
-    if (indices.length === 0 || indices[0] !== 0) indices.unshift(0);
-
-    const chunks = [];
-    for (let i = 0; i < indices.length; i++) {
-      const start = indices[i];
-      const end = (i + 1 < indices.length) ? indices[i + 1] : body.length;
-      chunks.push(body.slice(start, end));
-    }
-
-    const fields = [];
-    for (const chunk of chunks) {
-      const gsSub = chunk.split(/\x1d+/);
-      for (const piece of gsSub) {
-        const t = piece.trim();
-        if (t) fields.push(t);
-      }
-    }
-
-    _extractFields(fields, result);
-    const found = !!(result.mpn || result.quantity !== null || result.batch);
-    if (found) result.source = 'heuristic';
-    return found;
-  }
-
-  function _tryRegexParse(raw, result) {
-    const mpnMatch = raw.match(/(?:1P|P[:\s])([A-Za-z0-9_\-\.\/]{3,})/);
-    if (mpnMatch && !result.mpn) result.mpn = mpnMatch[1].trim();
-
-    const skuMatch = raw.match(/(?:30P|SKU[:\s])([A-Za-z0-9_\-\.\/]{3,})/);
-    if (skuMatch && !result.supplierSku) result.supplierSku = skuMatch[1].trim();
-
-    const qtyMatch = raw.match(/Q[:\s]?(\d+)/);
-    if (qtyMatch && result.quantity === null) result.quantity = parseInt(qtyMatch[1], 10);
-
-    const found = !!(result.mpn || result.quantity !== null || result.batch);
-    if (found) result.source = 'regex';
-    return found;
-  }
-
-  function _fallbackParse(raw, result) {
-    const cleaned = raw.replace(/[\x00-\x1f\x7f]+/g, '').trim();
-    if ((cleaned.startsWith('{') && cleaned.endsWith('}')) || cleaned.startsWith('INV-')) {
-      result.source = 'native_internal';
-      return;
-    }
-    if (cleaned) {
-      result.mpn = cleaned;
-      result.source = 'fallback';
-    }
-  }
-
-  function parseBarcode(raw) {
-    if (window.SmartPartsScanner && typeof window.SmartPartsScanner.parse === 'function') {
-      try {
-        return window.SmartPartsScanner.parse(raw);
-      } catch (e) {}
-    }
-    const res = {
-      mpn: '',
-      quantity: null,
-      batch: '',
-      supplierSku: '',
-      poNumber: '',
-      raw: raw || '',
-      source: '',
-    };
-    if (!raw || !raw.trim()) return res;
-    if (_tryAnsiParse(raw, res)) return res;
-    if (_tryHeuristicParse(raw, res)) return res;
-    if (_tryRegexParse(raw, res)) return res;
-    _fallbackParse(raw, res);
-    return res;
-  }
 
   // ── Input Protection & Keystroke Wedge Listener ───────────────────────────
   const MAX_INTER_KEY_MS = 50;
@@ -884,8 +707,8 @@
             ae.value = _initialInputValue;
           } else {
             const val = ae.value || '';
-            const firstChunk = captured.slice(0, Math.min(8, captured.length));
-            if (val.includes(firstChunk) || val.endsWith(captured.slice(-4))) {
+            const typed = captured.replace(/[\x00-\x1f]/g, '');  // never lands in an input
+            if (val.includes(typed.slice(0, 8)) || val.endsWith(typed.slice(-4))) {
               ae.value = '';
             }
           }
@@ -902,7 +725,10 @@
       return;
     }
 
-    if (e.key.length > 1) return;
+    const char = keyToChar(e);
+    if (!char) return;
+    // Keep the browser from acting on Ctrl+D in the middle of a label
+    if (e.ctrlKey && _buffer.startsWith('[)>')) e.preventDefault();
 
     if (delta > IDLE_RESET_MS && _buffer.length > 0) {
       _buffer = '';
@@ -923,7 +749,7 @@
       }
     }
 
-    _buffer += e.key;
+    _buffer += char;
     _times.push(now);
   }
 

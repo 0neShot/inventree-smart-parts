@@ -22,6 +22,7 @@ test: test-unit test-integration ## Run all tests
 
 test-unit: $(VENV) ## Fast tests without InvenTree, ARGS="-k name" to select
 	$(VENV)/bin/pytest tests/unit $(ARGS)
+	node --test tests/js/*.test.js
 
 test-integration: ## Tests in a real InvenTree, INVENTREE_TAG=1.6.0 for another version
 	$(COMPOSE) run --rm test $(ARGS)

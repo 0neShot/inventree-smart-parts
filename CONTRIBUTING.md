@@ -2,7 +2,7 @@
 
 ## Local InvenTree
 
-You need Docker and `make`.
+You need Docker, `make`, Python 3.12 and Node.js 22.
 
 ```bash
 make up      # InvenTree at http://localhost:8000, login admin / smartparts
@@ -24,11 +24,14 @@ version, port or password, copy `dev/.env.example` to `dev/.env`.
 3. Clean up while the tests stay green.
 
 ```bash
-make test-unit                              # under a second, no InvenTree
+make test-unit                              # a few seconds, no InvenTree
 make test-integration                       # in a real InvenTree
 make test-integration INVENTREE_TAG=1.6.0   # in another version
 make lint
 ```
+
+A label that does not scan becomes a new entry in `tests/barcodes.json`. The server
+and the browser both have to read it.
 
 Put logic that does not need the database in `tests/unit`, everything else in
 `tests/integration`. Tests never call a distributor. Use recorded answers with

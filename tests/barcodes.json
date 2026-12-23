@@ -1,0 +1,141 @@
+[
+  {
+    "name": "DigiKey, group separators",
+    "text": "[)>\u001e06\u001dP1210L005/90WR\u001d1P1210L005/90WR\u001d30P1210L005/90WR\u001dK\u001d1K10000001\u001d10K100000002\u001d9D06/07/23\u001d1TXSDDL1\u001d11K1\u001d4LTW\u001dQ20\u001d11ZPICK\u001d12Z10000003\u001d13Z999999\u001d20Z00000000000000000000\u001e\u0004",
+    "expected": {
+      "mpn": "1210L005/90WR",
+      "quantity": 20,
+      "batch": "XSDDL1"
+    }
+  },
+  {
+    "name": "DigiKey, tilde as separator",
+    "text": "[)>\u001e06~P1210L005/90WR~1P1210L005/90WR~30P1210L005/90WR~K~1K10000001~10K100000002~9D06/07/23~1TXSDDL1~11K1~4LTW~Q20~11ZPICK~12Z10000003~13Z999999~20Z00000000000000000000\u001e\u0004",
+    "expected": {
+      "mpn": "1210L005/90WR",
+      "quantity": 20,
+      "batch": "XSDDL1"
+    }
+  },
+  {
+    "name": "DigiKey, no control characters",
+    "text": "[)>06P1210L005/90WR1P1210L005/90WR30P1210L005/90WRK1K1000000110K1000000029D06/07/231TXSDDL111K14LTWQ2011ZPICK12Z1000000313Z99999920Z00000000000000000000",
+    "expected": {
+      "mpn": "1210L005/90WR",
+      "quantity": 20,
+      "batch": "XSDDL1"
+    }
+  },
+  {
+    "name": "DigiKey, only group separators missing",
+    "text": "[)>\u001e06P1210L005/90WR1P1210L005/90WR30P1210L005/90WRK1K1000000110K1000000029D06/07/231TXSDDL111K14LTWQ2011ZPICK12Z1000000313Z99999920Z00000000000000000000\u001e\u0004",
+    "expected": {
+      "mpn": "1210L005/90WR",
+      "quantity": 20,
+      "batch": "XSDDL1"
+    }
+  },
+  {
+    "name": "DigiKey, own reference in field P",
+    "text": "[)>\u001e06\u001dPFUSE-1\u001d1P1210L005/90WR\u001d30PF5772CT-ND\u001dK\u001d1K10000001\u001d10K100000002\u001d9D06/07/23\u001d1TXSDDL1\u001d11K1\u001d4LTW\u001dQ20\u001d11ZPICK\u001d12Z10000003\u001d13Z999999\u001d20Z00000000000000000000\u001e\u0004",
+    "expected": {
+      "mpn": "1210L005/90WR",
+      "quantity": 20,
+      "batch": "XSDDL1",
+      "supplier_sku": "F5772CT-ND"
+    }
+  },
+  {
+    "name": "DigiKey, own reference in field P, no control characters",
+    "text": "[)>06PFUSE-11P1210L005/90WR30PF5772CT-NDK1K1000000110K1000000029D06/07/231TXSDDL111K14LTWQ2011ZPICK12Z1000000313Z99999920Z00000000000000000000",
+    "expected": {
+      "mpn": "1210L005/90WR",
+      "quantity": 20,
+      "batch": "XSDDL1",
+      "supplier_sku": "F5772CT-ND"
+    }
+  },
+  {
+    "name": "DigiKey, quantity made of ones, no control characters",
+    "text": "[)>06P1210L005/90WR1P1210L005/90WR30P1210L005/90WRK1K1000000110K1000000029D06/07/231TXSDDL111K14LTWQ1111ZPICK12Z1000000313Z99999920Z00000000000000000000",
+    "expected": {
+      "mpn": "1210L005/90WR",
+      "quantity": 11,
+      "batch": "XSDDL1"
+    }
+  },
+  {
+    "name": "DigiKey, MPN that contains Q and digits, no control characters",
+    "text": "[)>06PBQ24075RGTR1PBQ24075RGTR30P296-1-NDKPO-11K1000000110K1000000029D06/07/231TXSDDL111K14LTWQ2011ZPICK12Z1000000313Z99999920Z00000000000000000000",
+    "expected": {
+      "mpn": "BQ24075RGTR",
+      "quantity": 20,
+      "supplier_sku": "296-1-ND"
+    }
+  },
+  {
+    "name": "Mouser, group separators",
+    "text": "[)>\u001e06\u001dKPO-1\u001d14K011\u001d1PMC34063ADR\u001dQ3\u001d11K100000001\u001d4LMX\u001d1VTI\u001e\u0004",
+    "expected": {
+      "mpn": "MC34063ADR",
+      "quantity": 3,
+      "po_number": "PO-1"
+    }
+  },
+  {
+    "name": "Mouser, no control characters: 3 or 31 is unclear",
+    "text": "[)>06KPO-114K0111PMC34063ADRQ311K1000000014LMX1VTI",
+    "expected": {
+      "mpn": "MC34063ADR",
+      "quantity": null
+    }
+  },
+  {
+    "name": "No control characters, quantity before lot",
+    "text": "[)>061PLM7805CTQ1001TAB12",
+    "expected": {
+      "mpn": "LM7805CT",
+      "quantity": 100,
+      "batch": "AB12"
+    }
+  },
+  {
+    "name": "No control characters, quantity last, MPN that contains Q and digits",
+    "text": "[)>061PBQ24075RGTRQ50",
+    "expected": {
+      "mpn": "BQ24075RGTR",
+      "quantity": 50
+    }
+  },
+  {
+    "name": "Fields separated by spaces",
+    "text": "1PLM7805CT Q100 1TAB12",
+    "expected": {
+      "mpn": "LM7805CT",
+      "quantity": 100,
+      "batch": "AB12"
+    }
+  },
+  {
+    "name": "Plain MPN",
+    "text": "LM7805CT",
+    "expected": {
+      "mpn": "LM7805CT",
+      "quantity": null
+    }
+  },
+  {
+    "name": "InvenTree short code",
+    "text": "INV-SI722",
+    "expected": {
+      "mpn": ""
+    }
+  },
+  {
+    "name": "InvenTree JSON code",
+    "text": "{\"stockitem\": 12}",
+    "expected": {
+      "mpn": ""
+    }
+  }
+]
