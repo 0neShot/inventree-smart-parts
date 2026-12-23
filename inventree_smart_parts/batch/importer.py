@@ -194,7 +194,7 @@ def _process_single_row(
     """
     from ..services.duplicate_checker import check_duplicate
     from ..services.part_creator import create_part_from_data
-    from ..services.part_search import find_part, match_category
+    from ..services.part_search import find_part, is_ready, match_category
 
     mpn = row.get("mpn", "").strip()
     result = BatchRowResult(row_number=row_number, mpn=mpn)
@@ -217,8 +217,14 @@ def _process_single_row(
     # ── Step 2: Search the distributors ──
     merged, sources, similar = find_part(plugin_instance, mpn)
     if not merged:
-        errors = [f"{k}: {v}" for k, v in sources.items() if isinstance(v, str)]
-        problem = "No results from any distributor"
+        # One that is not set up says nothing about the part
+        ready = {k: v for k, v in sources.items() if is_ready(plugin_instance, k)}
+        errors = [f"{k}: {v}" for k, v in ready.items() if isinstance(v, str)]
+        problem = (
+            "No results from any distributor"
+            if ready
+            else "No distributor is set up, see the settings of SmartParts"
+        )
         if similar:
             mpns = list(dict.fromkeys(offers[0].mpn for offers in similar))
             names = ", ".join(mpns[:5]) + (", ..." if len(mpns) > 5 else "")
