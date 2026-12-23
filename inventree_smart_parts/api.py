@@ -150,7 +150,6 @@ class FindSuppliers(APIView):
             created = order_check.add_offers(
                 part,
                 self._choose(found["offers"], options.get("skus")),
-                self._plugin().get_setting("AUTO_CREATE_SUPPLIERS"),
                 request.user,
             )
         if created:

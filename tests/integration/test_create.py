@@ -1,6 +1,7 @@
 """What is recorded and checked when SmartParts creates something."""
 
 import json
+from dataclasses import replace
 from unittest.mock import patch
 
 from django.contrib.contenttypes.models import ContentType
@@ -8,9 +9,13 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django_q.models import OrmQ
 
 from common.models import Attachment, Note
+from company.models import Company
 from part.models import Part, PartCategory
 from plugin import registry
 from stock.models import StockItem, StockLocation
+
+from inventree_smart_parts.batch import importer
+from inventree_smart_parts.services.part_creator import create_part_from_data
 
 from .base import SmartPartsTestCase
 from .test_import import add_part, found, parameter
@@ -223,9 +228,74 @@ class CreateOnceTest(CreateTestCase):
         self.assertEqual(Part.objects.count(), 1)
         self.assertFalse(StockItem.objects.exists())
 
+    def test_an_update_finds_the_part_itself(self):
+        part = add_part("Amplifier", "LM358")
+
+        result = create_part_from_data(found(), update_existing=True)
+
+        self.assertEqual((result.action, result.part_id), ("updated", part.pk))
+        self.assertEqual(Part.objects.count(), 1)
+
+    def test_dashboard_only_updates_the_part_it_names(self):
+        part = add_part("Amplifier", "LM358")
+
+        answer = self.create(update_existing=True)
+
+        self.assertEqual((answer["action"], answer["part_id"]), ("skipped", part.pk))
+
+    def test_batch_updates_the_part_of_an_order_number(self):
+        part = add_part("Amplifier", "LM358")
+        self.plugin.set_setting("DUPLICATE_ACTION", "update")
+        with patch("inventree_smart_parts.api_clients.LCSCClient") as client:
+            client.return_value.search_by_mpn.return_value = replace(
+                found(), supplier_sku="C7950"
+            )
+            row = importer._process_single_row({"mpn": "C7950"}, 1, self.plugin)
+
+        self.assertEqual((row.action, row.part_id), ("updated", part.pk))
+
     def test_assembly_is_not_created_again(self):
         self.batch("LM358", assembly_name="Board")
         job = self.batch("LM358", assembly_name="board")
 
         self.assertIn("already exists", job["assembly"]["errors"][0])
         self.assertEqual(Part.objects.filter(assembly=True).count(), 1)
+
+
+class CompanyTest(CreateTestCase):
+    """Each setting decides about its own kind of company."""
+
+    def import_everywhere(self):
+        """Import a part in each way. Returns {way: (part, message)}."""
+        offer = {"supplier_name": "LCSC", "supplier_sku": "C1"}
+        dashboard = self.create("DASHBOARD1", supplier_data=[offer])
+
+        with patch("inventree_smart_parts.api_clients.LCSCClient") as client:
+            client.return_value.search_by_mpn.side_effect = lambda mpn: replace(
+                found(mpn), supplier_name="LCSC", supplier_sku=f"C-{mpn}"
+            )
+            api = self.post("api/v1/import/", {"mpn": "API1", "auto_create": True})
+            row = importer._process_single_row({"mpn": "BATCH1"}, 1, self.plugin)
+        return {
+            "dashboard": (dashboard["part_id"], dashboard["message"]),
+            "api": (api.json()["part_id"], api.json()["message"]),
+            "batch": (row.part_id, row.message),
+        }
+
+    def check(self, manufacturers, suppliers, missing):
+        self.plugin.set_setting("AUTO_CREATE_MANUFACTURERS", manufacturers)
+        self.plugin.set_setting("AUTO_CREATE_SUPPLIERS", suppliers)
+        for way, (part_id, message) in self.import_everywhere().items():
+            with self.subTest(way):
+                part = Part.objects.get(pk=part_id)
+                self.assertEqual(part.manufacturer_parts.count(), int(manufacturers))
+                self.assertEqual(part.supplier_parts.count(), int(suppliers))
+                self.assertIn(f"There is no {missing} in InvenTree", message)
+        self.assertEqual(Company.objects.filter(name="TI").exists(), manufacturers)
+        self.assertEqual(Company.objects.filter(name="LCSC").exists(), suppliers)
+
+    def test_only_manufacturers(self):
+        self.check(True, False, "supplier 'LCSC'")
+
+    def test_only_suppliers(self):
+        self.check(False, True, "manufacturer 'TI'")
