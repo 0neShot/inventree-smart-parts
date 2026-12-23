@@ -286,7 +286,7 @@ class AllDistributorsTest(ImportTestCase):
 
     def test_one_import_adds_every_distributor(self):
         self.hits.append(hit("C9", manufacturer="Diodes Incorporated"))
-        self.import_all(category_id=self.category.pk)
+        self.import_all(hit_id=self.search_all()[0]["id"], category_id=self.category.pk)
 
         self.assertEqual(Part.objects.count(), 1)
         self.assertEqual(ManufacturerPart.objects.count(), 1)
@@ -380,7 +380,9 @@ class CategoryTest(ImportTestCase):
         self.assertEqual(self.import_part(self.default)[0].category, category)
 
     def test_the_choice_of_the_user_is_kept_and_learned(self):
-        self.assertIn("Category: Amplifiers", self.search()[0]["description"])
+        result = self.search()[0]
+        self.assertIn("Category: Amplifiers", result["description"])
+        self.assertEqual(result["id"], f"C7950|LM358DR|{self.category.pk}")
         other = PartCategory.objects.create(name="Comparators")
         self.assertEqual(self.import_part(other)[0].category, other)
 
@@ -401,7 +403,9 @@ class CategoryTest(ImportTestCase):
 
     def test_the_hit_says_if_no_category_is_found(self):
         self.hits = [hit(category="Unrelated > Thing")]
-        self.assertIn("Category: not found", self.search()[0]["description"])
+        result = self.search()[0]
+        self.assertIn("Category: not found", result["description"])
+        self.run_import(hit_id=result["id"], category_id=self.default.pk)
 
     def test_no_match_stays_in_the_default_category(self):
         self.hits = [hit(category="Unrelated > Thing")]

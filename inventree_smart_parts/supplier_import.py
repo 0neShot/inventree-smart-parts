@@ -75,18 +75,24 @@ class SupplierImportMixin(SupplierMixin):
                 imported.get((offer.supplier_name.lower(), offer.supplier_sku.lower()))
                 for offer in offers
             ]
-            text = [self._category_hint(offers), hit.description]
+            category = self._find_category(
+                next((offer.category for offer in offers if offer.category), "")
+            )
+            # It decides about the parameters, so it is shown before the import
+            path = category["path"] if category else "not found"
+            text = [f"Category: {path}", hit.description]
             if supplier_slug == ALL:
                 number, name = hit.mpn, hit.manufacturer
-                hit_id = f"{hit.mpn}|{hit.manufacturer}"
+                hit_id = [hit.mpn, hit.manufacturer]
                 text.insert(1, ", ".join(offer.supplier_name for offer in offers))
             else:
                 number, name = hit.supplier_sku, hit.name or hit.mpn
-                hit_id = f"{hit.supplier_sku}|{hit.mpn}"
+                hit_id = [hit.supplier_sku, hit.mpn]
             results.append(
                 supplier.SearchResult(
                     sku=number,
-                    id=hit_id,
+                    # import_dialog.js reads the category from it
+                    id="|".join([*hit_id, str(category["id"] if category else "")]),
                     name=name,
                     exact=any(offer.is_exactly(term) for offer in offers),
                     description=" · ".join(filter(None, text)),
@@ -101,8 +107,9 @@ class SupplierImportMixin(SupplierMixin):
         return sorted(results, key=lambda result: not result.exact)
 
     def get_import_data(self, supplier_slug: str, part_id: str) -> PartData:
+        first, second, *_ = [*part_id.split("|"), ""]
         if supplier_slug == ALL:
-            mpn, _, manufacturer = part_id.partition("|")
+            mpn, manufacturer = first, second
             for offers in self._search(ALL, mpn):
                 if offers[0].mpn.lower() == mpn.lower() and any(
                     offer.manufacturer.lower() == manufacturer.lower()
@@ -112,7 +119,7 @@ class SupplierImportMixin(SupplierMixin):
                     return merge_part_data(offers, get_priority(self))
             raise supplier.PartNotFoundError()
 
-        sku, _, mpn = part_id.partition("|")
+        sku, mpn = first, second
         # Not every distributor finds its own order numbers
         for term in filter(None, (sku, mpn)):
             for hit in search_all(self, supplier_slug, term):
@@ -138,12 +145,6 @@ class SupplierImportMixin(SupplierMixin):
         if match and match["id"] not in (None, default_category_id(self)):
             return match
         return None
-
-    def _category_hint(self, offers: list) -> str:
-        name = next((offer.category for offer in offers if offer.category), "")
-        match = self._find_category(name)
-        # The category decides about the parameters, so it is shown before the import
-        return f"Category: {match['path'] if match else 'not found'}"
 
     def import_part(self, data: PartData, *, category, creation_user):
         from part.models import Part
