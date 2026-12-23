@@ -177,7 +177,7 @@ Category synonyms, learned category mappings, learned parameter mappings and unk
 | `AUTO_CREATE_SUPPLIERS` | `bool` | `True` | Auto-create the supplier Company in InvenTree if not present. |
 | `DEFAULT_STOCK_LABEL` | `int` | `0` | Default template ID for physical stock labels. |
 | `DEFAULT_PRINT_PLUGIN` | `str` | `""` | Specific printer plugin slug (e.g. `"inventreelabelmachine"`). |
-| `LOG_RETENTION_DAYS` | `int` | `30` | Number of days to retain system log entries. |
+| `LOG_RETENTION_DAYS` | `int` | `365` | Number of days to keep activity log entries (0 = forever). |
 
 ---
 
@@ -230,7 +230,7 @@ SmartParts/
     │   └── tme.py                    # TME API Integration with HMAC signatures
     │
     ├── services/                     # Business Logic
-    │   ├── activity_logger.py        # Transaction logger & DB persistence (smart_parts_activity.jsonl)
+    │   ├── activity_logger.py        # Who did what and how (smart_parts_activity.jsonl next to InvenTree's config)
     │   ├── assembly_builder.py       # Assembly & BOM parsing mechanisms
     │   ├── category_mapper.py        # Category heuristics fuzzy mapping
     │   ├── data_merger.py            # Multi-API database merging & parsing

@@ -43,6 +43,7 @@ table.sp-log-table td{padding:.6rem .5rem;border-bottom:1px solid var(--sp-borde
             <button class="sp-filter-btn" onclick="filterLogs('INFO', this)">Info</button>
             <button class="sp-filter-btn" onclick="filterLogs('WARNING', this)">Warning</button>
             <button class="sp-filter-btn" onclick="filterLogs('ERROR', this)">Error</button>
+            <input id="logUser" class="sp-filter-btn" style="cursor:text" placeholder="User name" aria-label="User name" onchange="loadLogs()">
             <div style="flex:1"></div>
             <span id="logTotalBadge" style="font-size:.8rem;color:var(--sp-text-muted);align-self:center"></span>
             <button class="sp-btn sp-btn-outline" onclick="loadLogs()" style="padding:.4rem .75rem;font-size:.8rem"><i class="fas fa-sync"></i> Refresh</button>
@@ -53,9 +54,9 @@ table.sp-log-table td{padding:.6rem .5rem;border-bottom:1px solid var(--sp-borde
 
     <div class="sp-card">
         <table class="sp-log-table">
-            <thead><tr><th style="width:160px">Timestamp</th><th style="width:70px">Level</th><th>Message</th><th>Details</th></tr></thead>
+            <thead><tr><th style="width:160px">Timestamp</th><th style="width:70px">Level</th><th style="width:120px">User</th><th style="width:70px">Via</th><th>Message</th></tr></thead>
             <tbody id="logBody">
-                <tr><td colspan="4" class="sp-empty"><i class="fas fa-spinner fa-spin"></i>Loading...</td></tr>
+                <tr><td colspan="5" class="sp-empty"><i class="fas fa-spinner fa-spin"></i>Loading...</td></tr>
             </tbody>
         </table>
         <div id="logCount" style="margin-top:.75rem;font-size:.8rem;color:var(--sp-text-muted)"></div>
@@ -72,9 +73,11 @@ function getCookie(n){let v=document.cookie.match('(^|;)\\s*'+n+'\\s*=\\s*([^;]+
 function loadLogs() {
     let url = '../api/logs/?limit=200';
     if (currentFilter) url += '&level=' + currentFilter;
+    const user = document.getElementById('logUser').value.trim();
+    if (user) url += '&user=' + encodeURIComponent(user);
 
     const body = document.getElementById('logBody');
-    body.innerHTML = '<tr><td colspan="4" class="sp-empty"><i class="fas fa-spinner fa-spin"></i> Loading…</td></tr>';
+    body.innerHTML = '<tr><td colspan="5" class="sp-empty"><i class="fas fa-spinner fa-spin"></i> Loading…</td></tr>';
 
     fetch(url)
     .then(r => {
@@ -86,7 +89,7 @@ function loadLogs() {
     })
     .then(data => {
         if (!data.logs || data.logs.length === 0) {
-            body.innerHTML = '<tr><td colspan="4" class="sp-empty"><i class="fas fa-inbox"></i><br>No log entries found</td></tr>';
+            body.innerHTML = '<tr><td colspan="5" class="sp-empty"><i class="fas fa-inbox"></i><br>No log entries found</td></tr>';
             document.getElementById('logCount').textContent = '0 entries shown';
             document.getElementById('logTotalBadge').textContent = data.total + ' total';
             return;
@@ -101,8 +104,9 @@ function loadLogs() {
             html += `<tr>
                 <td style="white-space:nowrap;font-family:monospace;font-size:.8rem">${ts}</td>
                 <td><span class="sp-badge ${badgeClass}">${esc(l.level)}</span></td>
+                <td>${esc(l.user) || '–'}</td>
+                <td>${esc(l.source) || '–'}</td>
                 <td>${esc(l.message)}${details}</td>
-                <td style="display:none"></td>
             </tr>`;
         });
         body.innerHTML = html;
@@ -110,7 +114,7 @@ function loadLogs() {
         document.getElementById('logTotalBadge').textContent = data.total + ' total';
     })
     .catch(err => {
-        body.innerHTML = '<tr><td colspan="4" class="sp-empty" style="color:var(--sp-danger)"><i class="fas fa-exclamation-triangle"></i><br>Failed to load logs: ' + esc(err.message) + '</td></tr>';
+        body.innerHTML = '<tr><td colspan="5" class="sp-empty" style="color:var(--sp-danger)"><i class="fas fa-exclamation-triangle"></i><br>Failed to load logs: ' + esc(err.message) + '</td></tr>';
     });
 }
 
@@ -131,7 +135,7 @@ function clearLogs() {
         const ct = r.headers.get('content-type') || '';
         if (!r.ok || !ct.includes('application/json')) {
             return r.text().then(text => {
-                throw new Error('HTTP ' + r.status + (r.status === 403 ? ' (CSRF error – try refreshing the page)' : ''));
+                throw new Error('HTTP ' + r.status + (r.status === 403 ? ' (only administrators can clear the log)' : ''));
             });
         }
         return r.json();
