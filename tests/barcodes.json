@@ -258,5 +258,97 @@
       "mpn": "",
       "quantity": null
     }
+  },
+  {
+    "name": "Plain MPN that starts with P",
+    "text": "P6KE15A",
+    "expected": {
+      "mpn": "P6KE15A"
+    }
+  },
+  {
+    "name": "Plain MPN that starts with Q",
+    "text": "Q6015L5",
+    "expected": {
+      "mpn": "Q6015L5",
+      "quantity": null
+    }
+  },
+  {
+    "name": "MPN and value, separated by a space",
+    "text": "PESD5V0 10k",
+    "expected": {
+      "mpn": "PESD5V0 10k"
+    }
+  },
+  {
+    "name": "Barcode with only the MPN field",
+    "text": "1PLM7805CT",
+    "expected": {
+      "mpn": "LM7805CT"
+    }
+  },
+  {
+    "name": "Real scan: W\u00fcrth",
+    "text": "[)>\u001e06\u001d1P60900213421\u001dQ10\u001d1T100000000000001\u001d16D20250908\u001e\u0004",
+    "expected": {
+      "mpn": "60900213421",
+      "quantity": 10,
+      "batch": "100000000000001"
+    }
+  },
+  {
+    "name": "Real scan: Mouser",
+    "text": ">[)>06\u001dK10000001\u001d14K001\u001d1PATSAMD21G18A-AU\u001dQ25\u001d11K100000002\u001d4LTH\u001d1VMicrochip",
+    "expected": {
+      "mpn": "ATSAMD21G18A-AU",
+      "quantity": 25,
+      "po_number": "10000001"
+    }
+  },
+  {
+    "name": "Real scan: Mouser, no control characters, 2 or 25 is unclear",
+    "text": ">[)>06K1000000114K0011PATSAMD21G18A-AUQ2511K1000000024LTH1VMicrochip",
+    "expected": {
+      "mpn": "ATSAMD21G18A-AU",
+      "quantity": null
+    }
+  },
+  {
+    "name": "Real scan: LCSC, MPN with Japanese characters",
+    "text": "{pbn:PICK1,on:SO1,pc:C2693578,pm:SEA-1285F-0520-42\uff66\uff78-40P6.5,qty:50,mc:,cc:1,pdi:1,hp:0}",
+    "expected": {
+      "mpn": "SEA-1285F-0520-42\uff66\uff78-40P6.5",
+      "quantity": 50,
+      "supplier_sku": "C2693578"
+    }
+  },
+  {
+    "name": "Real scan: LCSC, with warehouse",
+    "text": "{pbn:PICK1,on:GB1,pc:C22437266,pm:IA0509S-2W,qty:3,mc:,cc:1,pdi:1,hp:null,wc:ZH}",
+    "expected": {
+      "mpn": "IA0509S-2W",
+      "quantity": 3,
+      "supplier_sku": "C22437266"
+    }
+  },
+  {
+    "name": "Real scan: TME, percent sign in the article number",
+    "text": "QTY:1000 PN:SMD0603-5K1-1% PO:10000001/7 MFR:ROYALOHM MPN:0603SAF5101T5E CoO:TH RoHS https://www.tme.eu/details/SMD0603-5K1-1%25",
+    "expected": {
+      "mpn": "0603SAF5101T5E",
+      "quantity": 1000,
+      "supplier_sku": "SMD0603-5K1-1%",
+      "distributor": "TME"
+    }
+  },
+  {
+    "name": "Real scan: TME, older label",
+    "text": "QTY:500 PN:M0.6W-10K MFR:ROYAL.OHM MPN:MF006FF1002A50 PO:10000001/8 HTTPS://WWW.TME.EU/DETAILS/M0.6W-10K",
+    "expected": {
+      "mpn": "MF006FF1002A50",
+      "quantity": 500,
+      "supplier_sku": "M0.6W-10K"
+    }
   }
 ]

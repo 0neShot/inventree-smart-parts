@@ -1,14 +1,14 @@
 """
 LCSC API Client
 ===============
-Integration with LCSC Electronics search API.
-LCSC does not require an API key – it uses public search endpoints.
+Uses the search that the LCSC website uses. It needs no API key, but it is not
+documented and can change without notice.
 """
 
 import logging
 from typing import Optional, Dict, Any, List
 
-from .base import BaseApiClient, PartData, PriceBreak, PartParameter
+from .base import ApiError, BaseApiClient, PartData, PriceBreak, PartParameter
 
 logger = logging.getLogger("inventree_smart_parts.api.lcsc")
 
@@ -24,8 +24,8 @@ class LCSCClient(BaseApiClient):
         self._min_request_interval = 1.0  # Be respectful – LCSC has no official API
 
     def search_by_mpn(self, mpn: str) -> Optional[PartData]:
-        """Search LCSC for a part by MPN."""
-        url = f"{self.BASE_URL}/product/search"
+        """Search LCSC for a part by MPN or LCSC number, such as C25744."""
+        url = f"{self.BASE_URL}/product/query/list"
 
         headers = {
             "Content-Type": "application/json",
@@ -41,27 +41,17 @@ class LCSCClient(BaseApiClient):
 
         logger.info(f"[LCSC] Searching for MPN: {mpn}")
 
-        try:
-            data = self._request("POST", url, headers=headers, json_data=payload)
-        except Exception as e:
-            logger.warning(f"[LCSC] Search failed: {e}")
-            return None
+        data = self._request("POST", url, headers=headers, json_data=payload)
 
-        # Parse response structure
-        result = data.get("result", {})
-        if isinstance(result, dict):
-            products = result.get("dataList", [])
-        else:
-            products = []
+        # LCSC reports errors with HTTP status 200
+        if data.get("code") != 200:
+            raise ApiError(f"lcsc API error: {data.get('msg') or data.get('code')}")
+        products = (data.get("result") or {}).get("dataList") or []
 
-        if not products:
-            logger.info(f"[LCSC] No results found for MPN: {mpn}")
-            return None
-
-        # Find best match
         best = self._find_best_match(products, mpn)
         if best is None:
-            best = products[0]
+            logger.info(f"[LCSC] No results found for MPN: {mpn}")
+            return None
 
         return self._parse_part(best, mpn)
 
@@ -69,11 +59,11 @@ class LCSCClient(BaseApiClient):
         """Find product with closest MPN match."""
         mpn_lower = mpn.lower().strip()
 
-        # Try exact MPN match
+        # Try exact match
         for p in products:
-            mfr_pn = (p.get("productModel", "") or "").lower().strip()
-            if mfr_pn == mpn_lower:
-                return p
+            for key in ("productModel", "productCode"):
+                if (p.get(key) or "").lower().strip() == mpn_lower:
+                    return p
 
         # Try contains
         for p in products:
@@ -139,7 +129,7 @@ class LCSCClient(BaseApiClient):
         # Core fields
         mpn_result = raw.get("productModel", search_mpn) or search_mpn
         manufacturer = raw.get("brandNameEn", "") or raw.get("brandName", "")
-        description = raw.get("productDescEn", "") or raw.get("productDesc", "")
+        description = raw.get("productDescEn") or raw.get("productIntroEn") or ""
         package = raw.get("encapStandard", "") or raw.get("packageName", "")
 
         # URLs
@@ -154,7 +144,7 @@ class LCSCClient(BaseApiClient):
             datasheet_url = f"https://datasheet.lcsc.com{datasheet_url}"
 
         # Image
-        image_url = raw.get("productImageUrl", "") or ""
+        image_url = raw.get("productImageUrlBig") or raw.get("productImageUrl") or ""
         if image_url and not image_url.startswith("http"):
             image_url = f"https:{image_url}"
 
