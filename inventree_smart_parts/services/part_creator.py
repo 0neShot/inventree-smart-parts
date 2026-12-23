@@ -704,7 +704,7 @@ def _create_parameters(
     skipped = 0
     dropped_audit: List[Dict] = []
 
-    from plugin.registry import registry
+    from plugin import registry
 
     plugin = None
     try:

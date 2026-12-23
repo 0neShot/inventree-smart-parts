@@ -284,7 +284,7 @@ def print_stock_label(
 
         template = LabelTemplate.objects.get(pk=template_id)
 
-        from plugin.registry import registry as plugin_registry
+        from plugin import registry as plugin_registry
 
         printing_plugins = plugin_registry.with_mixin("labels", active=True)
         output_plugin = None
@@ -414,7 +414,7 @@ def _resolve_print_plugin_key(plugin_slug: str) -> str:
     slug = plugin_slug.strip().lower()
 
     # Direct match to known label-printing plugin keys
-    from plugin.registry import registry as plugin_registry
+    from plugin import registry as plugin_registry
 
     label_plugins = plugin_registry.with_mixin("labels", active=True)
     label_keys = {p.slug for p in label_plugins}

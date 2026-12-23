@@ -143,7 +143,7 @@ def sanitize_parameter_name(raw_name: str) -> str:
 def _merge_parameters(results: List[PartData]) -> List[PartParameter]:
     """Merge parameters from all sources, deduplicating by name."""
     from .parameter_normalizer import normalize_parameter_name
-    from plugin.registry import registry
+    from plugin import registry
 
     plugin = None
     try:

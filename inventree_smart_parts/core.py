@@ -40,6 +40,7 @@ class SmartPartsPlugin(
         "Maps categories, detects duplicates, and supports batch Excel import."
     )
     VERSION = "1.2.0"
+    MIN_VERSION = "1.6.0"
     AUTHOR = "StarkStrom Engineering"
 
     # ── Plugin Settings (Admin-configurable) ─────────────────────────

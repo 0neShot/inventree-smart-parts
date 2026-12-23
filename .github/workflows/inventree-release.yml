@@ -1,0 +1,50 @@
+name: New InvenTree release
+
+# GitHub cannot start a workflow when another repository publishes a release.
+# So this looks once a day whether the "stable" image has changed, and only
+# then runs the tests.
+on:
+  schedule:
+    - cron: "0 5 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths: [.github/workflows/inventree-release.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test new InvenTree release
+    runs-on: ubuntu-latest
+    env:
+      INVENTREE_TAG: stable
+    steps:
+      - name: Look up the current stable image
+        id: image
+        run: |
+          digest=$(docker buildx imagetools inspect inventree/inventree:stable --format '{{.Manifest.Digest}}')
+          echo "$digest" | tee inventree-digest
+          echo "digest=${digest#sha256:}" >> "$GITHUB_OUTPUT"
+
+      - name: Check whether it was already tested
+        id: tested
+        uses: actions/cache/restore@v4
+        with:
+          path: inventree-digest
+          key: inventree-tested-${{ steps.image.outputs.digest }}
+
+      # Saved before the tests, so that a failure is reported once and not daily.
+      - name: Remember this image
+        if: steps.tested.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: inventree-digest
+          key: inventree-tested-${{ steps.image.outputs.digest }}
+
+      - uses: actions/checkout@v4
+        if: steps.tested.outputs.cache-hit != 'true'
+
+      - name: Run the tests
+        if: steps.tested.outputs.cache-hit != 'true'
+        run: make test-integration

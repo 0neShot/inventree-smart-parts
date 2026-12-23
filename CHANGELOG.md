@@ -2,6 +2,17 @@
 
 All notable changes to SmartParts are documented in this file.
 
+## [Unreleased]
+
+### Added
+- Local InvenTree for development, unit and integration tests, and CI against several InvenTree versions.
+
+### Changed
+- SmartParts now requires InvenTree 1.6 and Python 3.12.
+
+### Fixed
+- The SmartParts pages open again in InvenTree's development version, which no longer has `plugin.registry`.
+
 ## [1.2.0] — 2026-09-09
 
 ### Added

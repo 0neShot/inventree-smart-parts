@@ -1,0 +1,89 @@
+# Local InvenTree for developing SmartParts. Not for production use.
+#
+# All data (database, media, API keys entered in the UI) lives in named Docker
+# volumes, so it survives restarts and never ends up in the repository.
+
+name: smartparts-dev
+
+x-inventree: &inventree
+  image: inventree/inventree:${INVENTREE_TAG:-1.7.7}
+  environment: &inventree-env
+    INVENTREE_DB_ENGINE: postgresql
+    INVENTREE_DB_NAME: inventree
+    INVENTREE_DB_HOST: db
+    INVENTREE_DB_PORT: 5432
+    INVENTREE_DB_USER: inventree
+    INVENTREE_DB_PASSWORD: inventree
+    INVENTREE_SITE_URL: http://localhost:${SMARTPARTS_DEV_PORT:-8000}
+    INVENTREE_PLUGINS_ENABLED: "True"
+    INVENTREE_PLUGINS_MANDATORY: smartparts
+    INVENTREE_GLOBAL_SETTINGS: '{"ENABLE_PLUGINS_URL": true, "ENABLE_PLUGINS_INTERFACE": true, "ENABLE_PLUGINS_APP": true}'
+  volumes:
+    - data:/home/inventree/data
+    - ../inventree_smart_parts:/home/inventree/data/plugins/inventree_smart_parts
+  depends_on:
+    db:
+      condition: service_healthy
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: inventree
+      POSTGRES_PASSWORD: inventree
+      POSTGRES_DB: inventree
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U inventree"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  server:
+    <<: *inventree
+    # Django's development server reloads when a Python file changes.
+    command: >
+      sh -c "invoke migrate && invoke static &&
+      exec python src/backend/InvenTree/manage.py runserver 0.0.0.0:8000"
+    environment:
+      <<: *inventree-env
+      INVENTREE_DEBUG: "True"
+      INVENTREE_ADMIN_USER: admin
+      INVENTREE_ADMIN_EMAIL: admin@example.com
+      INVENTREE_ADMIN_PASSWORD: ${SMARTPARTS_DEV_PASSWORD:-smartparts}
+    ports:
+      - "127.0.0.1:${SMARTPARTS_DEV_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/api/"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 300s
+
+  worker:
+    <<: *inventree
+    command: invoke worker
+    depends_on:
+      server:
+        condition: service_healthy
+
+  # One-off container for `make test-integration`. Uses its own test database and
+  # installs SmartParts as a package, the way users get it.
+  test:
+    <<: *inventree
+    profiles: [test]
+    entrypoint: ["/bin/bash", "/smartparts/dev/run-integration-tests.sh"]
+    command: [smartparts_tests.integration]
+    environment:
+      <<: *inventree-env
+      # One test database per version, because migrations cannot run backwards.
+      INVENTREE_DB_NAME: inventree_${INVENTREE_TAG:-1.7.7}
+      INVENTREE_PLUGIN_TESTING: "True"
+      INVENTREE_PLUGIN_TESTING_SETUP: "True"
+    volumes:
+      - ..:/smartparts:ro
+
+volumes:
+  db:
+  data:
