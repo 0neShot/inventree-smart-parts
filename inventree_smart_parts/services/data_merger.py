@@ -44,13 +44,10 @@ def split_by_part(
     if not results:
         return [], []
 
-    wanted = searched.strip().lower()
-
     def rank(result: PartData):
-        exact = wanted in (result.mpn.lower(), str(result.supplier_sku).lower())
         known = result.source in priority_order
         return (
-            not exact,
+            not result.is_exactly(searched),
             priority_order.index(result.source) if known else len(priority_order),
         )
 

@@ -237,6 +237,11 @@ class DigiKeyClient(BaseApiClient):
             category=" > ".join(filter(None, categories)),
             supplier_name="DigiKey",
             supplier_sku=variation.get("DigiKeyProductNumber") or mpn,
+            other_skus=[
+                v["DigiKeyProductNumber"]
+                for v in variations
+                if v is not variation and v.get("DigiKeyProductNumber")
+            ],
             supplier_url=_full_url(raw.get("ProductUrl")),
             datasheet_url=_full_url(raw.get("DatasheetUrl")),
             image_url=_full_url(raw.get("PhotoUrl")),
