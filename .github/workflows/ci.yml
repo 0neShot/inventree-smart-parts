@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Weekly, to notice when a new InvenTree release breaks the plugin
+    - cron: "0 5 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint and format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: make lint
+
+  unit:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: make test-unit
+
+  integration:
+    name: InvenTree ${{ matrix.inventree }}
+    runs-on: ubuntu-latest
+    # "latest" is InvenTree's development version. It warns early, but must not
+    # block a merge.
+    continue-on-error: ${{ matrix.inventree == 'latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        inventree: ["1.2.0", "stable", "latest"]
+    env:
+      INVENTREE_TAG: ${{ matrix.inventree }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: make test-integration
+
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: >
+          docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1
+          git /repo --redact --no-banner
+
+  # The only check that branch protection has to require.
+  passed:
+    name: CI passed
+    if: always()
+    needs: [lint, unit, integration, secrets]
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" = "false"
