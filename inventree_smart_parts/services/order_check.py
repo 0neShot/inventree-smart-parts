@@ -106,7 +106,7 @@ def same_manufacturer(name: str, other_name: str) -> bool:
     return len(short) > 1 and (long.startswith(short) or short in initials)
 
 
-def add_offers(part, offers: list, auto_create: bool, user) -> list:
+def add_offers(part, offers: list, user) -> list:
     """Create supplier parts from offers. Returns the new ones."""
     from .part_creator import _create_supplier_part
 
@@ -122,7 +122,6 @@ def add_offers(part, offers: list, auto_create: bool, user) -> list:
                     "url": offer["url"],
                     "price_breaks": [PriceBreak(**pb) for pb in offer["price_breaks"]],
                 },
-                auto_create,
             )
             if supplier_part and is_new:
                 add_creation_note(supplier_part, user)

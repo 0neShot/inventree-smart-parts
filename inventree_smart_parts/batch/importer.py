@@ -497,16 +497,13 @@ def _process_single_row(
 
     # ── Step 1: Check duplicates ──
     update_existing = plugin_instance.get_setting("DUPLICATE_ACTION") == "update"
-    dup_result = check_duplicate(mpn, row.get("manufacturer", ""))
-
-    def skip_duplicate():
+    duplicate = check_duplicate(mpn, row.get("manufacturer", ""))
+    if duplicate.is_duplicate and not update_existing:
+        # Saves the search
         result.status = "duplicate"
-        result.message = f"Duplicate: exists as '{dup_result.existing_part_name}'"
-        result.part_id = dup_result.existing_part_id
+        result.message = f"Duplicate: exists as '{duplicate.existing_part_name}'"
+        result.part_id = duplicate.existing_part_id
         return result
-
-    if dup_result.is_duplicate and not update_existing:
-        return skip_duplicate()
 
     # ── Step 2: Search the distributors ──
     merged, sources, similar = find_part(plugin_instance, mpn)
@@ -527,12 +524,6 @@ def _process_single_row(
     if row.get("description"):
         merged.description = row["description"]
 
-    # The row can hold a supplier number, so check the MPN that was found as well
-    if not dup_result.is_duplicate:
-        dup_result = check_duplicate(merged.mpn, merged.manufacturer)
-        if dup_result.is_duplicate and not update_existing:
-            return skip_duplicate()
-
     # ── Step 3: Map category ──
     category = match_category(plugin_instance, row.get("category") or merged.category)
 
@@ -541,8 +532,7 @@ def _process_single_row(
         part_data=merged,
         category_id=category["id"] if category else None,
         update_existing=update_existing,
-        existing_part_id=dup_result.existing_part_id,
-        auto_create_companies=plugin_instance.get_setting("AUTO_CREATE_MANUFACTURERS"),
+        existing_part_id=duplicate.existing_part_id,
         user=user,
     )
 
@@ -551,7 +541,10 @@ def _process_single_row(
     result.part_id = creation.part_id
     result.part_name = creation.part_name
     result.message = creation.message
-    if creation.errors:
+    if creation.action == "skipped":
+        # The row can hold a supplier number, and the MPN that was found exists
+        result.status = "duplicate"
+    elif creation.errors:
         result.error = "; ".join(creation.errors)
 
     return result
