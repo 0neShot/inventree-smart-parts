@@ -14,8 +14,13 @@ All notable changes to SmartParts are documented in this file.
 - Category synonyms, learned mappings and unknown parameters are no longer plugin settings, so the settings page stays short. Edit them on the SmartParts pages. Existing entries are kept. (#25)
 - SmartParts now requires InvenTree 1.6 and Python 3.12.
 - The import API no longer creates a part that already exists. Without `update_existing` it answers with the action `skipped` and the existing part. (#29)
+- Reading data through SmartParts needs the same roles as in InvenTree, for example "part view". Updating a part needs "part change" and booking stock "stock add". Media files need a login. Other websites cannot send requests for a user who is logged in; scripts use an API token as before.
+- Distributor keys are hidden in InvenTree's settings API.
 
 ### Fixed
+- API tokens work with `api/v1/`. (#35)
+- Barcodes that are linked in InvenTree are found by PureScan, and InvenTree's own scan finds parts through SmartParts. (#35)
+- Texts from distributors and log entries are never run as HTML.
 - Mouser, element14 and TME give no result instead of a different part when nothing matches the search. Results are only merged if the sources found the same part; a source that found another one is marked in the dashboard. (#32)
 - Mouser prices such as 1.234,56 € are read correctly. (#33)
 - Parameters keep their unit. 100 nF became 100 F when the parameter template is in F. Parts that were imported before are not corrected. (#28)

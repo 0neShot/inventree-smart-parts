@@ -65,6 +65,8 @@ table.sp-log-table td{padding:.6rem .5rem;border-bottom:1px solid var(--sp-borde
 <script>
 let currentFilter = '';
 
+function esc(s) { return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+
 function getCookie(n){let v=document.cookie.match('(^|;)\\s*'+n+'\\s*=\\s*([^;]+)');return v?v.pop():'';}
 
 function loadLogs() {
@@ -95,11 +97,11 @@ function loadLogs() {
             if (l.level === 'WARNING') badgeClass = 'sp-badge-warn';
             if (l.level === 'ERROR')   badgeClass = 'sp-badge-error';
             const ts = (l.timestamp || '').replace('T', ' ').substring(0, 19);
-            const details = l.details ? `<span style="color:var(--sp-text-muted);font-size:.78rem"> — ${l.details}</span>` : '';
+            const details = l.details ? `<span style="color:var(--sp-text-muted);font-size:.78rem"> — ${esc(l.details)}</span>` : '';
             html += `<tr>
                 <td style="white-space:nowrap;font-family:monospace;font-size:.8rem">${ts}</td>
-                <td><span class="sp-badge ${badgeClass}">${l.level}</span></td>
-                <td>${l.message}${details}</td>
+                <td><span class="sp-badge ${badgeClass}">${esc(l.level)}</span></td>
+                <td>${esc(l.message)}${details}</td>
                 <td style="display:none"></td>
             </tr>`;
         });
@@ -108,7 +110,7 @@ function loadLogs() {
         document.getElementById('logTotalBadge').textContent = data.total + ' total';
     })
     .catch(err => {
-        body.innerHTML = '<tr><td colspan="4" class="sp-empty" style="color:var(--sp-danger)"><i class="fas fa-exclamation-triangle"></i><br>Failed to load logs: ' + err.message + '</td></tr>';
+        body.innerHTML = '<tr><td colspan="4" class="sp-empty" style="color:var(--sp-danger)"><i class="fas fa-exclamation-triangle"></i><br>Failed to load logs: ' + esc(err.message) + '</td></tr>';
     });
 }
 

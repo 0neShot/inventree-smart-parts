@@ -47,6 +47,7 @@ class SmartPartsPlugin(
     SETTINGS = {
         # ── Mouser ──
         "MOUSER_API_KEY": {
+            "protected": True,  # InvenTree's API only shows ***
             "name": "Mouser API Key",
             "description": "API key for Mouser Electronics Search API v2",
             "default": "",
@@ -59,11 +60,13 @@ class SmartPartsPlugin(
         },
         # ── DigiKey ──
         "DIGIKEY_CLIENT_ID": {
+            "protected": True,  # InvenTree's API only shows ***
             "name": "DigiKey Client ID",
             "description": "OAuth2 Client ID for DigiKey API v4",
             "default": "",
         },
         "DIGIKEY_CLIENT_SECRET": {
+            "protected": True,  # InvenTree's API only shows ***
             "name": "DigiKey Client Secret",
             "description": "OAuth2 Client Secret for DigiKey API v4",
             "default": "",
@@ -83,6 +86,7 @@ class SmartPartsPlugin(
         },
         # ── element14 / Farnell / Newark ──
         "ELEMENT14_API_KEY": {
+            "protected": True,  # InvenTree's API only shows ***
             "name": "element14 API Key",
             "description": (
                 "API key for the element14 Product Search REST API. "
@@ -108,6 +112,7 @@ class SmartPartsPlugin(
         },
         # ── TME ──
         "TME_API_TOKEN": {
+            "protected": True,  # InvenTree's API only shows ***
             "name": "TME API Token",
             "description": (
                 "Public API token for the TME REST API (HMAC-SHA1 signed). "
@@ -116,6 +121,7 @@ class SmartPartsPlugin(
             "default": "",
         },
         "TME_API_SECRET": {
+            "protected": True,  # InvenTree's API only shows ***
             "name": "TME API Secret",
             "description": ("Secret API key used to sign TME requests"),
             "default": "",
@@ -270,11 +276,13 @@ class SmartPartsPlugin(
         return []
 
     # ── BarcodeMixin Handler ─────────────────────────────────────────
-    def scan(self, barcode_data):
+    def scan(self, barcode_data, user=None, **kwargs):
         """
         Scan a barcode against SmartParts part database.
         Called by InvenTree's native /api/barcode/ endpoint.
         """
+        from rest_framework.exceptions import PermissionDenied
+
         try:
             from .services.barcode_decoder import parse_barcode
             from part.models import Part
@@ -316,7 +324,7 @@ class SmartPartsPlugin(
                     part = sup.part
 
             if part and hasattr(part, "format_matched_response"):
-                return {"part": part.format_matched_response()}
+                return {"part": part.format_matched_response(user=user)}
             elif part:
                 return {
                     "part": {
@@ -329,6 +337,8 @@ class SmartPartsPlugin(
                         ),
                     }
                 }
+        except PermissionDenied:
+            raise  # InvenTree answers with 403
         except Exception as exc:
             logger.warning(f"SmartParts: scan error: {exc}")
         return None
@@ -448,13 +458,14 @@ class SmartPartsPlugin(
 
 
 def _serve_media(request, path, document_root=None):
-    """Serve media files directly with auth_exempt so browser image tags load without redirects."""
+    """Serve media files to users who are logged in."""
     from django.views.static import serve
 
-    return serve(request, path, document_root=document_root)
-
-
-_serve_media.auth_exempt = True
+    response = serve(request, path, document_root=document_root)
+    if path.startswith("attachments/"):
+        # An uploaded HTML or SVG file must not run as a page of InvenTree
+        response["Content-Disposition"] = "attachment"
+    return response
 
 
 def _ensure_media_url_served():
@@ -481,9 +492,7 @@ def _ensure_media_url_served():
         )
         InvenTree.urls.urlpatterns.insert(0, media_pattern)
         clear_url_caches()
-        logger.info(
-            "SmartParts: Added auth-exempt media file serve route to root urlpatterns"
-        )
+        logger.info("SmartParts: Added media file serve route to root urlpatterns")
     except Exception as e:
         logger.warning(f"SmartParts: Could not ensure media route: {e}")
 

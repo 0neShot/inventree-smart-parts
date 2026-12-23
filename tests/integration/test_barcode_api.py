@@ -9,6 +9,8 @@ LCSC = "{pbn:PICK2009291337,on:SO2009291337,pc:C312270,pm:ST-1-102,qty:2,mc:}"
 
 
 class BarcodeApiTest(SmartPartsTestCase):
+    roles = ["part.view"]
+
     def lookup(self, barcode):
         return self.client.post(
             "/plugin/smartparts/api/barcode/lookup/",
