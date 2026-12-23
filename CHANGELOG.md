@@ -14,6 +14,7 @@ All notable changes to SmartParts are documented in this file.
 - Local InvenTree for development, unit and integration tests, and CI against several InvenTree versions.
 
 ### Changed
+- Batch imports need InvenTree's background worker. Without it they wait, and the page says so. (#54)
 - The activity log is stored next to InvenTree's configuration, so it survives plugin updates. It is kept for `LOG_RETENTION_DAYS`, by default a year, instead of 500 entries. Only administrators can clear it, which is logged. (#43)
 - All labels are read on the server, with one small module per label format. (#13)
 - Category synonyms, learned mappings and unknown parameters are no longer plugin settings, so the settings page stays short. Edit them on the SmartParts pages. Existing entries are kept. (#25)
@@ -24,6 +25,7 @@ All notable changes to SmartParts are documented in this file.
 
 ### Fixed
 - A batch also asks element14 and TME, and says which distributor failed if nothing was found. Dashboard, API, batch and connection test now use the same search. (#49)
+- A batch import runs to its end, also when InvenTree is restarted in between. It runs in InvenTree's background worker instead of the web server. The page shows running and finished imports again after a reload, as long as InvenTree keeps them (5 days). Users see their own imports, staff can open all. (#54)
 - Stock always goes to the chosen location, otherwise to the default of the part or its category. If there is none, or the location does not exist, SmartParts asks for one before anything is created. Scripts that book stock without a location get an error in this case. (#38)
 - A part is never created twice. The server checks before every creation, no matter what the user may see, and names the existing part. The same goes for an assembly with the same name and revision. (#39)
 - The editor keeps its content when saving fails.

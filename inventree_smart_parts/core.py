@@ -334,6 +334,13 @@ class SmartPartsPlugin(
 
         direct_suppliers.complete_new(kwargs.get("id"))
 
+    # ── Batch Import ─────────────────────────────────────────────────
+    def run_batch_step(self, job_id):
+        """Continue a batch import. Runs in the worker."""
+        from .batch import jobs
+
+        jobs.run_step(self, job_id)
+
     # ── BarcodeMixin Handler ─────────────────────────────────────────
     def scan(self, barcode_data, user=None, **kwargs):
         """
@@ -429,6 +436,7 @@ class SmartPartsPlugin(
             # Batch Import
             path("batch/", views.batch_import, name="batch-import"),
             path("batch/upload/", views.batch_upload, name="batch-upload"),
+            path("batch/jobs/", views.batch_jobs, name="batch-jobs"),
             path("batch/status/<str:job_id>/", views.batch_status, name="batch-status"),
             path("batch/report/<str:job_id>/", views.batch_report, name="batch-report"),
             # Settings & Admin

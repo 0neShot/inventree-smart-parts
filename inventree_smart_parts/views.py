@@ -841,7 +841,8 @@ def batch_upload(request):
 
     try:
         import json as _json
-        from .batch.importer import parse_upload_file, process_batch
+        from .batch import jobs
+        from .batch.importer import parse_upload_file
 
         # ── Priority 1: use pre-reviewed rows from the frontend grid ──────────
         reviewed_rows_raw = request.POST.get("reviewed_rows", "")
@@ -900,14 +901,17 @@ def batch_upload(request):
             + (" [reviewed]" if reviewed_rows_raw else ""),
         )
 
-        job_id = process_batch(
+        assembly = {
+            "name": assembly_name,
+            "description": assembly_description,
+            "revision": assembly_revision,
+            "category_id": assembly_category_id,
+        }
+        job_id = jobs.start(
             rows,
-            plugin,
-            assembly_name=assembly_name,
-            assembly_description=assembly_description,
-            assembly_revision=assembly_revision,
-            assembly_category_id=assembly_category_id,
-            user=request.user,
+            request.user,
+            file_name=uploaded_file.name,
+            assembly=assembly if assembly_name else None,
         )
 
         return JsonResponse(
@@ -933,23 +937,32 @@ def batch_upload(request):
 @requires("part.view_part")
 def batch_status(request, job_id: str):
     """AJAX: Get batch job progress."""
-    from .batch.importer import get_job
+    from .batch import jobs
 
-    job = get_job(job_id)
+    job = jobs.find(job_id, request.user)
     if not job:
         return JsonResponse({"error": "Job not found"}, status=404)
 
-    return JsonResponse(job.to_dict())
+    return JsonResponse(jobs.summary(job))
+
+
+@browser_or_token
+@requires("part.view_part")
+def batch_jobs(request):
+    """AJAX: The last batch jobs of the user, newest first."""
+    from .batch import jobs
+
+    return JsonResponse({"jobs": [jobs.summary(j) for j in jobs.recent(request.user)]})
 
 
 @browser_or_token
 @requires("part.view_part")
 def batch_report(request, job_id: str):
     """Download batch job results as CSV."""
-    from .batch.importer import get_job
+    from .batch import jobs
     import csv
 
-    job = get_job(job_id)
+    job = jobs.find(job_id, request.user)
     if not job:
         return JsonResponse({"error": "Job not found"}, status=404)
 
@@ -963,17 +976,17 @@ def batch_report(request, job_id: str):
         ["Row", "MPN", "Status", "Action", "Part Name", "Part ID", "Message", "Error"]
     )
 
-    for r in job.results:
+    for r in job.errors["results"]:
         writer.writerow(
             [
-                r.row_number,
-                r.mpn,
-                r.status,
-                r.action,
-                r.part_name,
-                r.part_id or "",
-                r.message,
-                r.error,
+                r["row_number"],
+                r["mpn"],
+                r["status"],
+                r["action"],
+                r["part_name"],
+                r["part_id"] or "",
+                r["message"],
+                r["error"],
             ]
         )
 
