@@ -5,10 +5,12 @@ All notable changes to SmartParts are documented in this file.
 ## [Unreleased]
 
 ### Added
+- LCSC and TME QR codes and MAT labels (VDA 4992, for example from WIMA) are read. (#13)
 - When a code contains no MPN, SmartParts asks for it and keeps the quantity and batch. Vishay reel labels are read this way. (#20)
 - Local InvenTree for development, unit and integration tests, and CI against several InvenTree versions.
 
 ### Changed
+- All labels are read on the server, with one small module per label format. (#13)
 - SmartParts now requires InvenTree 1.6 and Python 3.12.
 
 ### Fixed
@@ -16,6 +18,7 @@ All notable changes to SmartParts are documented in this file.
 - The MPN comes from the MPN field of a label, not from your own reference. (#12)
 - Scanners that type control characters as Ctrl+] are understood, also with a German keyboard layout. (#12)
 - Labels scanned with a scanner set to German on a German Mac are read correctly. (#12)
+- InvenTree's JSON codes also work with a scanner set to German on a German Mac. (#13)
 - Long labels are recognised as a scan when the scanner types slowly, for example over Bluetooth. (#12)
 - A long label is also read when the scanner sends no Enter after it. (#12)
 - In Firefox, a `/` in a label no longer opens the quick find, which swallowed the rest of the scan. (#12)

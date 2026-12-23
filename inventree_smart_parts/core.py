@@ -469,7 +469,12 @@ class SmartPartsPlugin(
                 views.api_category_parameters,
                 name="api-category-parameters",
             ),
-            # ── Global Barcode Scanner Lookup API ───────────────────────
+            # ── Barcode API ─────────────────────────────────────────────
+            path(
+                "api/barcode/parse/",
+                views.api_barcode_parse,
+                name="api-barcode-parse",
+            ),
             path(
                 "api/barcode/lookup/",
                 views.api_barcode_lookup,

@@ -30,8 +30,18 @@ make test-integration INVENTREE_TAG=1.6.0   # in another version
 make lint
 ```
 
-A label that does not scan becomes a new entry in `tests/barcodes.json`. The server
-and the browser both have to read it.
+### A new label format
+
+A label that does not scan becomes a new entry in `tests/barcodes.json`, with the
+scanned text and what must be read from it. The settings page shows the text
+under "Scanner Diagnostic Tool". Replace order numbers and serial numbers.
+
+If no existing format fits, add a module with a `read(text)` function to
+`inventree_smart_parts/services/label_formats/` and name it in `FORMATS` in the
+`__init__.py` there. `lcsc.py` is a short example. The browser does not need to
+know the format.
+
+### Where tests go
 
 Put logic that does not need the database in `tests/unit`, everything else in
 `tests/integration`. Tests never call a distributor. Use recorded answers with

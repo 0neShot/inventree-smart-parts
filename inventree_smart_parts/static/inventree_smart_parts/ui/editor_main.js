@@ -6,7 +6,7 @@ let _suppliers    = [];
 let _defaultQty   = 0;   // populated from BOM quantity or API data
 
 // Scan data injected by the barcode scanner listener before search fires
-let _pendingScan  = null;  // { quantity, batch, supplierSku, mpn, raw }
+let _pendingScan  = null;  // { quantity, batch, supplier_sku, mpn, raw }
 
 /* ── Manual edit tracking ─────────────────────────────────────── */
 /**

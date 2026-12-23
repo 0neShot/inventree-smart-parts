@@ -1,4 +1,5 @@
-// The same samples as tests/unit/test_barcode_decoder.py, read in the browser code.
+// How the browser code recognises a scan and passes it on. What a label contains is
+// read on the server and tested in tests/unit/test_barcode_decoder.py.
 const assert = require('node:assert');
 const { describe, it, before } = require('node:test');
 
@@ -6,6 +7,19 @@ const UI = '../../inventree_smart_parts/static/inventree_smart_parts/ui';
 const samples = require('../barcodes.json');
 
 const listeners = [];
+
+const sample = (start) => samples.find(({ name }) => name.startsWith(start)).text;
+const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+// What the server answers, and the requests it got
+let requests = [];
+function serverAnswers(answer) {
+  requests = [];
+  globalThis.fetch = (url, options) => {
+    requests.push({ url, body: options.body && JSON.parse(options.body) });
+    return Promise.resolve({ ok: true, json: async () => answer });
+  };
+}
 
 function setUpBrowser() {
   globalThis.window = globalThis;
@@ -51,37 +65,25 @@ function scan(listener, text, controlKeys = CONTROL_KEYS, enter = true) {
 
 describe('browser', () => {
   let scanner;
-  let globalScanner;
 
   before(async () => {
     setUpBrowser();
-    require(`${UI}/barcode_parser.js`);
+    require(`${UI}/barcode_input.js`);
     scanner = require(`${UI}/scanner.js`);
     await import(`${UI}/scanner_global.js`);
-    globalScanner = globalThis.SmartPartsGlobalScanner;
   });
-
-  for (const { name, text, expected } of samples) {
-    it(name, () => {
-      for (const parse of [scanner.parse, globalScanner.parseBarcode]) {
-        const { supplierSku, poNumber, ...rest } = parse(text);
-        const result = { ...rest, supplier_sku: supplierSku, po_number: poNumber };
-        for (const key of Object.keys(expected)) {
-          assert.strictEqual(result[key], expected[key], key);
-        }
-      }
-    });
-  }
 
   const digikey = samples[0];
   const german = { ...CONTROL_KEYS, '\x1d': { key: '+', code: 'BracketRight' } };
 
   for (const [layout, keys] of [['US', CONTROL_KEYS], ['German', german]]) {
-    it(`control characters typed with Ctrl, ${layout} keyboard`, () => {
+    it(`control characters typed with Ctrl, ${layout} keyboard`, async () => {
+      serverAnswers({ mpn: '1210L005/90WR' });
       let scanned;
       scanner.init((text) => { scanned = text; });
       scan(listeners.at(-1), digikey.text, keys);
       scanner.destroy();
+      await wait(0);
 
       assert.strictEqual(scanned, digikey.text);
     });
@@ -97,13 +99,15 @@ describe('browser', () => {
   ];
 
   for (const [name, text, ms, expected] of speeds) {
-    it(`${expected ? 'recognises' : 'ignores'} ${name}`, () => {
+    it(`${expected ? 'recognises' : 'ignores'} ${name}`, async () => {
+      serverAnswers({ mpn: '' });
       let scanned;
       scanner.init((_text, parsed) => { scanned = parsed; });
       msPerKey = ms;
       scan(listeners.at(-1), text);
       msPerKey = 5;
       scanner.destroy();
+      await wait(0);
 
       assert.strictEqual(Boolean(scanned), expected);
     });
@@ -112,16 +116,17 @@ describe('browser', () => {
   // Seen with a NETUM L8BL Pro: no Enter after a long label
   const withoutEnter = [
     ['a label', '{)°06±P0498030.H±1P0498030.H±K±Q10±11ZPICK±20Z0000', true],
-    ['a long code', samples.find(({ name }) => name.startsWith('Vishay')).text, true],
+    ['a long code', sample('Vishay'), true],
     ['a short code', 'INV-SI722', false],
   ];
 
   for (const [name, text, expected] of withoutEnter) {
     it(`${expected ? 'finishes' : 'does not finish'} ${name} without Enter`, async () => {
+      serverAnswers({ mpn: '' });
       const scanned = [];
       scanner.init((_text, parsed) => scanned.push(parsed));
       scan(listeners.at(-1), text, CONTROL_KEYS, false);
-      await new Promise(resolve => setTimeout(resolve, 400));
+      await wait(400);
       press(listeners.at(-1), 'Escape');
       scanner.destroy();
 
@@ -130,16 +135,13 @@ describe('browser', () => {
   }
 
   it('finishes a label without Enter on any InvenTree page', async () => {
-    const sent = [];
-    globalThis.fetch = (_url, options) => {
-      sent.push(JSON.parse(options.body).mpn);
-      return new Promise(() => {});
-    };
+    serverAnswers({ is_native: true });
     clock += 1000;
     scan(listeners[0], withoutEnter[0][1], CONTROL_KEYS, false);
-    await new Promise(resolve => setTimeout(resolve, 400));
+    await wait(400);
 
-    assert.deepStrictEqual(sent, ['0498030.H']);
+    assert.strictEqual(requests.length, 1);
+    assert.match(requests[0].body.barcode, /^\[\)>06\x1dP0498030\.H\x1d/);
   });
 
   it('keeps Firefox from opening its quick find during a scan', () => {
@@ -159,52 +161,51 @@ describe('browser', () => {
     assert.deepStrictEqual(kept, []);
   });
 
-  it('asks for the MPN when the code has none', () => {
-    const vishay = samples.find(({ name }) => name.startsWith('Vishay')).text;
-    const urls = [];
+  it('asks for the MPN when the code has none', async () => {
+    serverAnswers({ mpn: '', barcode_data: { quantity: 200, batch: '202040DE' } });
     let html = '';
-    globalThis.fetch = (url) => {
-      urls.push(url);
-      return Promise.resolve({ ok: false, json: () => ({}) });
-    };
     const createElement = document.createElement;
     document.body = { appendChild() {} };
     document.createElement = () => ({
       style: {}, appendChild() {}, addEventListener() {}, querySelector: () => null,
       set innerHTML(value) { html += value; },
     });
-    scan(listeners[0], vishay);
+    scan(listeners[0], sample('Vishay'));
+    await wait(20);
+    document.createElement = createElement;
 
-    return new Promise(resolve => setTimeout(resolve, 20)).then(() => {
-      document.createElement = createElement;
-      assert.match(html, /sp-modal-mpn/);
-      assert.match(html, /202040DE/);
-      assert.ok(!urls.some(url => url.includes('smartparts')));
+    assert.match(html, /sp-modal-mpn/);
+    assert.match(html, /202040DE/);
+  });
+
+  // These go to SmartParts at once instead of being looked up in InvenTree first
+  const LOOKUP = '/plugin/smartparts/api/barcode/lookup/';
+  for (const [name, typed, sent] of [
+    ['a label with Ctrl keys', digikey.text, digikey.text],
+    ['an LCSC QR code', sample('LCSC QR'), sample('LCSC QR')],
+    ['an LCSC QR code from a German scanner on a German Mac', sample('LCSC QR, scanner'), sample('LCSC QR')],
+  ]) {
+    it(`sends ${name} to the server from any InvenTree page`, () => {
+      serverAnswers({ is_native: true });
+      scan(listeners[0], typed);
+
+      assert.deepStrictEqual(requests, [{ url: LOOKUP, body: { barcode: sent } }]);
     });
+  }
+
+  it('sends a label from a German scanner on a German Mac', () => {
+    serverAnswers({ is_native: true });
+    scan(listeners[0], sample('DigiKey, NETUM'));
+
+    assert.strictEqual(requests[0].url, LOOKUP);
+    assert.match(requests[0].body.barcode, /^\[\)>06\x1dP1210L005/);
   });
 
-  it('control characters typed with Ctrl on any InvenTree page', () => {
-    let sent;
-    globalThis.fetch = (_url, options) => {
-      sent = JSON.parse(options.body);
-      return new Promise(() => {});
-    };
-    scan(listeners[0], digikey.text);
+  it('says so when the server cannot read the scan', async () => {
+    globalThis.fetch = () => Promise.resolve({ ok: false, status: 500 });
+    const { mpn, source } = await SmartPartsBarcodeInput.read('LM7805CT');
 
-    assert.strictEqual(sent.barcode, digikey.text);
-    assert.strictEqual(sent.mpn, '1210L005/90WR');
-  });
-
-  it('label scanned with a German scanner on a German Mac', () => {
-    const text = samples.find(({ name }) => name.includes('macOS')).text;
-    let url;
-    globalThis.fetch = (target) => {
-      url = target;
-      return new Promise(() => {});
-    };
-    scan(listeners[0], text);
-
-    // Goes to SmartParts at once instead of being looked up as an unknown code
-    assert.strictEqual(url, '/plugin/smartparts/api/barcode/lookup/');
+    assert.strictEqual(mpn, '');
+    assert.strictEqual(source, 'Server not reachable');
   });
 });

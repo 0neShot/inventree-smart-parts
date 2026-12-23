@@ -180,5 +180,83 @@
     "expected": {
       "mpn": ""
     }
+  },
+  {
+    "name": "LCSC QR",
+    "text": "{pbn:PICK2009291337,on:SO2009291337,pc:C312270,pm:ST-1-102-A01-T000-RS,qty:2,mc:,cc:1,pdi:34421807}",
+    "expected": {
+      "mpn": "ST-1-102-A01-T000-RS",
+      "quantity": 2,
+      "supplier_sku": "C312270",
+      "distributor": "LCSC"
+    }
+  },
+  {
+    "name": "LCSC QR, scanner and macOS both set to German",
+    "text": "|pbn:PICK2009291337,on:SO2009291337,pc:C312270,pm:ST-1-102-A01-T000-RS,qty:2,mc:,cc:1,pdi:34421807\u2260",
+    "expected": {
+      "mpn": "ST-1-102-A01-T000-RS",
+      "quantity": 2,
+      "supplier_sku": "C312270",
+      "distributor": "LCSC"
+    }
+  },
+  {
+    "name": "LCSC QR, MPN with a comma",
+    "text": "{pbn:PICK2009291337,on:SO2009291337,pc:C8664,pm:BC847B,215,qty:50,mc:}",
+    "expected": {
+      "mpn": "BC847B,215",
+      "quantity": 50
+    }
+  },
+  {
+    "name": "LCSC QR without MPN",
+    "text": "{pbn:PICK2009291337,on:SO2009291337,pc:C312270}",
+    "expected": {
+      "mpn": "",
+      "quantity": null,
+      "supplier_sku": "C312270"
+    }
+  },
+  {
+    "name": "TME QR",
+    "text": "QTY:1 PN:WBP-302 PO:19361337/1 CPO:PO-1 MFR:WISHERENTERPRISE MPN:WBP-302 RoHS https://www.tme.eu/details/WBP-302",
+    "expected": {
+      "mpn": "WBP-302",
+      "quantity": 1,
+      "supplier_sku": "WBP-302",
+      "po_number": "PO-1",
+      "distributor": "TME"
+    }
+  },
+  {
+    "name": "MAT label from the WIMA specification",
+    "text": "[)>\u001e06\u001d12S0002\u001dPSAMPLE PART NO\u001d1PSMDTC04100TBPNKQ00\u001d31PSMDTC04100TBPNKQ00\u001d12V315353441\u001d10VDEU-Werk Unna\u001d2P\u001d20P\u001d6D20161117\u001d14D20181117\u001d30PY\u001dZN\u001dKPO-1\u001d16K\u001dV123456\u001d3SS1000000001\u001dQ750NAR000\u001d20T1\u001d1T1000000001\u001d2T\u001d1Z\u001e\u0004",
+    "expected": {
+      "mpn": "SMDTC04100TBPNKQ00",
+      "quantity": 750,
+      "batch": "1000000001",
+      "supplier_sku": "",
+      "po_number": "PO-1"
+    }
+  },
+  {
+    "name": "MAT label, @ as separator",
+    "text": "[)>@06@12S0002@PSAMPLE PART NO@1PSMDTC04100TBPNKQ00@31PSMDTC04100TBPNKQ00@12V315353441@10VDEU-Werk Unna@2P@20P@6D20161117@14D20181117@30PY@ZN@KPO-1@16K@V123456@3SS1000000001@Q750NAR000@20T1@1T1000000001@2T@1Z@@",
+    "expected": {
+      "mpn": "SMDTC04100TBPNKQ00",
+      "quantity": 750,
+      "batch": "1000000001",
+      "supplier_sku": "",
+      "po_number": "PO-1"
+    }
+  },
+  {
+    "name": "InvenTree JSON code, scanner and macOS both set to German",
+    "text": "|\"stockitem\": 12\u2260",
+    "expected": {
+      "mpn": "",
+      "quantity": null
+    }
   }
 ]

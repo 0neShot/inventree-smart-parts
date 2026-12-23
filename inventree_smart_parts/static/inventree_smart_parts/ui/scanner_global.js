@@ -9,7 +9,7 @@
  * Coexists cleanly with the dedicated PureScan terminal (/plugin/smartparts/purescan/).
  */
 
-import './barcode_parser.js';
+import './barcode_input.js';
 
 (function () {
   'use strict';
@@ -125,7 +125,7 @@ import './barcode_parser.js';
     }
   }
 
-  const { parse: parseBarcode, keyToChar, fixLayout, isLabel, isScan, shieldKey, LONG_CODE } = window.SmartPartsBarcodeParser;
+  const { keyToChar, fixLayout, isLabel, isScan, shieldKey, LONG_CODE } = window.SmartPartsBarcodeInput;
   const ANSI_HEADER_RE = /(?:\x05\x06)?\[\)?>(?:\x1e)?(?:05|06)(?:\x1d)?/;
 
   // ── Input Protection & Keystroke Wedge Listener ───────────────────────────
@@ -237,7 +237,7 @@ import './barcode_parser.js';
           return { type: 'native_json_unknown', raw: trimmed };
         }
       } catch (e) {
-        return { type: 'malformed_json', raw: trimmed };
+        return { type: 'distributor_label', raw: trimmed };  // LCSC looks similar
       }
     }
 
@@ -570,7 +570,7 @@ import './barcode_parser.js';
       return;
     }
 
-    if (classification.type === 'native_json_unknown' || classification.type === 'native_invalid_json' || classification.type === 'malformed_json') {
+    if (classification.type === 'native_json_unknown' || classification.type === 'native_invalid_json') {
       showToast('Internal InvenTree barcode payload (no matching object).', 'warning', 3000);
       console.warn('SmartParts: Ignored internal JSON barcode:', captured);
       return;
@@ -625,22 +625,7 @@ import './barcode_parser.js';
   }
 
   function querySmartPartsLookup(captured) {
-    const parsed = parseBarcode(captured);
-    const lookupMpn = parsed.mpn || '';
-    const lookupSku = parsed.supplierSku || '';
-
-    if (!lookupMpn && !lookupSku) {
-      const panelInput = document.getElementById('sp-mpn');
-      if (isSmartPartsActive()) {
-        showToast('This code contains no part number. Please enter the MPN.', 'warning', 4000);
-        if (panelInput && panelInput.focus) panelInput.focus();
-      } else {
-        showImportConfirmModal('', parsed);
-      }
-      return;
-    }
-
-    showToast(`SmartParts: Looking up ${lookupMpn || 'barcode'}...`, 'info', 2000);
+    showToast('SmartParts: Looking up barcode...', 'info', 2000);
 
     fetch('/plugin/smartparts/api/barcode/lookup/', {
       method: 'POST',
@@ -649,42 +634,30 @@ import './barcode_parser.js';
         'Content-Type': 'application/json',
         'X-CSRFToken': getCsrfToken(),
       },
-      body: JSON.stringify({
-        barcode: captured,
-        mpn: lookupMpn,
-        sku: lookupSku,
-      }),
+      body: JSON.stringify({ barcode: captured }),
     })
       .then(res => res.json())
       .then(data => {
+        const mpn = data.mpn || '';
         if (data.found && data.part_url) {
-          navigateToRoute(data.part_url, data.part_name || data.mpn || lookupMpn, data.part_id || null);
+          navigateToRoute(data.part_url, data.part_name || mpn, data.part_id || null);
         } else if (data.is_native) {
           showToast(data.error || 'InvenTree object not found in database.', 'warning', 3000);
+        } else if (mpn && !isValidMpn(mpn)) {
+          console.warn('SmartParts: Suppressed part import prompt for non-MPN payload:', mpn);
+        } else if (!isSmartPartsActive()) {
+          showImportConfirmModal(mpn, data.barcode_data || {});
+        } else if (mpn) {
+          _forwardScanToActivePanel(mpn);
         } else {
-          const rawMpn = data.mpn || lookupMpn || '';
-          if (isValidMpn(rawMpn)) {
-            if (isSmartPartsActive()) {
-              console.log('SmartParts: User is already on SmartParts page/panel. Suppressing modal.');
-              _forwardScanToActivePanel(rawMpn);
-              return;
-            }
-            showImportConfirmModal(rawMpn, parsed);
-          } else {
-            console.warn('SmartParts: Suppressed part import prompt for non-MPN payload:', rawMpn);
-          }
+          showToast('This code contains no part number. Please enter the MPN.', 'warning', 4000);
+          const panelInput = document.getElementById('sp-mpn');
+          if (panelInput && panelInput.focus) panelInput.focus();
         }
       })
       .catch(err => {
         console.warn('SmartParts: barcode lookup error:', err);
-        if (isValidMpn(lookupMpn)) {
-          if (isSmartPartsActive()) {
-            console.log('SmartParts: Suppressed global import modal on error (SmartParts is active on this page).');
-            _forwardScanToActivePanel(lookupMpn);
-            return;
-          }
-          showImportConfirmModal(lookupMpn, parsed);
-        }
+        showToast('The barcode could not be looked up. Please scan again.', 'warning', 4000);
       });
   }
 
@@ -792,7 +765,6 @@ import './barcode_parser.js';
     init: function () {
       // Already running via capture listener
     },
-    parseBarcode: parseBarcode,
     classifyBarcode: classifyBarcode,
     resolveNativeUrlFromApiResponse: resolveNativeUrlFromApiResponse,
     normalizeModelKey: normalizeModelKey,
@@ -823,7 +795,6 @@ export function initGlobalScanner(target, context) {
 }
 
 const _api = (typeof globalThis !== 'undefined' && globalThis.__sp_api) || {};
-export const parseBarcode = _api.parseBarcode;
 export const classifyBarcode = _api.classifyBarcode;
 export const resolveNativeUrlFromApiResponse = _api.resolveNativeUrlFromApiResponse;
 export const normalizeModelKey = _api.normalizeModelKey;

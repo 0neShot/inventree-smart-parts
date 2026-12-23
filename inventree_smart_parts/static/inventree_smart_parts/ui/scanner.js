@@ -2,20 +2,16 @@
  * SmartParts Barcode Scanner
  * ==========================
  * Listens for a scanner that types like a keyboard and passes the scanned text
- * on. barcode_parser.js reads the text and has to be loaded first.
+ * on. barcode_input.js has to be loaded first.
  *
  * Exported as window.SmartPartsScanner:
  *   .init(callback)   – start global scanner listener
  *   .destroy()        – remove listener
- *   .parse(rawStr)    – parse a raw barcode string
- *                       → { mpn, quantity, batch, supplierSku, poNumber,
- *                            raw, source }
- *                       source = 'ansi' | 'heuristic' | 'regex' | 'fallback'
  */
 (function (global) {
   'use strict';
 
-  const { parse, keyToChar, fixLayout, isLabel, isScan, shieldKey, LONG_CODE } = global.SmartPartsBarcodeParser;
+  const { read, keyToChar, fixLayout, isLabel, isScan, shieldKey, LONG_CODE } = global.SmartPartsBarcodeInput;
 
   // ── Native InvenTree Model Route Registry ─────────────────────────────────
   function normalizeModelKey(key) {
@@ -86,7 +82,7 @@
           return { type: 'native_json_unknown', raw: trimmed };
         }
       } catch (e) {
-        return { type: 'malformed_json', raw: trimmed };
+        return { type: 'distributor_label', raw: trimmed };  // LCSC looks similar
       }
     }
 
@@ -202,7 +198,8 @@
     if (classification.url) {
       navigateToRoute(classification.url, classification.label, classification.id);
     } else if (_callback) {
-      _callback(captured, parse(captured));
+      const callback = _callback;
+      read(captured).then(parsed => callback(captured, parsed));
     }
     return true;
   }
@@ -429,7 +426,6 @@
   global.SmartPartsScanner = {
     init,
     destroy,
-    parse,
     classifyBarcode,
     resolveNativeUrlFromApiResponse,
     normalizeModelKey,
@@ -442,7 +438,6 @@
     module.exports = {
       init,
       destroy,
-      parse,
       classifyBarcode,
       resolveNativeUrlFromApiResponse,
       normalizeModelKey,
