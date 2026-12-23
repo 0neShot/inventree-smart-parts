@@ -14,6 +14,7 @@ All notable changes to SmartParts are documented in this file.
 - SmartParts now requires InvenTree 1.6 and Python 3.12.
 
 ### Fixed
+- MPN, description, image, package and category are read from DigiKey again. The searched text was shown as the MPN, even if DigiKey had found another part. (#27)
 - Farnell, Newark and element14 prices have the currency of the store. They were always marked as GBP. (#6)
 - DigiKey prices are requested in InvenTree's default currency. They were always in USD. (#6)
 - LCSC finds parts again, by MPN and by LCSC number. If LCSC changes its search, this is shown as an error instead of "no result". (#1)

@@ -48,7 +48,7 @@ def digikey_search(monkeypatch, client, answer):
 
 
 PRODUCT = {
-    "ManufacturerPartNumber": "LM358",
+    "ManufacturerProductNumber": "LM358",
     "ProductVariations": [
         {"StandardPricing": [{"BreakQuantity": 1, "UnitPrice": 0.5}]}
     ],

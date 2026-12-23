@@ -1,0 +1,45 @@
+{
+  "Products": [
+    {
+      "Description": {
+        "ProductDescription": "IC OPAMP GP 2 CIRCUIT 8SOIC",
+        "DetailedDescription": "General Purpose Amplifier 2 Circuit 8-SOIC"
+      },
+      "Manufacturer": {"Id": 296, "Name": "Texas Instruments"},
+      "ManufacturerProductNumber": "LM358DR",
+      "UnitPrice": 0.18,
+      "ProductUrl": "https://www.digikey.de/en/products/detail/texas-instruments/LM358DR/1",
+      "DatasheetUrl": "//media.example.com/lm358.pdf",
+      "PhotoUrl": "//media.example.com/lm358.jpg",
+      "ProductVariations": [
+        {
+          "DigiKeyProductNumber": "296-TEST-6-ND",
+          "PackageType": {"Id": 243, "Name": "Digi-Reel®"},
+          "StandardPricing": [],
+          "MinimumOrderQuantity": 1
+        },
+        {
+          "DigiKeyProductNumber": "296-TEST-2-ND",
+          "PackageType": {"Id": 1, "Name": "Tape & Reel (TR)"},
+          "StandardPricing": [{"BreakQuantity": 2500, "UnitPrice": 0.05, "TotalPrice": 125}],
+          "MinimumOrderQuantity": 2500
+        }
+      ],
+      "QuantityAvailable": 1200,
+      "Parameters": [
+        {"ParameterId": 2091, "ParameterText": "Number of Circuits", "ValueText": "2"},
+        {"ParameterId": 1291, "ParameterText": "Supplier Device Package", "ValueText": "8-SOIC"},
+        {"ParameterId": 5, "ParameterText": "Output Type", "ValueText": "-"}
+      ],
+      "Category": {
+        "CategoryId": 32,
+        "Name": "Integrated Circuits (ICs)",
+        "ChildCategories": [
+          {"CategoryId": 687, "Name": "Linear", "ChildCategories": []}
+        ]
+      }
+    }
+  ],
+  "ExactMatches": [],
+  "SearchLocaleUsed": {"Site": "DE", "Language": "en", "Currency": "EUR"}
+}
