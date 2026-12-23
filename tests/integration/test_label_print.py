@@ -4,11 +4,13 @@ import json
 from unittest.mock import patch
 
 from django.apps import apps
+from django.core.cache import cache
 
 from common.models import DataOutput, InvenTreeUserSetting
 from machine.models import MachineConfig
 from machine.registry import registry as machines
 from plugin import registry
+from plugin.models import PluginSetting
 from report.models import LabelTemplate
 from stock.models import StockLocation
 
@@ -122,6 +124,29 @@ class LabelPrintTest(CreateTestCase):
                 "LAST_USED_PRINTING_MACHINES", str(printer.pk), user=self.user
             )
             self.assertEqual(self.printed(mpn=f"{printer.name}1")[0], printer.name)
+
+    def test_print_plugin_is_chosen_from_a_list(self):
+        self.user.is_staff = True
+        self.user.save()
+        url = "/api/plugins/smartparts/settings/DEFAULT_PRINT_PLUGIN/"
+        choices = {c["value"] for c in self.client.get(url).json()["choices"]}
+        self.assertLessEqual({"", "inventreelabel", "inventreelabelmachine"}, choices)
+
+        # A slug that was typed in before is kept, for example of a printer driver
+        PluginSetting.objects.filter(key="DEFAULT_PRINT_PLUGIN").update(
+            value="label-printer-test-plugin"
+        )
+        cache.clear()
+        answer = self.client.get(url).json()
+        self.assertEqual(answer["value"], "label-printer-test-plugin")
+        self.add_printer("Dymo")
+        self.assertEqual(self.printed()[0], "Dymo")
+
+        for value, status in (("inventreelabel", 200), ("", 200), ("typo", 400)):
+            answer = self.client.patch(
+                url, json.dumps({"value": value}), content_type="application/json"
+            )
+            self.assertEqual(answer.status_code, status, answer.content)
 
     def test_missing_printer_is_reported(self):
         self.plugin.set_setting("DEFAULT_PRINT_PLUGIN", "inventreelabelmachine")

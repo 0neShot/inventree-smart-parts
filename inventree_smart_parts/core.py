@@ -20,6 +20,14 @@ from plugin.mixins import (
 logger = logging.getLogger("inventree_smart_parts")
 
 
+def _print_plugin_choices():
+    """Return the active label plugins for the settings page."""
+    from plugin import registry
+
+    plugins = registry.with_mixin("labels", active=True)
+    return [("", "Automatic")] + [(p.slug, str(p.human_name)) for p in plugins]
+
+
 class SmartPartsPlugin(
     UserInterfaceMixin,
     BarcodeMixin,
@@ -231,16 +239,13 @@ class SmartPartsPlugin(
             "model_filters": {"model_type": "stockitem", "enabled": True},
         },
         "DEFAULT_PRINT_PLUGIN": {
-            "name": "Default Label Printer Plugin Slug",
+            "name": "Default Label Printer Plugin",
             "description": (
-                'Slug of the label printing plugin (e.g. "inventreelabelmachine" '
-                'for Dymo/Zebra machine-based printers, or "inventreelabel" for PDF). '
-                'If you enter a machine-driver slug (e.g. "inventree-dymo-plugin"), '
-                "it will be auto-routed to inventreelabelmachine. "
-                "Leave empty to use your last used label printer. Without a printer, "
-                "the label is created as a PDF."
+                "Where stock labels are printed. Automatic uses your last used "
+                "label printer. Without a printer, the label is created as a PDF."
             ),
             "default": "",
+            "choices": _print_plugin_choices,
         },
     }
 
