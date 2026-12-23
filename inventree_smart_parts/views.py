@@ -34,7 +34,7 @@ def _log_activity(level: str, message: str, details: str = ""):
 
 def _get_plugin():
     """Get the SmartPartsPlugin instance."""
-    from plugin.registry import registry
+    from plugin import registry
 
     return registry.get_plugin("smartparts")
 

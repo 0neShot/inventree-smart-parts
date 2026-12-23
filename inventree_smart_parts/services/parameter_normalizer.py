@@ -1164,7 +1164,7 @@ def filter_parameters_by_category(
     # Optional learned mappings lookup without touching unknown tracking
     learned_mappings = {}
     try:
-        from plugin.registry import registry
+        from plugin import registry
 
         plug = registry.get_plugin("smartparts")
         if plug:
