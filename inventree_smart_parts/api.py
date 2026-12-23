@@ -206,7 +206,9 @@ def _texts():
 
 
 class BomImportRequest(serializers.Serializer):
-    action = serializers.ChoiceField(["check", "create", "open"], default="check")
+    action = serializers.ChoiceField(
+        ["check", "create", "open", "update"], default="check"
+    )
     file = serializers.FileField(required=False)
     text = serializers.CharField(required=False)
     columns = serializers.JSONField(required=False)
@@ -230,7 +232,9 @@ class BomImport(APIView):
 
     "action": "check" finds the parts and changes nothing. "create" lets a batch
     create the missing ones, see batch/status/<job>/. "open" starts a session of
-    InvenTree's importer, in which the user checks and imports the rows.
+    InvenTree's importer, in which the user checks and imports the lines that the BOM
+    does not have yet. "update" does the same for the lines that are different there,
+    see "in_bom". Nothing removes the parts in "not_in_file".
 
     The answer says which columns were used. "columns" chooses others, for example
     {"mpn": "Value"}, with "" for none. "edits" corrects lines by the numbers in their
@@ -268,15 +272,34 @@ class BomImport(APIView):
             "columns": bom.columns,
             "rows": [self._row(item) for item in matches],
             "skipped": bom.skipped,
+            "not_in_file": [
+                {
+                    "part": item.sub_part_id,
+                    "part_name": item.sub_part.full_name,
+                    "amount": item.raw_amount or str(item.quantity.normalize()),
+                    "reference": item.reference,
+                }
+                for item in bom_import.not_in_file(assembly, matches)
+            ],
         }
         if options["action"] == "create":
             answer["job"] = self._create(request, matches, name)
-        elif options["action"] == "open":
-            answer["session"] = bom_import.start_session(
-                assembly, matches, request.user
-            ).pk
+        elif options["action"] != "check":
+            answer["session"] = self._start(request, assembly, matches, options)
             _log(request, f"BOM import opened: {assembly.name}", name)
         return Response(answer)
+
+    @staticmethod
+    def _start(request, assembly, matches, options):
+        start = bom_import.start_session
+        if options["action"] == "update":
+            if not check_user_role(request.user, "bom", "change"):
+                raise PermissionDenied()
+            start = bom_import.start_update
+        try:
+            return start(assembly, matches, request.user).pk
+        except ValueError as e:
+            raise ValidationError({"detail": str(e)}) from None
 
     @staticmethod
     def _create(request, matches, name):
@@ -310,6 +333,8 @@ class BomImport(APIView):
             "part_name": item.part.full_name if item.part else "",
             "other_manufacturer": item.other_manufacturer,
             "in_bom": item.in_bom,
+            "bom_amount": item.item.raw_amount if item.item else "",
+            "bom_reference": item.item.reference if item.item else "",
         }
 
 

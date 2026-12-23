@@ -102,7 +102,6 @@ class ReadTest(CreateTestCase):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 bom_file.read(name, content)
 
-
     def parts(self, text, **options):
         lines = bom_file.read("bom.csv", text.encode(), **options).lines
         return [(item.mpn, item.manufacturer, bool(item.doubt)) for item in lines]
@@ -235,7 +234,13 @@ class BomImportTest(CreateTestCase):
             (self.board, 2, "C1, C2", ""),
         )
         self.assertEqual(BomItem.objects.count(), 3)
-        self.assertEqual([row["in_bom"] for row in self.send()["rows"]][:2], [True] * 2)
+
+        # The same file again adds nothing
+        again = self.send()
+        self.assertEqual(
+            [row["in_bom"] for row in again["rows"]], ["same", "same", "", "same"]
+        )
+        self.assertEqual(self.rows(self.send("open")["session"]), [(None, "1", False)])
 
     def test_a_line_without_a_part_says_what_is_wanted(self):
         session = DataImportSession.objects.get(pk=self.send("open")["session"])
@@ -269,6 +274,82 @@ class BomImportTest(CreateTestCase):
         for body in ({}, {"text": "Comment\n1\n"}):
             answer = self.post(f"api/v1/bom-import/{self.board.pk}/", body)
             self.assertEqual(answer.status_code, 400)
+
+    def add_item(self, part, quantity, reference):
+        return BomItem.objects.create(
+            part=self.board, sub_part=part, quantity=quantity, reference=reference
+        )
+
+    def accept(self, session_id):
+        session = DataImportSession.objects.get(pk=session_id)
+        rows = [row.pk for row in session.rows.filter(valid=True)]
+        response = self.client.post(
+            f"/api/importer/session/{session_id}/accept_rows/",
+            json.dumps({"rows": rows}),
+            content_type="application/json",
+        )
+        self.assertLess(response.status_code, 300, response.content)
+
+    def test_a_changed_line_is_updated(self):
+        item = self.add_item(self.amplifier, 1, "U1")
+        BomItem.objects.filter(pk=item.pk).update(note="Keep me", optional=True)
+        text = 'MPN,Designator,Quantity\nLM358,"U1, U2",2\n'
+
+        row = self.send(text=text)["rows"][0]
+        self.assertEqual((row["in_bom"], row["bom_reference"]), ("changed", "U1"))
+        self.send("open", text, status=400)  # nothing is new
+        self.accept(self.send("update", text)["session"])
+
+        item = BomItem.objects.get()
+        self.assertEqual(
+            (item.quantity, item.reference, item.note, item.optional),
+            (2, "U1, U2", "Keep me", True),
+        )
+        self.assertEqual(self.send(text=text)["rows"][0]["in_bom"], "same")
+        self.send("update", text, status=400)
+
+    def test_a_file_without_designators_keeps_them(self):
+        self.add_item(self.amplifier, 1, "U1")
+        text = "MPN,Quantity\nLM358,{}\n"
+        self.assertEqual(self.send(text=text.format(1))["rows"][0]["in_bom"], "same")
+        self.accept(self.send("update", text.format(3))["session"])
+        self.assertEqual(BomItem.objects.get().reference, "U1")
+
+    def test_a_part_that_is_in_the_bom_several_times(self):
+        self.add_item(self.amplifier, 1, "U1")
+        self.add_item(self.amplifier, 1, "U2")
+        text = 'MPN,Designator,Quantity\nLM358,"{}",2\n'
+        for references, expected in (("U1, U2", "same"), ("U1, U3", "several")):
+            row = self.send(text=text.format(references))["rows"][0]
+            self.assertEqual(row["in_bom"], expected)
+            self.send("open", text.format(references), status=400)
+            self.send("update", text.format(references), status=400)
+
+    def test_two_spellings_of_a_manufacturer_are_one_line(self):
+        text = (
+            "MPN,Manufacturer,Designator,Quantity\n"
+            "LM358,TI,U1,1\nLM358,Texas Instruments,U2,1\n"
+        )
+        self.assertEqual(
+            self.rows(self.send("open", text)["session"]),
+            [(self.amplifier.pk, "2", True)],
+        )
+
+    def test_a_part_picked_by_hand_is_known_again(self):
+        self.add_item(self.amplifier, 1, "TP1")
+        answer = self.send(text="MPN,Designator,Quantity\n,TP1,1\n,TP2,1\n")
+        self.assertEqual(
+            [(row["part"], row["in_bom"]) for row in answer["rows"]],
+            [(self.amplifier.pk, "same"), (None, "")],
+        )
+
+    def test_parts_that_are_not_in_the_file_are_named(self):
+        self.add_item(self.amplifier, 1, "U9")
+        answer = self.send(text="MPN,Quantity\nNE555,1\n")
+        self.assertEqual(
+            [(item["part"], item["reference"]) for item in answer["not_in_file"]],
+            [(self.amplifier.pk, "U9")],
+        )
 
     def test_corrections_reach_the_created_part(self):
         text = "Value,Designator\nwrong,U1\n"

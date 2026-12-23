@@ -95,7 +95,7 @@ function start(context, showNode) {
         const { job } = await send('create');
         const result = await finished(job);
         for (const { mpn, error } of result.errors) failed.set(mpn.toLowerCase(), error);
-        if (!result.failed) return open();
+        if (!result.failed) return open('open');
         await send('check');
         message = `${count(result.failed, 'part')} could not be created. The reasons are below.`;
     }
@@ -118,8 +118,9 @@ function start(context, showNode) {
         });
     }
 
-    async function open() {
-        const { session } = await send('open');
+    /** Open InvenTree's importer to add new lines ("open") or to "update" others. */
+    async function open(action) {
+        const { session } = await send(action);
         message = 'The rows are open in InvenTree\u2019s importer. Check and import them there.';
         // What is in the BOM changes there
         context.importer.open(session, { onClose: () => run(() => send('check')) });
@@ -166,15 +167,26 @@ function start(context, showNode) {
         }
         if (!rows.length) return;
         const missing = rows.filter((row) => row.status === 'missing');
-        const known = rows.filter((row) => row.status === 'found').length;
-        root.append(element('p', `${known} of ${count(rows.length, 'line')} belong to a part in InvenTree.`));
+        const fresh = rows.filter((row) => !row.in_bom);
+        const changed = rows.filter((row) => row.in_bom === 'changed').length;
+        const same = rows.filter((row) => row.in_bom === 'same').length;
+        const found = rows.filter((row) => row.status === 'found').length;
+        root.append(element('p', `${found} of ${count(rows.length, 'line')} belong to a part in InvenTree.`));
+        if (changed || same) {
+            root.append(element('p', `This BOM already has some of them: ${same} unchanged, ${changed} different. Nothing is added twice.`));
+        }
 
         const buttons = element('div');
         buttons.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px';
         // Creating is the way to go until it was tried for all of them
         const retry = missing.every((row) => failed.has(row.mpn.toLowerCase()));
-        const openButton = button(missing.length && !retry ? 'Open the import without them' : 'Open the import', retry, () => run(open));
-        buttons.append(openButton);
+        if (fresh.length) {
+            const label = missing.length && !retry ? 'Open the import without them' : `Import ${count(fresh.length, 'new line')}`;
+            buttons.append(button(label, retry, () => run(() => open('open'))));
+        }
+        if (changed) {
+            buttons.append(button(`Update ${count(changed, 'line')}`, !fresh.length, () => run(() => open('update'))));
+        }
         if (missing.length) {
             const parts = count(new Set(missing.map((row) => row.mpn.toLowerCase())).size, 'part');
             const label = retry ? `Try to create ${parts} again` : `Create ${parts} and open the import`;
@@ -186,9 +198,27 @@ function start(context, showNode) {
         showLines(root, 'Please check', lines.filter(([row]) => needsCheck(row)));
         showLines(root, 'Not in InvenTree yet', lines.filter(([row]) => !needsCheck(row) && row.status === 'missing'));
         showLines(root, 'In InvenTree', lines.filter(([row]) => !needsCheck(row) && row.status === 'found'));
+        showExtra(root);
         if (state.skipped) {
             root.append(element('p', `${count(state.skipped, 'row')} without MPN and designator left out, such as the bare board.`));
         }
+    }
+
+    /** Parts may be added by hand, so they are only named and never removed. */
+    function showExtra(root) {
+        const items = state.not_in_file;
+        // In a first import they only say what the user added before
+        if (!items.length || !state.rows.some((row) => row.in_bom)) return;
+        const heading = element('h4', `In the BOM, but not in the file (${items.length})`);
+        heading.style.margin = '16px 0 8px';
+        const names = element('ul');
+        names.style.cssText = 'margin:0 0 12px;padding-left:20px';
+        for (const item of items) {
+            const line = element('li');
+            line.append(link(item.part_name, `/web/part/${item.part}/`), ` ${item.amount}\u00d7 ${item.reference}`);
+            names.append(line);
+        }
+        root.append(heading, element('p', 'They stay in the BOM. If they are no longer used, remove them there.'), names);
     }
 
     /** Which column of the file is used for what. */
@@ -220,7 +250,7 @@ function start(context, showNode) {
 
     function needsCheck(row) {
         return Boolean(
-            row.doubt || row.other_manufacturer || row.in_bom ||
+            row.doubt || row.other_manufacturer || ['changed', 'several'].includes(row.in_bom) ||
             !['found', 'missing'].includes(row.status) || failed.has(row.mpn.toLowerCase())
         );
     }
@@ -243,7 +273,13 @@ function start(context, showNode) {
         if (row.other_manufacturer) {
             remarks.push(`The file says ${row.manufacturer}, the part is from ${row.other_manufacturer}.`);
         }
-        if (row.in_bom) remarks.push('Already in this BOM. The import would add it again.');
+        if (row.in_bom === 'same') remarks.push('Already in this BOM.');
+        if (row.in_bom === 'changed') {
+            remarks.push(`The BOM has ${row.bom_amount}\u00d7 ${row.bom_reference}`.trim() + '. "Update" changes that.');
+        }
+        if (row.in_bom === 'several') {
+            remarks.push('This BOM has the part more than once, and not like the file. Please change it there.');
+        }
         return remarks.filter(Boolean).join(' ');
     }
 

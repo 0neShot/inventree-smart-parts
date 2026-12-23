@@ -40,6 +40,13 @@ class Line:
     rows: list = field(default_factory=list)  # their numbers, to correct them
     doubt: str = ""
 
+    def add(self, other: "Line") -> None:
+        """Take over a line for the same part. Both amounts must be numbers."""
+        self.amount = _text(number(self.amount) + number(other.amount))
+        self.references += other.references
+        self.rows += other.rows
+        self.doubt = self.doubt or other.doubt
+
 
 @dataclass
 class Bom:
@@ -156,9 +163,9 @@ def _unique(headers: list) -> list:
     """Number the columns that have the same name, so that each can be chosen."""
     result = []
     for header in headers:
-        name, number = header, 2
+        name, copy = header, 2
         while header and name in result:
-            name, number = f"{header} ({number})", number + 1
+            name, copy = f"{header} ({copy})", copy + 1
         result.append(name)
     return result
 
@@ -216,19 +223,19 @@ def _read_lines(columns: dict, headers: list, rows: list, edits: dict) -> list:
         combined = _related_column(headers, rows, columns["mpn"], False)
 
     lines = []
-    for number, row in enumerate(rows, start=1):
+    for position, row in enumerate(rows, start=1):
         references = _get(row, columns["references"]).replace(";", ",").split(",")
         references = [item.strip() for item in references if item.strip()]
         amount = _get(row, columns["amount"]) or str(len(references) or 1)
-        parsed = _number(amount)
+        parsed = number(amount)
         line = Line(
             description=_get(row, columns["description"]),
             amount=amount if parsed is None else _text(parsed),
             references=references,
-            rows=[number],
+            rows=[position],
         )
         _read_part(line, row, columns, bare, combined)
-        edit = edits.get(str(number))
+        edit = edits.get(str(position))
         if edit:
             line.mpn = edit.get("mpn", line.mpn).strip()
             line.manufacturer = edit.get("manufacturer", line.manufacturer).strip()
@@ -265,10 +272,7 @@ def _merge(lines: list) -> list:
     for line in lines:
         same = next((other for other in merged if _is_same(line, other)), None)
         if same:
-            same.amount = _text(_number(same.amount) + _number(line.amount))
-            same.references += line.references
-            same.rows += line.rows
-            same.doubt = same.doubt or line.doubt
+            same.add(line)
         else:
             merged.append(line)
     return merged
@@ -279,18 +283,19 @@ def _is_same(line: Line, other: Line) -> bool:
         bool(line.mpn)
         and line.mpn.lower() == other.mpn.lower()
         and line.manufacturer.lower() == other.manufacturer.lower()
-        and _number(line.amount) is not None
-        and _number(other.amount) is not None
+        and number(line.amount) is not None
+        and number(other.amount) is not None
     )
 
 
-def _number(text: str):
+def number(text: str):
+    """Return the Decimal, or None if the text is no plain number."""
     try:
-        number = Decimal(text.replace(",", "."))
+        value = Decimal(text.replace(",", "."))
     except InvalidOperation:
         return None
-    return number if number.is_finite() else None
+    return value if value.is_finite() else None
 
 
-def _text(number: Decimal) -> str:
-    return f"{number.normalize():f}"
+def _text(value: Decimal) -> str:
+    return f"{value.normalize():f}"
