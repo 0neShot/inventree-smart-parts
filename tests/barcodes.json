@@ -258,5 +258,34 @@
       "mpn": "",
       "quantity": null
     }
+  },
+  {
+    "name": "Plain MPN that starts with P",
+    "text": "P6KE15A",
+    "expected": {
+      "mpn": "P6KE15A"
+    }
+  },
+  {
+    "name": "Plain MPN that starts with Q",
+    "text": "Q6015L5",
+    "expected": {
+      "mpn": "Q6015L5",
+      "quantity": null
+    }
+  },
+  {
+    "name": "MPN and value, separated by a space",
+    "text": "PESD5V0 10k",
+    "expected": {
+      "mpn": "PESD5V0 10k"
+    }
+  },
+  {
+    "name": "Barcode with only the MPN field",
+    "text": "1PLM7805CT",
+    "expected": {
+      "mpn": "LM7805CT"
+    }
   }
 ]

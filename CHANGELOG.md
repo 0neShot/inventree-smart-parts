@@ -14,6 +14,7 @@ All notable changes to SmartParts are documented in this file.
 - SmartParts now requires InvenTree 1.6 and Python 3.12.
 
 ### Fixed
+- MPNs that start with P or Q keep their first letter when a barcode contains only the MPN. (#22)
 - DigiKey labels are read correctly when the scanner sends no control characters. If a quantity is unclear, it stays empty. (#12)
 - The MPN comes from the MPN field of a label, not from your own reference. (#12)
 - Scanners that type control characters as Ctrl+] are understood, also with a German keyboard layout. (#12)
