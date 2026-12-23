@@ -6,7 +6,9 @@ API and the batch all use this, so that they find the same.
 """
 
 import logging
-from typing import Dict, List, NamedTuple, Optional, Union
+import threading
+from concurrent.futures import Executor, ThreadPoolExecutor
+from typing import Callable, Dict, List, NamedTuple, Optional, Tuple, Union
 
 from ..api_clients.base import ApiError, BaseApiClient, PartData
 from . import mapping_store
@@ -27,6 +29,10 @@ _KEYS = {
     "tme": ("TME_API_TOKEN", "TME_API_SECRET"),
 }
 
+# The client of each source with the options it was created with
+_clients: Dict[str, Tuple[Tuple[type, dict], BaseApiClient]] = {}
+_clients_lock = threading.Lock()
+
 # What each source answered: the part, None if it has none, or an error message
 SourceResults = Dict[str, Union[PartData, None, str]]
 
@@ -38,34 +44,55 @@ class SearchResult(NamedTuple):
 
 
 def create_client(plugin, source: str) -> BaseApiClient:
-    """Return the client for one of SOURCES with the settings of the plugin."""
+    """Return a new client for one of SOURCES with the settings of the plugin."""
+    client_class, options = _client_options(plugin, source)
+    return client_class(**options)
+
+
+def _shared_client(plugin, source: str) -> BaseApiClient:
+    """
+    Return the client that all searches use while the settings stay the same.
+
+    So they share its login, and together they keep to the limit of the distributor.
+    """
+    wanted = _client_options(plugin, source)
+    with _clients_lock:
+        used, client = _clients.get(source, (None, None))
+        if used != wanted:
+            client_class, options = wanted
+            client = client_class(**options)
+            _clients[source] = (wanted, client)
+        return client
+
+
+def _client_options(plugin, source: str) -> Tuple[type, dict]:
     from common.currency import currency_code_default
 
     from .. import api_clients
 
     setting = plugin.get_setting
     if source == "mouser":
-        return api_clients.MouserClient(api_key=setting("MOUSER_API_KEY"))
+        return api_clients.MouserClient, {"api_key": setting("MOUSER_API_KEY")}
     if source == "digikey":
-        return api_clients.DigiKeyClient(
-            client_id=setting("DIGIKEY_CLIENT_ID"),
-            client_secret=setting("DIGIKEY_CLIENT_SECRET"),
-            currency=currency_code_default(),
-        )
+        return api_clients.DigiKeyClient, {
+            "client_id": setting("DIGIKEY_CLIENT_ID"),
+            "client_secret": setting("DIGIKEY_CLIENT_SECRET"),
+            "currency": currency_code_default(),
+        }
     if source == "lcsc":
-        return api_clients.LCSCClient()
+        return api_clients.LCSCClient, {}
     if source == "element14":
-        return api_clients.Element14Client(
-            api_key=setting("ELEMENT14_API_KEY"),
-            store_name=setting("ELEMENT14_STORE") or "uk.farnell.com",
-        )
+        return api_clients.Element14Client, {
+            "api_key": setting("ELEMENT14_API_KEY"),
+            "store_name": setting("ELEMENT14_STORE") or "uk.farnell.com",
+        }
     if source == "tme":
-        return api_clients.TMEClient(
-            token=setting("TME_API_TOKEN"),
-            secret=setting("TME_API_SECRET"),
-            country=setting("TME_COUNTRY") or "DE",
-            currency=setting("TME_CURRENCY") or "EUR",
-        )
+        return api_clients.TMEClient, {
+            "token": setting("TME_API_TOKEN"),
+            "secret": setting("TME_API_SECRET"),
+            "country": setting("TME_COUNTRY") or "DE",
+            "currency": setting("TME_CURRENCY") or "EUR",
+        }
     raise ValueError(f"Unknown provider: {source}")
 
 
@@ -82,12 +109,10 @@ def search_all(plugin, source: str, term: str) -> List[PartData]:
 
     An error is raised without the keys, so that it can be shown to the user.
     """
-    try:
-        return create_client(plugin, source).search(term)
-    except Exception as e:
-        message = _without_keys(plugin, str(e) or type(e).__name__)
-        logger.warning(f"Search for {term} at {source} failed: {message}")
-        raise ApiError(message) from None
+    answer = _search_all_at(plugin, [source], term)[source]
+    if isinstance(answer, str):
+        raise ApiError(answer)
+    return answer
 
 
 def search_everywhere(plugin, term: str) -> List[List[PartData]]:
@@ -96,13 +121,13 @@ def search_everywhere(plugin, term: str) -> List[List[PartData]]:
 
     An error is only raised if every source fails.
     """
-    hits, errors = [], []
     sources = [source for source in SOURCES if is_ready(plugin, source)]
-    for source in sources:
-        try:
-            hits += search_all(plugin, source, term)
-        except ApiError as e:
-            errors.append(f"{source}: {e}")
+    hits, errors = [], []
+    for source, answer in _search_all_at(plugin, sources, term).items():
+        if isinstance(answer, str):
+            errors.append(f"{source}: {answer}")
+        else:
+            hits += answer
     if errors and len(errors) == len(sources):
         raise ApiError(", ".join(errors))
     return group_by_part(hits, term, get_priority(plugin))
@@ -110,16 +135,51 @@ def search_everywhere(plugin, term: str) -> List[List[PartData]]:
 
 def search_sources(plugin, mpn: str) -> SourceResults:
     """Ask every enabled source for the MPN. Disabled ones are not in the result."""
-    results: SourceResults = {}
-    for source in SOURCES:
-        if not plugin.get_setting(f"{source.upper()}_ENABLED"):
-            continue
-        try:
-            results[source] = create_client(plugin, source).search_by_mpn(mpn) or None
-        except Exception as e:
-            results[source] = _without_keys(plugin, str(e) or type(e).__name__)
-            logger.warning(f"Search for {mpn} at {source} failed: {results[source]}")
-    return results
+    with ThreadPoolExecutor(len(SOURCES)) as pool:
+        return start_search(plugin, mpn, pool)()
+
+
+def start_search(plugin, mpn: str, pool: Executor) -> Callable[[], SourceResults]:
+    """Start search_sources and return a function that waits for its result."""
+    return _start(plugin, _enabled(plugin), "search_by_mpn", mpn, pool)
+
+
+def _enabled(plugin) -> List[str]:
+    return [s for s in SOURCES if plugin.get_setting(f"{s.upper()}_ENABLED")]
+
+
+def _search_all_at(
+    plugin, sources: List[str], term: str
+) -> Dict[str, Union[List[PartData], str]]:
+    """Return all hits of each source, or its error message."""
+    with ThreadPoolExecutor(len(SOURCES)) as pool:
+        return _start(plugin, sources, "search", term, pool)()
+
+
+def _start(plugin, sources: List[str], method: str, term: str, pool: Executor):
+    """
+    Ask the sources at the same time and return a function that waits for the answers.
+
+    The threads only talk to the distributors. Everything that needs the database,
+    such as the settings, stays in the thread of the caller.
+    """
+    started = {
+        source: pool.submit(getattr(_shared_client(plugin, source), method), term)
+        for source in sources
+    }
+
+    def wait():
+        answers = {}
+        for source, future in started.items():
+            try:
+                answers[source] = future.result()
+            except Exception as e:
+                message = _without_keys(plugin, str(e) or type(e).__name__)
+                logger.warning(f"Search for {term} at {source} failed: {message}")
+                answers[source] = message
+        return answers
+
+    return wait
 
 
 def get_priority(plugin) -> List[str]:
@@ -135,7 +195,12 @@ def found_parts(results: SourceResults) -> List[PartData]:
     ]
 
 
-def find_part(plugin, mpn: str, manufacturer: str = "") -> SearchResult:
+def find_part(
+    plugin,
+    mpn: str,
+    manufacturer: str = "",
+    started: Optional[Callable[[], SourceResults]] = None,
+) -> SearchResult:
     """
     Search the MPN or order number and merge what the sources found.
 
@@ -145,11 +210,13 @@ def find_part(plugin, mpn: str, manufacturer: str = "") -> SearchResult:
 
     A source that found another part is not merged. It gets an error instead of the
     data, so that nothing of the other part is shown or saved.
+
+    With the result of start_search, the MPN is not searched again.
     """
     if manufacturer:
         results = _search_choice(plugin, mpn, manufacturer)
     else:
-        results = search_sources(plugin, mpn)
+        results = started() if started else search_sources(plugin, mpn)
     parts = found_parts(results)
     priority_order = get_priority(plugin)
 
@@ -160,36 +227,31 @@ def find_part(plugin, mpn: str, manufacturer: str = "") -> SearchResult:
         return SearchResult(merge_part_data(same, priority_order), results, [])
 
     hits = []
-    for source, answer in results.items():
-        if isinstance(answer, str):
-            continue  # it would fail again
-        results[source] = None
-        try:
-            hits += search_all(plugin, source, mpn)
-        except ApiError as e:
-            results[source] = str(e)
+    # Those that failed would fail again
+    working = [s for s, answer in results.items() if not isinstance(answer, str)]
+    for source, answer in _search_all_at(plugin, working, mpn).items():
+        failed = isinstance(answer, str)
+        results[source] = answer if failed else None
+        hits += [] if failed else answer
     return SearchResult(None, results, group_by_part(hits, mpn, priority_order))
 
 
 def _search_choice(plugin, mpn: str, manufacturer: str) -> SourceResults:
     """Ask every enabled source for the MPN of this manufacturer."""
-    results: SourceResults = {}
-    for source in SOURCES:
-        if not plugin.get_setting(f"{source.upper()}_ENABLED"):
-            continue
-        try:
-            results[source] = next(
-                (
-                    hit
-                    for hit in search_all(plugin, source, mpn)
-                    if hit.is_exactly(mpn)
-                    and same_manufacturer(hit.manufacturer, manufacturer)
-                ),
-                None,
-            )
-        except ApiError as e:
-            results[source] = str(e)
-    return results
+
+    def choose(hits: List[PartData]) -> Optional[PartData]:
+        for hit in hits:
+            if hit.is_exactly(mpn) and same_manufacturer(
+                hit.manufacturer, manufacturer
+            ):
+                return hit
+        return None
+
+    answers = _search_all_at(plugin, _enabled(plugin), mpn)
+    return {
+        source: answer if isinstance(answer, str) else choose(answer)
+        for source, answer in answers.items()
+    }
 
 
 def group_by_part(
