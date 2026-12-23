@@ -167,7 +167,11 @@ class SupplierImportMixin(SupplierMixin):
 
         result = part_creator.create_part_from_data(
             # The user picks the parameters in the next step of the dialog
-            replace(data, parameters=[]),
+            replace(
+                data,
+                parameters=[],
+                raw_data={**data.raw_data, "all_parameters": data.parameters},
+            ),
             category_id=category_id,
             user=creation_user,
         )

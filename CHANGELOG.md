@@ -5,6 +5,7 @@ All notable changes to SmartParts are documented in this file.
 ## [Unreleased]
 
 ### Added
+- When a part is moved to another category in InvenTree, it gets the parameters of that category with the distributor's values, or else the category's default. This is meant above all for parts that were imported into the default category. Existing parameters are neither changed nor removed. Parts that SmartParts created earlier without parameters are looked up once. Needs "Enable event integration". (#68)
 - "All distributors" in InvenTree's import dialog searches every distributor at once and creates the supplier parts of all that have the part. (#57)
 - InvenTree's import dialog shows the category that SmartParts found on each hit and fills it in, before anything is imported. Any other choice is kept and learned for the next parts. The mapping is also learned when an imported part is moved to another category in InvenTree; that needs "Enable event integration". (#58)
 - InvenTree's own dialog "Import from Supplier" searches the distributors that are enabled and have their keys, and shows all hits instead of only the best one. It creates a new part, or adds manufacturer and supplier part to an existing one from its supplier tab. (#42)
