@@ -24,14 +24,18 @@ export function openPanel(target, id, start) {
     });
 }
 
-/** GET the address, or POST the body to it. Throws an Error with the reason. */
+/** GET the address, or POST the body to it, an object or a FormData. Throws an Error with the reason. */
 export async function request(url, body) {
     const response = await fetch(
         url,
         body && {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken() },
-            body: JSON.stringify(body),
+            headers: {
+                // The browser sets the type of a form, which can hold files
+                ...(body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
+                'X-CSRFToken': csrfToken(),
+            },
+            body: body instanceof FormData ? body : JSON.stringify(body),
         }
     );
     const isJson = (response.headers.get('content-type') || '').includes('json');

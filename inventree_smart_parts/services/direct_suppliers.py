@@ -316,8 +316,9 @@ def is_similar(name: str, other_name: str) -> bool:
 
 
 def name_words(name: str) -> list:
-    """ "Würth Elektronik" and "WUERTH ELEKTRONIK" give the same words."""
+    """ "Würth Elektronik" and "WUERTH ELECTRONICS" give the same words."""
     text = unicodedata.normalize("NFKD", name.lower().replace("ß", "ss"))
     text = "".join(char for char in text if not unicodedata.combining(char))
     text = re.sub("([aou])e", r"\1", text)
+    text = re.sub(r"\bele[ck]troni[ck]s?\b", "electronic", text)
     return re.findall("[a-z0-9]+", text)

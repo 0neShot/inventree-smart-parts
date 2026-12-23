@@ -257,6 +257,8 @@ class SmartPartsPlugin(
 
     def get_ui_panels(self, request, context, **kwargs):
         """Add Smart Parts panels to Part detail and Category pages."""
+        from users.permissions import check_user_role
+
         panels = []
 
         # Panel on Part detail pages – quick MPN search & supplier data
@@ -273,6 +275,15 @@ class SmartPartsPlugin(
         if context.get("target_model") == "part" and self._is_assembly(
             context.get("target_id")
         ):
+            if check_user_role(request.user, "bom", "add"):
+                panels.append(
+                    {
+                        "key": "smartparts-bom-import",
+                        "title": "Import BOM",
+                        "icon": "ti:file-import",
+                        "source": f"{self.STATIC_URL_BASE}/bom_import_panel.js:renderBomImportPanel",
+                    }
+                )
             panels.append(
                 {
                     "key": "smartparts-order-check",
@@ -541,6 +552,11 @@ class SmartPartsPlugin(
                 "api/v1/direct-suppliers/<int:pk>/",
                 api.DirectSupplierDetail.as_view(),
                 name="api-v1-direct-supplier",
+            ),
+            path(
+                "api/v1/bom-import/<int:pk>/",
+                api.BomImport.as_view(),
+                name="api-v1-bom-import",
             ),
             path(
                 "api/v1/bom-check/<int:pk>/",
