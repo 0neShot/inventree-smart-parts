@@ -12,6 +12,7 @@ All notable changes to SmartParts are documented in this file.
 - Local InvenTree for development, unit and integration tests, and CI against several InvenTree versions.
 
 ### Changed
+- The default stock label template is chosen from a list in the settings instead of entered as an ID. (#46)
 - All labels are read on the server, with one small module per label format. (#13)
 - Category synonyms, learned mappings and unknown parameters are no longer plugin settings, so the settings page stays short. Edit them on the SmartParts pages. Existing entries are kept. (#25)
 - SmartParts now requires InvenTree 1.6 and Python 3.12.

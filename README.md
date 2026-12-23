@@ -175,7 +175,7 @@ Category synonyms, learned category mappings, learned parameter mappings and unk
 | :--- | :--- | :--- | :--- |
 | `AUTO_CREATE_MANUFACTURERS`| `bool` | `True` | Auto-create the manufacturer Company in InvenTree if not present. |
 | `AUTO_CREATE_SUPPLIERS` | `bool` | `True` | Auto-create the supplier Company in InvenTree if not present. |
-| `DEFAULT_STOCK_LABEL` | `int` | `0` | Default template ID for physical stock labels. |
+| `DEFAULT_STOCK_LABEL` | label template | empty | Template for stock labels, chosen from a list. If empty, the first stock item template is used. |
 | `DEFAULT_PRINT_PLUGIN` | `str` | `""` | Specific printer plugin slug (e.g. `"inventreelabelmachine"`). |
 | `LOG_RETENTION_DAYS` | `int` | `30` | Number of days to retain system log entries. |
 

@@ -178,10 +178,9 @@ def get_label_templates() -> list:
     return []
 
 
-def default_label_template(configured=None) -> int:
+def default_label_template(configured: int = 0) -> int:
     """Return the template from the settings, otherwise the first one, or 0."""
     ids = [template["id"] for template in get_label_templates()]
-    configured = int(configured or 0)
     return configured if configured in ids else next(iter(ids), 0)
 
 

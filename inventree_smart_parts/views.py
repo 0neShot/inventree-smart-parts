@@ -805,7 +805,7 @@ def create_part(request):
         from .services.stock_manager import default_label_template, print_stock_label
 
         template_id = body.get("label_template_id") or default_label_template(
-            plugin.get_setting("DEFAULT_STOCK_LABEL")
+            _label_template_setting(plugin)
         )
         if template_id:
             label_result = print_stock_label(
@@ -1499,6 +1499,12 @@ def api_canonical_parameters(request):
 # ═══════════════════════════════════════════════════════════════════
 
 
+def _label_template_setting(plugin) -> int:
+    """Return the ID of the label template from the settings, or 0."""
+    value = str(plugin.get_setting("DEFAULT_STOCK_LABEL"))
+    return int(value) if value.isdigit() else 0
+
+
 @requires("stock.view_stocklocation")
 def api_stock_locations(request):
     """Return the full StockLocation tree as a flat JSON list."""
@@ -1516,7 +1522,7 @@ def api_label_templates(request):
     plugin = _get_plugin()
     templates = get_label_templates()
     default_id = default_label_template(
-        plugin.get_setting("DEFAULT_STOCK_LABEL") if plugin else None
+        _label_template_setting(plugin) if plugin else 0
     )
     return JsonResponse({"templates": templates, "default_id": default_id})
 
@@ -1718,7 +1724,7 @@ def purescan_print_label(request):
     if not plugin:
         return JsonResponse({"error": "Smart Parts plugin not found"}, status=500)
 
-    template_id = plugin.get_setting("DEFAULT_STOCK_LABEL")
+    template_id = _label_template_setting(plugin)
     if not template_id:
         return JsonResponse(
             {

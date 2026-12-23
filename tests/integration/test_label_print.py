@@ -1,5 +1,6 @@
 """The label that is printed when stock is received."""
 
+import json
 from unittest.mock import patch
 
 from django.apps import apps
@@ -71,6 +72,26 @@ class LabelPrintTest(CreateTestCase):
 
         self.assertTrue(self.receive(label_template_id=None)["success"])
         self.assertEqual(DataOutput.objects.get().template_name, "ZZ small")
+
+    def test_template_is_chosen_from_a_list(self):
+        self.user.is_staff = True
+        self.user.save()
+        url = "/api/plugins/smartparts/settings/DEFAULT_STOCK_LABEL/"
+        setting = self.client.get(url).json()
+        self.assertEqual(setting["type"], "related field")
+        self.assertEqual(setting["model_name"], "report.labeltemplate")
+        self.assertEqual(setting["model_filters"]["model_type"], "stockitem")
+
+        # None clears the list, 0 was the default before
+        for value, status in ((self.template.pk, 200), (None, 400), (0, 400)):
+            answer = self.client.patch(
+                url, json.dumps({"value": value}), content_type="application/json"
+            )
+            self.assertEqual(answer.status_code, 200, answer.content)
+            self.assertTrue(self.receive(mpn=f"X{value}", label_template_id=None))
+            answer = self.post("api/purescan/print/", {"stock_item_id": 1_000_000})
+            message = answer.json().get("error", "")
+            self.assertEqual("template" in message, status == 400, message)
 
     def test_missing_template_is_reported(self):
         LabelTemplate.objects.all().delete()

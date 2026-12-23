@@ -220,14 +220,15 @@ class SmartPartsPlugin(
         },
         # ── Stock & Label ──
         "DEFAULT_STOCK_LABEL": {
-            "name": "Default Stock Label Template ID",
+            "name": "Default Stock Label Template",
             "description": (
-                "InvenTree Label Template ID to pre-select when printing stock labels. "
-                "Find the ID in InvenTree > Labels > Stock Item Labels. "
-                "With 0, the first stock item template is selected."
+                "Label template that is selected when stock is received. "
+                "If empty, the first stock item template is selected. "
+                "PureScan only prints if a template is set here."
             ),
-            "default": 0,
-            "validator": int,
+            "default": "",
+            "model": "report.labeltemplate",
+            "model_filters": {"model_type": "stockitem", "enabled": True},
         },
         "DEFAULT_PRINT_PLUGIN": {
             "name": "Default Label Printer Plugin Slug",
