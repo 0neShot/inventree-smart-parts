@@ -84,7 +84,6 @@ def create_part_from_data(
     category_id: Optional[int] = None,
     update_existing: bool = False,
     existing_part_id: Optional[int] = None,
-    auto_create_companies: bool = True,
     overwrite_parameters: bool = False,
     user=None,
 ) -> CreationResult:
@@ -99,15 +98,19 @@ def create_part_from_data(
     Args:
         part_data: Merged/normalized part data
         category_id: InvenTree category ID (None = uncategorized)
-        update_existing: Whether to update an existing part
-        existing_part_id: ID of existing part to update
-        auto_create_companies: Auto-create manufacturer/supplier companies
+        update_existing: Update the part if it exists already
+        existing_part_id: The part to update, if it is known. Otherwise the part
+            with the same MPN is updated.
         overwrite_parameters: Replace parameter values the part already has. Only
             for values a user has reviewed, as in the dashboard editor.
         user: Who imports the part, recorded on everything that is created
 
-    A part that exists already is never created again. The result is then not
-    successful, its action is "skipped" and part_id is the existing part.
+    A part that exists already is never created again. Without update_existing the
+    result is then not successful, its action is "skipped" and part_id is the
+    existing part. Callers need no check of their own.
+
+    Missing companies are created if the settings allow it, see
+    _get_or_create_company. The message names those that are missing.
 
     Returns:
         CreationResult with details of what was created
@@ -159,14 +162,14 @@ def create_part_from_data(
 
         with transaction.atomic():
             # ── Step 1: Get or create the Part ──
-            updating = existing_part_id and update_existing
-            if not updating:
+            if not (update_existing and existing_part_id):
                 # One import at a time, or two of the same part would both find nothing
                 PluginConfig.objects.select_for_update().filter(
                     key="smartparts"
                 ).first()
                 duplicate = check_duplicate(part_data.mpn, part_data.manufacturer)
-                if duplicate.is_duplicate:
+                existing_part_id = duplicate.existing_part_id
+                if duplicate.is_duplicate and not update_existing:
                     result.action = "skipped"
                     result.part_id = duplicate.existing_part_id
                     result.part_name = duplicate.existing_part_name
@@ -177,7 +180,7 @@ def create_part_from_data(
                     result.errors.append(result.message)
                     return result
 
-            if updating:
+            if existing_part_id:
                 part = _update_existing_part(existing_part_id, part_data, category_id)
                 result.action = "updated"
             else:
@@ -189,11 +192,12 @@ def create_part_from_data(
 
             # ── Step 2: ManufacturerPart ──
             mfr_part = None
+            missing = []
             if part_data.manufacturer and part_data.mpn:
-                mfr_part, mfr_created = _create_manufacturer_part(
-                    part, part_data, auto_create_companies
-                )
-                if mfr_part:
+                mfr_part, mfr_created = _create_manufacturer_part(part, part_data)
+                if not mfr_part:
+                    missing.append(f"manufacturer '{part_data.manufacturer}'")
+                else:
                     if mfr_created:
                         result.manufacturer_parts_created.append(mfr_part.pk)
                     else:
@@ -212,9 +216,11 @@ def create_part_from_data(
                     # failure on one distributor doesn't roll back the rest.
                     with transaction.atomic():
                         sup_part, sup_created = _create_supplier_part(
-                            part, part_data, entry, auto_create_companies
+                            part, part_data, entry
                         )
-                        if sup_part:
+                        if not sup_part:
+                            missing.append(f"supplier '{entry['name']}'")
+                        else:
                             if sup_created:
                                 result.supplier_parts_created.append(sup_part.pk)
                             else:
@@ -288,6 +294,10 @@ def create_part_from_data(
                 parts.append(f"supplier part ({', '.join(bits)})")
             suffix = (": " + "; ".join(parts)) if parts else " (no linked parts)"
             result.message = f"'{part.name}' {result.action} successfully{suffix}."
+            if missing:
+                result.message += (
+                    f" There is no {' and no '.join(missing)} in InvenTree."
+                )
 
     except Exception as e:
         logger.error(f"Part creation failed: {e}", exc_info=True)
@@ -390,7 +400,7 @@ def _update_existing_part(
 
 
 def _create_manufacturer_part(
-    part, data: PartData, auto_create: bool
+    part, data: PartData
 ) -> Tuple[Optional["ManufacturerPart"], bool]:
     """Create a ManufacturerPart linking Part to Manufacturer.
 
@@ -406,7 +416,6 @@ def _create_manufacturer_part(
     manufacturer = _get_or_create_company(
         name=data.manufacturer,
         is_manufacturer=True,
-        auto_create=auto_create,
     )
     if not manufacturer:
         logger.warning(f"Could not find/create manufacturer: {data.manufacturer}")
@@ -533,7 +542,7 @@ def _get_supplier_entries(data: PartData, part=None) -> List[Dict]:
 
 
 def _create_supplier_part(
-    part, data: PartData, supplier_entry: Dict, auto_create: bool
+    part, data: PartData, supplier_entry: Dict
 ) -> Tuple[Optional["SupplierPart"], bool]:
     """Create or update a SupplierPart linking Part to Supplier.
 
@@ -549,7 +558,6 @@ def _create_supplier_part(
     supplier = _get_or_create_company(
         name=supplier_name,
         is_supplier=True,
-        auto_create=auto_create,
     )
     if not supplier:
         logger.warning(f"Could not find/create supplier: {supplier_name}")
@@ -677,10 +685,15 @@ def _get_or_create_company(
     name: str,
     is_manufacturer: bool = False,
     is_supplier: bool = False,
-    auto_create: bool = True,
 ) -> Optional["Company"]:
-    """Get an existing company or create a new one."""
+    """
+    Get an existing company or create a new one.
+
+    Returns None if it does not exist and the setting for this kind of company
+    (AUTO_CREATE_MANUFACTURERS or AUTO_CREATE_SUPPLIERS) is off.
+    """
     from company.models import Company
+    from plugin import registry
 
     if not name:
         return None
@@ -700,7 +713,8 @@ def _get_or_create_company(
             company.save()
         return company
 
-    if not auto_create:
+    kind = "MANUFACTURERS" if is_manufacturer else "SUPPLIERS"
+    if not registry.get_plugin("smartparts").get_setting(f"AUTO_CREATE_{kind}"):
         return None
 
     # Create new company

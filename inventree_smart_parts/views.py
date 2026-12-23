@@ -534,6 +534,49 @@ def _location_problem(location_id, part_id, category_id) -> str:
     return ""
 
 
+def _receive_stock(request, part_id, quantity, body, prefix="") -> dict:
+    """Book stock with the options from the body, and log it."""
+    from part.models import Part
+
+    from .services.stock_manager import create_stock_item
+
+    result = create_stock_item(
+        part_id=int(part_id),
+        quantity=quantity,
+        location_id=body.get(f"{prefix}location_id") or None,
+        batch=body.get(f"{prefix}batch", ""),
+        delete_on_deplete=bool(body.get(f"{prefix}delete_on_deplete", True)),
+        user=request.user,
+    )
+    part = Part.objects.filter(pk=part_id).first()
+    _log_activity(
+        request,
+        "INFO" if result["success"] else "WARNING",
+        f"Stock received: {quantity} x {part.name if part else f'part {part_id}'}",
+        result["message"],
+    )
+    return result
+
+
+def _print_label(request, stock_item_id, template_id, plugin_slug: str) -> dict:
+    """Print the label of a stock item, and log it."""
+    from .services.stock_manager import print_stock_label
+
+    result = print_stock_label(
+        stock_item_id=int(stock_item_id),
+        template_id=int(template_id),
+        plugin_slug=plugin_slug,
+        request=request,
+    )
+    _log_activity(
+        request,
+        "INFO" if result["success"] else "WARNING",
+        f"Label print for StockItem {stock_item_id}",
+        result["message"],
+    )
+    return result
+
+
 @browser_or_token
 def create_part(request):
     """Create a part from confirmed search results."""
@@ -604,7 +647,6 @@ def create_part(request):
         part_data.supplier_url = body.get("supplier_url", "")
 
     category_id = body.get("category_id")
-    update_existing = body.get("update_existing", False)
     existing_part_id = body.get("existing_part_id")
 
     # Fields needed for the learning hook (see below)
@@ -631,9 +673,9 @@ def create_part(request):
     result = create_part_from_data(
         part_data=part_data,
         category_id=category_id,
-        update_existing=update_existing,
+        # The role to update was only checked for a known part
+        update_existing=bool(updates),
         existing_part_id=existing_part_id,
-        auto_create_companies=plugin.get_setting("AUTO_CREATE_MANUFACTURERS"),
         overwrite_parameters=True,  # the user has reviewed them in the editor
         user=request.user,
     )
@@ -689,49 +731,36 @@ def create_part(request):
     # ── Step B: Receive Stock (optional) ──
     stock_result = None
     if stock_qty > 0:
-        from .services.stock_manager import create_stock_item
-
-        stock_result = create_stock_item(
-            part_id=result.part_id,
-            quantity=stock_qty,
-            location_id=body.get("stock_location_id") or None,
-            batch=body.get("stock_batch", ""),
-            delete_on_deplete=bool(body.get("stock_delete_on_deplete", True)),
-            user=request.user,
-        )
-        _log_activity(
-            request,
-            "INFO" if stock_result["success"] else "WARNING",
-            f"Stock received: {stock_qty} x {result.part_name}",
-            stock_result["message"],
+        stock_result = _receive_stock(
+            request, result.part_id, stock_qty, body, prefix="stock_"
         )
 
     # ── Step C: Print Label (optional) ──
     label_result = None
     if stock_result and stock_result["success"] and body.get("print_label"):
-        from .services.stock_manager import default_label_template, print_stock_label
+        from .services.stock_manager import default_label_template
 
         template_id = body.get("label_template_id") or default_label_template(
             _label_template_setting(plugin)
         )
         if template_id:
-            label_result = print_stock_label(
-                stock_item_id=stock_result["stock_id"],
-                template_id=int(template_id),
-                plugin_slug=plugin.get_setting("DEFAULT_PRINT_PLUGIN") or "",
-                request=request,
+            label_result = _print_label(
+                request,
+                stock_result["stock_id"],
+                template_id,
+                plugin.get_setting("DEFAULT_PRINT_PLUGIN") or "",
             )
         else:
             label_result = {
                 "success": False,
                 "message": "Label not printed: InvenTree has no label template.",
             }
-        _log_activity(
-            request,
-            "INFO" if label_result["success"] else "WARNING",
-            f'Label print for StockItem {stock_result["stock_id"]}',
-            label_result["message"],
-        )
+            _log_activity(
+                request,
+                "WARNING",
+                f'Label print for StockItem {stock_result["stock_id"]}',
+                label_result["message"],
+            )
 
     return JsonResponse(
         {
@@ -1455,25 +1484,7 @@ def api_create_stock(request):
             {"error": "part_id and quantity > 0 are required"}, status=400
         )
 
-    from part.models import Part
-
-    from .services.stock_manager import create_stock_item
-
-    result = create_stock_item(
-        part_id=int(part_id),
-        quantity=quantity,
-        location_id=body.get("location_id") or None,
-        batch=body.get("batch", ""),
-        delete_on_deplete=bool(body.get("delete_on_deplete", True)),
-        user=request.user,
-    )
-    part = Part.objects.filter(pk=part_id).first()
-    _log_activity(
-        request,
-        "INFO" if result["success"] else "WARNING",
-        f"Stock received: {quantity} x {part.name if part else f'part {part_id}'}",
-        result["message"],
-    )
+    result = _receive_stock(request, part_id, quantity, body)
     return JsonResponse(result, status=200 if result["success"] else 400)
 
 
@@ -1509,20 +1520,7 @@ def api_print_label(request):
         or ""
     )
 
-    from .services.stock_manager import print_stock_label
-
-    result = print_stock_label(
-        stock_item_id=int(stock_item_id),
-        template_id=int(template_id),
-        plugin_slug=plugin_slug,
-        request=request,
-    )
-    _log_activity(
-        request,
-        "INFO" if result["success"] else "WARNING",
-        f"Label print for StockItem {stock_item_id}",
-        result["message"],
-    )
+    result = _print_label(request, stock_item_id, template_id, plugin_slug)
     status_code = 200 if result["success"] else 500
     return JsonResponse(result, status=status_code)
 
@@ -1832,40 +1830,30 @@ def api_v1_import(request):
 
     # ── Part creation (only if requested and not dry_run) ────────────
     if auto_create and not dry_run and merged is not None:
-        from .services.part_creator import CreationResult, create_part_from_data
+        from .services.part_creator import create_part_from_data
 
-        if dup_info["is_duplicate"] and not effective_update_existing:
-            creation_result = CreationResult(
-                success=True,
-                action="skipped",
-                part_id=dup_info["part_id"],
-                part_name=dup_info["part_name"],
-                message=f"'{dup_info['part_name']}' already exists, nothing changed.",
-            )
-        else:
-            creation_result = create_part_from_data(
-                part_data=merged,
-                category_id=category_match["id"] if category_match else None,
-                update_existing=effective_update_existing,
-                existing_part_id=dup_info.get("part_id"),
-                auto_create_companies=plugin.get_setting("AUTO_CREATE_MANUFACTURERS"),
-                user=request.user,
-            )
-
-        response["created"] = (
-            creation_result.success and creation_result.action != "skipped"
+        creation_result = create_part_from_data(
+            part_data=merged,
+            category_id=category_match["id"] if category_match else None,
+            # The role to update was only checked for a duplicate
+            update_existing=effective_update_existing and dup_info["is_duplicate"],
+            existing_part_id=dup_info.get("part_id"),
+            user=request.user,
         )
+        skipped = creation_result.action == "skipped"
+
+        response["created"] = creation_result.success
         response["action"] = creation_result.action
         response["part_id"] = creation_result.part_id
         response["part_name"] = creation_result.part_name
         response["message"] = creation_result.message
-        response["errors"] = creation_result.errors
+        response["errors"] = [] if skipped else creation_result.errors
         # Stash for the dropped_parameters block below
         response["_dropped_parameters"] = creation_result.dropped_parameters
 
         _log_activity(
             request,
-            "INFO" if creation_result.success else "ERROR",
+            "INFO" if creation_result.success or skipped else "ERROR",
             f"Part {creation_result.action}: {creation_result.part_name or mpn}",
             creation_result.message,
         )

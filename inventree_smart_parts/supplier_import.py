@@ -163,8 +163,6 @@ class SupplierImportMixin(SupplierMixin):
             # The user picks the parameters in the next step of the dialog
             replace(data, parameters=[]),
             category_id=category_id,
-            auto_create_companies=self.get_setting("AUTO_CREATE_MANUFACTURERS")
-            and self.get_setting("AUTO_CREATE_SUPPLIERS"),
             user=creation_user,
         )
         if result.action == "skipped":
@@ -188,9 +186,7 @@ class SupplierImportMixin(SupplierMixin):
             if order_check.same_manufacturer(item.manufacturer.name, data.manufacturer):
                 return item
 
-        manufacturer_part, _ = part_creator._create_manufacturer_part(
-            part, data, self.get_setting("AUTO_CREATE_MANUFACTURERS")
-        )
+        manufacturer_part, _ = part_creator._create_manufacturer_part(part, data)
         if not manufacturer_part:
             raise supplier.PartImportError(
                 f"There is no manufacturer '{data.manufacturer}' in InvenTree."
@@ -206,7 +202,7 @@ class SupplierImportMixin(SupplierMixin):
         supplier_parts = []
         for entry in part_creator._get_supplier_entries(data):
             supplier_part, is_new = part_creator._create_supplier_part(
-                part, data, entry, self.get_setting("AUTO_CREATE_SUPPLIERS")
+                part, data, entry
             )
             if supplier_part:
                 supplier_parts.append(supplier_part)
