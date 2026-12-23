@@ -4,9 +4,6 @@ on:
   push:
     branches: [main]
   pull_request:
-  schedule:
-    # Daily, to notice when a new InvenTree release breaks the plugin
-    - cron: "0 5 * * *"
 
 permissions:
   contents: read
