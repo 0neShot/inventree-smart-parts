@@ -194,7 +194,12 @@ def _process_single_row(
     """
     from ..services.duplicate_checker import check_duplicate
     from ..services.part_creator import create_part_from_data
-    from ..services.part_search import find_part, is_ready, match_category
+    from ..services.part_search import (
+        describe_choice,
+        find_part,
+        is_ready,
+        match_category,
+    )
 
     mpn = row.get("mpn", "").strip()
     result = BatchRowResult(row_number=row_number, mpn=mpn)
@@ -256,6 +261,8 @@ def _process_single_row(
     result.part_id = creation.part_id
     result.part_name = creation.part_name
     result.message = creation.message
+    if creation.action == "created" and (choice := describe_choice(category)):
+        result.message += f" Category not certain: {choice}."
     if creation.action == "skipped":
         # The row can hold a supplier number, and the MPN that was found exists
         result.status = "duplicate"

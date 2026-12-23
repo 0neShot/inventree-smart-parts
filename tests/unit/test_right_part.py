@@ -9,6 +9,25 @@ from inventree_smart_parts.api_clients.tme import TMEClient
 from inventree_smart_parts.services.data_merger import split_by_part
 
 
+@pytest.mark.parametrize(
+    "name, category",
+    [
+        (
+            "ONSEMI - SS34 - Schottky-Gleichrichterdiode, 40 V",
+            "Schottky-Gleichrichterdiode",
+        ),
+        ("MICROCHIP - SS34 - CAN CONTROLLER, 1MBPS", "CAN CONTROLLER"),
+        ("Some other text - without the MPN, 1 A", ""),
+        ("", ""),
+    ],
+)
+def test_element14_category_is_in_the_name(name, category):
+    """The API answers without a category, checked with a key on 2026-12-23."""
+    raw = {"sku": "1", "translatedManufacturerPartNumber": "SS34", "displayName": name}
+    part = Element14Client("key")._parse_part(raw, "SS34")
+    assert part.category == category
+
+
 def mouser(mpn, price="1.00 €"):
     client = MouserClient("key")
     part = {
