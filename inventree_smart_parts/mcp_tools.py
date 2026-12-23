@@ -40,7 +40,11 @@ def register() -> bool:
                     read_only_hint=tool in READING,
                     # These change what is there, the others only add something
                     destructive_hint=tool
-                    in (smartparts_write_bom, smartparts_set_direct_supplier),
+                    in (
+                        smartparts_write_bom,
+                        smartparts_correct_category,
+                        smartparts_set_direct_supplier,
+                    ),
                     idempotent_hint=tool is not smartparts_receive_stock,
                 ),
             )
@@ -63,6 +67,7 @@ async def smartparts_find_part(
     - category.certain is false: there is no code yet. Choose one of
       category.candidates, or find one with list_categories, ask the user if in
       doubt, and call this again with category_id.
+      The next import does not remember that choice, smartparts_correct_category does.
     - parameters are saved, dropped_parameters are not, because the category has no
       template for them.
     - errors: distributors that did not answer. The result can be incomplete.
@@ -359,7 +364,61 @@ async def smartparts_write_bom(bom_id: int, update: bool = False) -> dict:
     )
 
 
+async def smartparts_check_categories(show_all: bool = False) -> dict:
+    """List categories of the distributors that are mapped wrong or not for certain.
+
+    For each distributor_category:
+    - mapped_to: where the next part goes, null if that is not certain. candidates are
+      the ones that fit equally well.
+    - parts_elsewhere: parts in the default category or in another one than mapped_to.
+      examples names them with the category they are in, at most 20.
+    - learned: a user has corrected it before.
+    parameters has the parameters of each category. They help to see what fits: parts
+    get only the parameters of their category.
+
+    Either the mapping is wrong or the part. Suggest a category for each to the user,
+    then use smartparts_correct_category. list_categories shows all categories.
+
+    Args:
+        show_all: also list those that look right.
+    """
+    from .category_api import CategoryMapping
+
+    params = {"all": "true"} if show_all else {}
+    return await _call(
+        "Category check", CategoryMapping, "GET", "category-mapping/", params
+    )
+
+
+async def smartparts_correct_category(
+    distributor_category: str, category_id: int, part_ids: list[int] | None = None
+) -> dict:
+    """Set where parts of a distributor category go from now on, and move parts there.
+
+    Affects every later import, so only after the user has agreed. Moved parts get the
+    parameters of the new category and lose those that only the old one asked for,
+    except values a user has changed.
+
+    Args:
+        distributor_category: exactly as in smartparts_check_categories or
+            smartparts_find_part.
+        category_id: ID of the category in InvenTree.
+        part_ids: parts to move there, at most 20. Other parts stay where they are.
+    """
+    from .category_api import CategoryMapping
+
+    data = {
+        "distributor_category": distributor_category,
+        "category": category_id,
+        "parts": part_ids or [],
+    }
+    return await _call(
+        "Category correction", CategoryMapping, "POST", "category-mapping/", data
+    )
+
+
 READING = (
+    smartparts_check_categories,
     smartparts_read_bom,
     smartparts_get_job,
     smartparts_find_part,
@@ -369,6 +428,7 @@ READING = (
     smartparts_list_direct_suppliers,
 )
 WRITING = (
+    smartparts_correct_category,
     smartparts_create_bom_parts,
     smartparts_write_bom,
     smartparts_import_part,

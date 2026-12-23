@@ -148,6 +148,7 @@ With the plugin [inventree-mcp](https://github.com/inventree/inventree-mcp), a l
 | `smartparts_find_part` | Searches the distributors and shows what an import would create |
 | `smartparts_import_part` | Creates that part. Needs the code from `smartparts_find_part` |
 | `smartparts_check_part` | Finds missing parameters, wrong units, duplicates and missing suppliers of a part |
+| `smartparts_check_categories`, `smartparts_correct_category` | Finds distributor categories that are mapped wrong or not for certain, corrects the mapping and moves parts |
 | `smartparts_receive_stock` | Books new stock at a location |
 | `smartparts_check_bom`, `smartparts_complete_bom` | Which parts of an assembly cannot be ordered, and adds those of direct suppliers |
 | `smartparts_read_bom`, `smartparts_create_bom_parts`, `smartparts_get_job`, `smartparts_write_bom` | Reads a BOM file, creates the missing parts and adds the lines to the assembly. A line in doubt is never written, but named |

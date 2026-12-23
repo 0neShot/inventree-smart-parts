@@ -114,7 +114,7 @@ class ServerTest(McpTestCase):
 
     def test_tools_are_there_once_after_a_reload(self):
         names = self.names()
-        self.assertEqual(len(names), 14)
+        self.assertEqual(len(names), 16)
         for collect in (False, True):
             registry.reload_plugins(full_reload=True, collect=collect)
             self.assertEqual(sorted(self.names()), sorted(names))
