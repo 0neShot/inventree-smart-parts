@@ -431,7 +431,7 @@ class SmartPartsPlugin(
     # ── URL Routing ──────────────────────────────────────────────────
     def setup_urls(self):
         """Define custom URL patterns for the plugin."""
-        from . import api, views
+        from . import api, part_api, views
 
         # ── Ensure /media/ is served even without reverse proxy (DEBUG=False) ──
         _ensure_media_url_served()
@@ -542,6 +542,26 @@ class SmartPartsPlugin(
                 "api/v1/find-suppliers/<int:pk>/",
                 api.FindSuppliers.as_view(),
                 name="api-v1-find-suppliers",
+            ),
+            path(
+                "api/v1/part-lookup/",
+                part_api.PartLookup.as_view(),
+                name="api-v1-part-lookup",
+            ),
+            path(
+                "api/v1/part-import/",
+                part_api.PartImport.as_view(),
+                name="api-v1-part-import",
+            ),
+            path(
+                "api/v1/part-check/<int:pk>/",
+                part_api.PartCheck.as_view(),
+                name="api-v1-part-check",
+            ),
+            path(
+                "api/v1/receive-stock/<int:pk>/",
+                part_api.ReceiveStock.as_view(),
+                name="api-v1-receive-stock",
             ),
             # ── Category Parameter Template API ─────────────────────────
             path(

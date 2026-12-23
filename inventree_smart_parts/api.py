@@ -126,7 +126,7 @@ class FindSuppliersRequest(serializers.Serializer):
 
 class FindSuppliers(APIView):
     """
-    POST {}: search the distributors for a part and return their offers.
+    GET, or POST {}: search the distributors for a part and return their offers.
 
     POST {"add": true}: also create supplier parts from the offers of the same
     manufacturer. With "skus" create those of the offers instead.
@@ -136,13 +136,14 @@ class FindSuppliers(APIView):
     permission_classes = [IsAuthenticatedOrReadScope, RolePermission]
     serializer_class = FindSuppliersRequest
 
+    def get(self, request, pk):
+        part = self._part(request, pk)
+        return Response({"part": part.pk, **self._search(part, False), "created": 0})
+
     def post(self, request, pk):
-        part = _visible_part(request, pk)
+        part = self._part(request, pk)
         options = FindSuppliersRequest(data=request.data)
         options.is_valid(raise_exception=True)
-        if not order_check.mpns(part):
-            raise ValidationError("The part has no manufacturer part with an MPN")
-
         options = options.validated_data
         found = self._search(part, options["add"])
         created = []
@@ -159,6 +160,13 @@ class FindSuppliers(APIView):
                 ", ".join(f"{item.supplier.name} {item.SKU}" for item in created),
             )
         return Response({"part": part.pk, **found, "created": len(created)})
+
+    @staticmethod
+    def _part(request, pk):
+        part = _visible_part(request, pk)
+        if not order_check.mpns(part):
+            raise ValidationError("The part has no manufacturer part with an MPN")
+        return part
 
     @staticmethod
     def _choose(offers: list, skus) -> list:
@@ -201,8 +209,8 @@ class FindSuppliers(APIView):
         return registry.get_plugin("smartparts")
 
 
-def _log(request, message: str, details: str) -> None:
-    log_activity("INFO", message, details, request.user, source_of(request))
+def _log(request, message: str, details: str, level: str = "INFO") -> None:
+    log_activity(level, message, details, request.user, source_of(request))
 
 
 def _visible_part(request, pk, **filters):
