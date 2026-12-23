@@ -19,7 +19,9 @@ from .test_create import CreateTestCase
 from .test_import import add_part, found
 
 
-class ActivityTest(CreateTestCase):
+class LogTestCase(CreateTestCase):
+    """Test case with an empty activity log of its own."""
+
     def setUp(self):
         super().setUp()
         folder = tempfile.TemporaryDirectory()
@@ -35,6 +37,8 @@ class ActivityTest(CreateTestCase):
         logs = self.client.get("/plugin/smartparts/api/logs/", query).json()["logs"]
         return [(log["user"], log["source"], log["message"]) for log in logs]
 
+
+class ActivityTest(LogTestCase):
     def test_dashboard(self):
         shelf = StockLocation.objects.get()
         answer = self.create(stock_quantity=5, stock_location_id=shelf.pk)

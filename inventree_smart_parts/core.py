@@ -431,7 +431,10 @@ class SmartPartsPlugin(
     # ── URL Routing ──────────────────────────────────────────────────
     def setup_urls(self):
         """Define custom URL patterns for the plugin."""
-        from . import api, part_api, views
+        from . import api, mcp_tools, part_api, views
+
+        # InvenTree has loaded the current code of all plugins at this point
+        mcp_tools.register()
 
         # ── Ensure /media/ is served even without reverse proxy (DEBUG=False) ──
         _ensure_media_url_served()
