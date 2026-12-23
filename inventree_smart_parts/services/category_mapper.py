@@ -37,11 +37,6 @@ from . import mapping_store
 logger = logging.getLogger("inventree_smart_parts.services.category")
 
 # -----------------------------------------------------------------------------
-#  Category cache
-# -----------------------------------------------------------------------------
-_category_cache_flat: Optional[List[Dict]] = None
-
-# -----------------------------------------------------------------------------
 #  Built-in synonym table  (always active, augmented by user synonyms)
 # -----------------------------------------------------------------------------
 _BUILTIN_SYNONYMS: Dict[str, str] = {
@@ -808,60 +803,47 @@ _STOPWORDS: Set[str] = {
 
 
 # -----------------------------------------------------------------------------
-#  Category cache
+#  Categories of InvenTree
 # -----------------------------------------------------------------------------
 
 
 def get_category_tree() -> List[Dict]:
-    """Fetch all InvenTree categories as a flat list with full paths."""
-    global _category_cache_flat
+    """
+    Fetch all InvenTree categories as a flat list with full paths.
 
-    if _category_cache_flat is not None:
-        return _category_cache_flat
+    They are not cached: the server and the worker would not notice new ones.
+    """
+    from part.models import PartCategory
 
-    try:
-        from part.models import PartCategory
+    rows = {
+        row["pk"]: row
+        for row in PartCategory.objects.values(
+            "pk", "name", "parent_id", "level", "structural"
+        )
+    }
 
-        categories = PartCategory.objects.all()
+    def path(row) -> List[str]:
+        parent = rows.get(row["parent_id"])
+        return [*(path(parent) if parent else []), row["name"]]
 
-        flat = []
-        for cat in categories:
-            path_parts = []
-            current = cat
-            while current is not None:
-                path_parts.insert(0, current.name)
-                current = current.parent
-
-            flat.append(
-                {
-                    "id": cat.pk,
-                    "name": cat.name,
-                    "full_path": " > ".join(path_parts),
-                    "path_parts": path_parts,
-                    "level": (
-                        cat.level if hasattr(cat, "level") else len(path_parts) - 1
-                    ),
-                    # Expose structural flag so callers never assign parts to
-                    # structural (group-header) categories.
-                    "structural": bool(getattr(cat, "structural", False)),
-                    # Keep a reference for child-descent resolution
-                    "_parent_id": cat.parent_id,
-                }
-            )
-
-        _category_cache_flat = flat
-        logger.debug(f"Loaded {len(flat)} InvenTree categories")
-        return flat
-
-    except Exception as e:
-        logger.error(f"Failed to load categories: {e}")
-        return []
-
-
-def clear_cache():
-    """Clear the category cache (call after category changes)."""
-    global _category_cache_flat
-    _category_cache_flat = None
+    tree = []
+    for pk, row in rows.items():
+        path_parts = path(row)
+        tree.append(
+            {
+                "id": pk,
+                "name": row["name"],
+                "full_path": " > ".join(path_parts),
+                "path_parts": path_parts,
+                "level": row["level"],
+                # Expose structural flag so callers never assign parts to
+                # structural (group-header) categories.
+                "structural": row["structural"],
+                # Keep a reference for child-descent resolution
+                "_parent_id": row["parent_id"],
+            }
+        )
+    return tree
 
 
 def get_all_categories_for_ui() -> List[Dict]:
