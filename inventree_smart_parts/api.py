@@ -18,6 +18,7 @@ from part.models import Part
 from users.permissions import check_user_role
 
 from .services import direct_suppliers, order_check
+from .services.activity_logger import log_activity, source_of
 
 PURCHASING = "purchase_order"
 
@@ -73,8 +74,19 @@ class DirectSupplierDetail(APIView):
         switch.is_valid(raise_exception=True)
         company = self._company(pk)
         if switch.validated_data["enabled"]:
-            return Response(direct_suppliers.turn_on(company.pk, request.user))
-        return Response(direct_suppliers.turn_off(company.pk))
+            answer = direct_suppliers.turn_on(company.pk, request.user)
+            details = f"{answer['created']} created"
+            if answer["reactivated"]:
+                details += f", {answer['reactivated']} activated again"
+            _log(request, f"Direct supplier turned on: {company.name}", details)
+        else:
+            answer = direct_suppliers.turn_off(company.pk)
+            _log(
+                request,
+                f"Direct supplier turned off: {company.name}",
+                f"{answer['deactivated']} deactivated",
+            )
+        return Response(answer)
 
     @staticmethod
     def _company(pk):
@@ -97,7 +109,14 @@ class BomCheck(APIView):
 
     def post(self, request, pk):
         assembly = _visible_part(request, pk, assembly=True)
-        return Response(order_check.complete_direct(assembly, request.user))
+        answer = order_check.complete_direct(assembly, request.user)
+        if answer["created"]:
+            _log(
+                request,
+                f"Supplier parts of direct suppliers added: {assembly.name}",
+                f"{answer['created']} created",
+            )
+        return Response(answer)
 
 
 class FindSuppliersRequest(serializers.Serializer):
@@ -126,7 +145,7 @@ class FindSuppliers(APIView):
 
         options = options.validated_data
         found = self._search(part, options["add"])
-        created = 0
+        created = []
         if options["add"]:
             created = order_check.add_offers(
                 part,
@@ -134,7 +153,13 @@ class FindSuppliers(APIView):
                 self._plugin().get_setting("AUTO_CREATE_SUPPLIERS"),
                 request.user,
             )
-        return Response({"part": part.pk, **found, "created": created})
+        if created:
+            _log(
+                request,
+                f"Supplier parts added: {part.name}",
+                ", ".join(f"{item.supplier.name} {item.SKU}" for item in created),
+            )
+        return Response({"part": part.pk, **found, "created": len(created)})
 
     @staticmethod
     def _choose(offers: list, skus) -> list:
@@ -174,6 +199,10 @@ class FindSuppliers(APIView):
         from plugin import registry
 
         return registry.get_plugin("smartparts")
+
+
+def _log(request, message: str, details: str) -> None:
+    log_activity("INFO", message, details, request.user, source_of(request))
 
 
 def _visible_part(request, pk, **filters):

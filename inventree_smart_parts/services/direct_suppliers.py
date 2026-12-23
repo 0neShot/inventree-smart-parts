@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 
 from django.db import transaction
 
+from .activity_logger import log_activity
 from .creator import add_creation_note
 
 KEY = "smartparts"
@@ -187,7 +188,7 @@ def complete_new(manufacturer_part_id: int) -> None:
         from audit.models import AuditLogEntry
         from auditlog.context import set_actor
     except ImportError:
-        complete(manufacturer_part)
+        _complete_and_log(manufacturer_part, None)
         return
 
     entry = (
@@ -197,7 +198,18 @@ def complete_new(manufacturer_part_id: int) -> None:
     )
     user = entry.actor if entry else None
     with set_actor(user):
-        complete(manufacturer_part, user)
+        _complete_and_log(manufacturer_part, user)
+
+
+def _complete_and_log(manufacturer_part, user) -> None:
+    supplier_part = complete(manufacturer_part, user)
+    if supplier_part:
+        log_activity(
+            "INFO",
+            f"Supplier part created: {supplier_part.supplier.name} {supplier_part.SKU}",
+            user=user,
+            source="Event",
+        )
 
 
 def _plan(company, part_id=None) -> Plan:
