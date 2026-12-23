@@ -509,11 +509,16 @@ def _process_single_row(
         return skip_duplicate()
 
     # ── Step 2: Search the distributors ──
-    merged, sources = find_part(plugin_instance, mpn)
+    merged, sources, similar = find_part(plugin_instance, mpn)
     if not merged:
         errors = [f"{k}: {v}" for k, v in sources.items() if isinstance(v, str)]
+        problem = "No results from any distributor"
+        if similar:
+            mpns = list(dict.fromkeys(offers[0].mpn for offers in similar))
+            names = ", ".join(mpns[:5]) + (", ..." if len(mpns) > 5 else "")
+            problem = f"No exact match, please enter the full MPN. Similar: {names}"
         result.status = "error"
-        result.error = "; ".join(["No results from any distributor", *errors])
+        result.error = "; ".join([problem, *errors])
         return result
 
     # Override with CSV data if present

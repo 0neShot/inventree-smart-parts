@@ -15,6 +15,7 @@ All notable changes to SmartParts are documented in this file.
 - Local InvenTree for development, unit and integration tests, and CI against several InvenTree versions.
 
 ### Changed
+- Only an exact MPN or order number is used directly. A search for `TFCR` took the first part that contains the text, such as S29GL256P90TFCR10. Now the dashboard and the panel list the similar parts to choose from, the import API returns them as `candidates` and creates nothing, and a batch marks the row as failed and names them. (#53)
 - The activity log is stored next to InvenTree's configuration, so it survives plugin updates. It is kept for `LOG_RETENTION_DAYS`, by default a year, instead of 500 entries. Only administrators can clear it, which is logged. (#43)
 - All labels are read on the server, with one small module per label format. (#13)
 - Category synonyms, learned mappings and unknown parameters are no longer plugin settings, so the settings page stays short. Edit them on the SmartParts pages. Existing entries are kept. (#25)

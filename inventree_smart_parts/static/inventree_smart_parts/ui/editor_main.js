@@ -28,8 +28,12 @@ function trackEdit(el) {
 function doSearch(e) {
   e.preventDefault();
   const mpn = document.getElementById('mpnInput').value.trim();
-  if (!mpn) return false;
+  if (mpn) searchPart({ mpn });
+  return false;
+}
 
+/* query: the mpn, and the manufacturer if one of several parts was chosen */
+function searchPart(query) {
   const btn     = document.getElementById('searchBtn');
   const spinner = document.getElementById('searchSpinner');
   btn.disabled  = true;
@@ -39,7 +43,7 @@ function doSearch(e) {
   fetch('api/search/', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
-    body: JSON.stringify({ mpn }),
+    body: JSON.stringify(query),
   })
   .then(r => r.json())
   .then(data => {
@@ -52,7 +56,6 @@ function doSearch(e) {
     spinner.style.display = 'none';
     showError('Search failed: ' + err.message);
   });
-  return false;
 }
 
 /* ── Results router ────────────────────────────────────────────── */
@@ -60,6 +63,16 @@ function renderResults(data) {
   _searchData  = data;
   window._searchData = data;
   _existingData = null;
+
+  if (!data.merged && data.candidates?.length) {
+    const card = document.createElement('div');
+    card.className = 'sp-card';
+    card.append(SmartPartsCandidateList.create(data, ({ mpn, manufacturer }) => searchPart({ mpn, manufacturer })));
+    const results = document.getElementById('searchResults');
+    results.replaceChildren(card);
+    results.style.display = 'block';
+    return;
+  }
 
   if (!data.merged) {
     document.getElementById('searchResults').style.display = 'block';

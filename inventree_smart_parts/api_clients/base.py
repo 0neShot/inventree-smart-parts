@@ -74,6 +74,8 @@ class PartData:
     supplier_name: str = ""  # e.g., 'Mouser', 'DigiKey'
     supplier_sku: str = ""  # Supplier's part number / SKU
     supplier_url: str = ""  # Direct link to supplier page
+    # Order numbers of the same part in other packagings, such as cut tape
+    other_skus: List[str] = field(default_factory=list)
 
     # ── Technical Data ──
     datasheet_url: str = ""
@@ -91,6 +93,11 @@ class PartData:
     source: str = ""  # API source identifier ('mouser', 'digikey', 'lcsc')
     raw_data: Dict[str, Any] = field(default_factory=dict)
     confidence: float = 1.0  # Match confidence (0.0 – 1.0)
+
+    def is_exactly(self, term: str) -> bool:
+        """True if the term is the MPN or an order number of this part."""
+        numbers = (self.mpn, self.supplier_sku, *self.other_skus)
+        return term.strip().lower() in [str(n).strip().lower() for n in numbers if n]
 
     def has_field(self, field_name: str) -> bool:
         """Check whether a field has a non-empty, non-default value."""
