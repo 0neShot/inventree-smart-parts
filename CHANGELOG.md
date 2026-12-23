@@ -5,6 +5,7 @@ All notable changes to SmartParts are documented in this file.
 ## [Unreleased]
 
 ### Added
+- Direct suppliers: for a manufacturer that sells its parts itself, such as a sponsor, SmartParts creates the supplier parts with the MPN as SKU, so that they can be ordered. Turn it on under "Direct Supplier" on the company page, which shows first what is missing. New manufacturer parts follow automatically; for those added outside SmartParts, "Enable event integration" has to be on in InvenTree. Also as `api/v1/direct-suppliers/`. (#40)
 - LCSC and TME QR codes and MAT labels (VDA 4992, for example from WIMA) are read. (#13)
 - When a code contains no MPN, SmartParts asks for it and keeps the quantity and batch. Vishay reel labels are read this way. (#20)
 - Everything SmartParts creates records the current user, also from a batch or the API: parts, assemblies, parameters, datasheets and stock. New parts get a note "Created with SmartParts by <name>". (#37)
