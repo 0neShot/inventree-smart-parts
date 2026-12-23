@@ -17,6 +17,7 @@ All notable changes to SmartParts are documented in this file.
 - Local InvenTree for development, unit and integration tests, and CI against several InvenTree versions.
 
 ### Changed
+- The category is found by the kind of part instead of by similar words, in English and German. It is tested with 489 categories of the distributors and three different category trees, see `tests/categories.json`. If two categories fit equally well, SmartParts no longer picks one: the import dialog names both and leaves the field to you, the import API returns them as `candidates`, and a batch uses the default category and names them in the result. (#15)
 - Batch imports need InvenTree's background worker. Without it they wait, and the page says so. (#54)
 - Only an exact MPN or order number is used directly. A search for `TFCR` took the first part that contains the text, such as S29GL256P90TFCR10. Now the dashboard and the panel list the similar parts to choose from, the import API returns them as `candidates` and creates nothing, and a batch marks the row as failed and names them. (#53)
 - The default stock label template and the label printer plugin are chosen from a list in the settings instead of entered as an ID and a slug. (#46)
@@ -29,6 +30,7 @@ All notable changes to SmartParts are documented in this file.
 - Distributor keys are hidden in InvenTree's settings API.
 
 ### Fixed
+- Parts from element14 get a category. The API sends none, so it is read from the product name. (#15)
 - "Auto-create Suppliers" also decides about the suppliers of an imported part. Until now "Auto-create Manufacturers" decided about both. If a company is missing, the result says which one. (#52)
 - New and renamed categories are found without a restart. (#58)
 - "Print on receive" prints a label without any label settings: with the first stock item template, on the printer you used last. Without a printer, the PDF can be opened from the result. If no label can be printed, the reason is shown. (#46)

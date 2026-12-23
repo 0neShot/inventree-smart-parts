@@ -164,7 +164,7 @@ Configure settings in **InvenTree Settings → Admin Center → Plugins → Smar
 | :--- | :--- | :--- | :--- |
 | `API_PRIORITY` | `str` | `"mouser,digikey,element14,tme,lcsc"` | Comma-separated list specifying the source merge priority. |
 | `FUZZY_THRESHOLD` | `int` | `45` | Minimum confidence score (0-100) for category auto-mapping. |
-| `DEFAULT_CATEGORY` | `str` | `"Uncategorized"` | Default category path if no fuzzy match passes threshold. |
+| `DEFAULT_CATEGORY` | `str` | `"Uncategorized"` | Name of the category for parts whose category is not found or not certain. |
 | `DUPLICATE_ACTION` | `str` | `"ask"` | Duplicate MPN action: `"ask"`, `"update"`, or `"skip"`. |
 
 Category synonyms, learned category mappings, learned parameter mappings and unknown parameters are not plugin settings. Edit them on the SmartParts pages: categories and synonyms under `settings/`, parameters under `parameters/`.
@@ -232,7 +232,8 @@ SmartParts/
     ├── services/                     # Business Logic
     │   ├── activity_logger.py        # Who did what and how (smart_parts_activity.jsonl next to InvenTree's config)
     │   ├── assembly_builder.py       # Assembly & BOM parsing mechanisms
-    │   ├── category_mapper.py        # Category heuristics fuzzy mapping
+    │   ├── category_kinds.py         # Kinds of parts and the words for them
+    │   ├── category_mapper.py        # Find the category for one of a distributor
     │   ├── data_merger.py            # Multi-API database merging & parsing
     │   ├── duplicate_checker.py      # Prevent exact/fuzzy duplicate MPNs
     │   ├── image_handler.py          # Probing & downloading images

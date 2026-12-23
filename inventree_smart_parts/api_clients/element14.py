@@ -291,18 +291,9 @@ class Element14Client(BaseApiClient):
         description = raw.get("displayName", "") or raw.get("description", "")
 
         # ── Category ──
-        category_parts = []
-        cat1 = raw.get("categoryTree", "")
-        if cat1:
-            category_parts.append(cat1)
-        cat2 = raw.get("subCategory", {})
-        if isinstance(cat2, dict):
-            cat2_name = cat2.get("name", "")
-            if cat2_name:
-                category_parts.append(cat2_name)
-        elif isinstance(cat2, str) and cat2:
-            category_parts.append(cat2)
-        category = " > ".join(category_parts) if category_parts else ""
+        # The API has none, but the name says it before the first comma:
+        # "ONSEMI - SS34 - Schottky-Gleichrichterdiode, 40 V"
+        category = description.partition(f" - {mpn_result} - ")[2].split(",")[0].strip()
 
         # ── Package ──
         package = raw.get("packageType", "") or raw.get("vendorPackage", "")

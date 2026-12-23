@@ -407,6 +407,22 @@ class CategoryTest(ImportTestCase):
         self.assertIn("Category: not found", result["description"])
         self.run_import(hit_id=result["id"], category_id=self.default.pk)
 
+    def test_the_hit_names_the_categories_if_it_is_not_certain(self):
+        """The field stays empty, and the choice of the user is learned."""
+        self.hits = [hit(category="Varistors")]
+        resistors = PartCategory.objects.create(name="Resistors")
+        PartCategory.objects.create(name="Circuit Protection")
+
+        result = self.search()[0]
+        self.assertIn(
+            "Category not certain: Circuit Protection or Resistors",
+            result["description"],
+        )
+        self.assertEqual(result["id"], "C7950|LM358DR|")
+
+        self.import_part(resistors)
+        self.assertIn("Category: Resistors", self.search()[0]["description"])
+
     def test_no_match_stays_in_the_default_category(self):
         self.hits = [hit(category="Unrelated > Thing")]
         self.assertEqual(self.import_part(self.default)[0].category, self.default)
