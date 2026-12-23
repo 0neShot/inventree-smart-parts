@@ -419,7 +419,8 @@ function saveFromEditor(updateExisting, existingId) {
       }
       if (res.label) {
         const ico = res.label.success ? '🏷️' : '⚠️';
-        extraLines += `<p style="font-size:.85rem;margin:.25rem 0">${ico} ${escHtml(res.label.message)}</p>`;
+        extraLines += `<p style="font-size:.85rem;margin:.25rem 0">${ico} ${escHtml(res.label.message)}
+          ${res.label.url ? `<a href="${escHtml(res.label.url)}" target="_blank">Open label</a>` : ''}</p>`;
       }
 
       document.getElementById('searchResults').innerHTML = `
@@ -535,15 +536,12 @@ function loadLabelTemplates() {
         sel.innerHTML = '<option value="">(No label templates configured)</option>';
         return;
       }
-      let html = '<option value="">(None)</option>';
+      let html = '';
       data.templates.forEach(t => {
         const selected = (t.id === data.default_id) ? 'selected' : '';
         html += `<option value="${t.id}" ${selected}>${escHtml(t.name)}</option>`;
       });
       sel.innerHTML = html;
-      // Uncheck print if no usable template is selected
-      const printCb = document.getElementById('printLabel');
-      if (printCb && !data.templates.length) printCb.checked = false;
     })
     .catch(err => {
       console.warn('SmartParts: could not load label templates:', err);
