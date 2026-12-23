@@ -1,0 +1,45 @@
+# Contributing
+
+## Local InvenTree
+
+You need Docker and `make`.
+
+```bash
+make up      # InvenTree at http://localhost:8000, login admin / smartparts
+make down    # stop, data is kept
+make reset   # delete all local data
+```
+
+The first start takes a few minutes. SmartParts is mounted from your working
+copy and active, and the server reloads when a Python file changes.
+
+The database, uploads and the API keys you enter in the UI live in Docker
+volumes on your machine, outside the repository. To change the InvenTree
+version, port or password, copy `dev/.env.example` to `dev/.env`.
+
+## Tests: red, green, refactor
+
+1. Write a test that shows the bug or the missing feature. It must fail.
+2. Change the code until it passes.
+3. Clean up while the tests stay green.
+
+```bash
+make test-unit                              # under a second, no InvenTree
+make test-integration                       # in a real InvenTree
+make test-integration INVENTREE_TAG=1.2.0   # in another version
+make lint
+```
+
+Put logic that does not need the database in `tests/unit`, everything else in
+`tests/integration`. Tests never call a distributor. Use recorded answers with
+keys, order numbers and customer data removed.
+
+## Issues, commits and pull requests
+
+- Every change has an issue. Create one if it is missing.
+- Keep commits small and name the issue, for example
+  `fix: read quantity from DigiKey labels (#12)`.
+- One topic per pull request, with `Closes #12` in the description.
+- Merge to `main` only through a pull request with a green "CI passed" check.
+- Add user-visible changes to `CHANGELOG.md` under "Unreleased". The version
+  only changes when a release is made, not with every pull request.

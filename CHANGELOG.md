@@ -2,6 +2,11 @@
 
 All notable changes to SmartParts are documented in this file.
 
+## [Unreleased]
+
+### Added
+- Local InvenTree for development, unit and integration tests, and CI against several InvenTree versions.
+
 ## [1.2.0] — 2026-09-09
 
 ### Added
