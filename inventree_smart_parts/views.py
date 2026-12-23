@@ -2099,6 +2099,18 @@ def api_v1_raw_lookup(request):
 # ═══════════════════════════════════════════════════════════════════
 
 
+def api_barcode_parse(request):
+    """
+    Read a label without looking anything up.
+
+    Endpoint: GET /plugin/smartparts/api/barcode/parse/?barcode=...
+    Returns the fields of BarcodeData.
+    """
+    from .services.barcode_decoder import parse_barcode
+
+    return JsonResponse(parse_barcode(request.GET.get("barcode", "")).to_dict())
+
+
 @csrf_exempt
 def api_barcode_lookup(request):
     """
@@ -2149,6 +2161,7 @@ def api_barcode_lookup(request):
         sku = str(request.GET.get("sku", "")).strip()
 
     from .services.barcode_decoder import parse_barcode
+    from .services.label_formats.plain import INVENTREE
 
     parsed = None
     if raw_barcode:
@@ -2160,7 +2173,8 @@ def api_barcode_lookup(request):
 
     # ── Native InvenTree Barcode Discrimination ──────────────────────
     clean_raw = raw_barcode.strip()
-    if clean_raw.startswith("{") and clean_raw.endswith("}"):
+    is_label = parsed is not None and parsed.source != INVENTREE
+    if clean_raw.startswith("{") and clean_raw.endswith("}") and not is_label:
         try:
             j_obj = json.loads(clean_raw)
             if not isinstance(j_obj, dict):

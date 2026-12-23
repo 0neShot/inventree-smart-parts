@@ -1,7 +1,6 @@
 """Barcode texts as a scanner delivers them, and what must be read from them.
 
-tests/js runs the same samples against the parser in the browser. Order and
-invoice numbers in the samples are made up.
+Order and invoice numbers in the samples are made up.
 """
 
 import json

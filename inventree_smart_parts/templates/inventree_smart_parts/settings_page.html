@@ -740,8 +740,8 @@
 </script>
 
 <!-- Scanner parser (reuse the same DataMatrix decoder used by PureScan) -->
-<script src="/static/plugins/smartparts/inventree_smart_parts/ui/barcode_parser.js?v=4"></script>
-<script src="/static/plugins/smartparts/inventree_smart_parts/ui/scanner.js?v=9"></script>
+<script src="/static/plugins/smartparts/inventree_smart_parts/ui/barcode_input.js?v=1"></script>
+<script src="/static/plugins/smartparts/inventree_smart_parts/ui/scanner.js?v=10"></script>
 <script>
     // ── Scanner Diagnostic Tool ──────────────────────────────────────────────
 
@@ -774,7 +774,7 @@
         }).join(' ');
     }
 
-    function runDiagnostic() {
+    async function runDiagnostic() {
         if (!diagInput) return;
         var raw = diagInput.value;
         if (!raw) {
@@ -788,7 +788,7 @@
         }
 
         // ── GS character detection ──
-        var text = SmartPartsBarcodeParser.fixLayout(raw);
+        var text = SmartPartsBarcodeInput.fixLayout(raw);
         var hasGS = text.indexOf('\x1d') !== -1;
         var hasRS = text.indexOf('\x1e') !== -1;
         var looksLikeDataMatrix = /\[\)>/.test(text) || /^\x05\x06/.test(text);
@@ -827,19 +827,17 @@
                 'This appears to be a simple 1D barcode or plain text string.';
         }
 
-        // ── Parse with SmartPartsScanner ──
-        var result = (window.SmartPartsScanner && typeof SmartPartsScanner.parse === 'function')
-            ? SmartPartsScanner.parse(raw)
-            : { mpn: raw, quantity: null, batch: '', supplierSku: '', poNumber: '', source: 'unavailable' };
+        // ── Read on the server, like every scan ──
+        var result = await SmartPartsBarcodeInput.read(raw);
 
         // ── Render parsed fields ──
         var fields = [
-            ['Parser Stage',   result.source || '—'],
+            ['Label Format',   result.source || '—'],
             ['Part Number',    result.mpn || '—'],
             ['Quantity',       result.quantity !== null ? String(result.quantity) : '—'],
             ['Batch / Lot',    result.batch || '—'],
-            ['Supplier SKU',   result.supplierSku || '—'],
-            ['PO / Reference', result.poNumber || '—'],
+            ['Supplier SKU',   result.supplier_sku || '—'],
+            ['PO / Reference', result.po_number || '—'],
             ['GS Present',     hasGS ? '✅ Yes' : '❌ No'],
             ['RS Present',     hasRS ? '✅ Yes' : '❌ No'],
             ['String Length',  String(raw.length) + ' chars'],
