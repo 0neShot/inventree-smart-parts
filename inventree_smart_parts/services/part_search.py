@@ -10,7 +10,7 @@ from typing import Dict, List, NamedTuple, Optional, Union
 
 from ..api_clients.base import ApiError, BaseApiClient, PartData
 from . import mapping_store
-from .category_mapper import fuzzy_match_category
+from .category_mapper import _get_default_category, fuzzy_match_category
 from .data_merger import merge_part_data, split_by_part
 from .order_check import same_manufacturer
 
@@ -90,6 +90,24 @@ def search_all(plugin, source: str, term: str) -> List[PartData]:
         raise ApiError(message) from None
 
 
+def search_everywhere(plugin, term: str) -> List[List[PartData]]:
+    """
+    Return the hits of all sources that are ready, those for the same part together.
+
+    An error is only raised if every source fails.
+    """
+    hits, errors = [], []
+    sources = [source for source in SOURCES if is_ready(plugin, source)]
+    for source in sources:
+        try:
+            hits += search_all(plugin, source, term)
+        except ApiError as e:
+            errors.append(f"{source}: {e}")
+    if errors and len(errors) == len(sources):
+        raise ApiError(", ".join(errors))
+    return group_by_part(hits, term, get_priority(plugin))
+
+
 def search_sources(plugin, mpn: str) -> SourceResults:
     """Ask every enabled source for the MPN. Disabled ones are not in the result."""
     results: SourceResults = {}
@@ -150,7 +168,7 @@ def find_part(plugin, mpn: str, manufacturer: str = "") -> SearchResult:
             hits += search_all(plugin, source, mpn)
         except ApiError as e:
             results[source] = str(e)
-    return SearchResult(None, results, _group_similar(hits, mpn, priority_order))
+    return SearchResult(None, results, group_by_part(hits, mpn, priority_order))
 
 
 def _search_choice(plugin, mpn: str, manufacturer: str) -> SourceResults:
@@ -174,7 +192,7 @@ def _search_choice(plugin, mpn: str, manufacturer: str) -> SourceResults:
     return results
 
 
-def _group_similar(
+def group_by_part(
     hits: List[PartData], term: str, priority_order: List[str]
 ) -> List[List[PartData]]:
     """
@@ -233,6 +251,11 @@ def match_category(plugin, distributor_category: str) -> Optional[dict]:
         # The editor sends it back on save, so that a correction can be learned
         "distributor_category": distributor_category,
     }
+
+
+def default_category_id(plugin) -> Optional[int]:
+    """Return the category for parts whose category was not found, if it exists."""
+    return _get_default_category(plugin.get_setting("DEFAULT_CATEGORY") or "")[0]
 
 
 def _without_keys(plugin, message: str) -> str:

@@ -336,14 +336,22 @@ class SmartPartsPlugin(
 
     # ── EventMixin Handler ───────────────────────────────────────────
     def wants_process_event(self, event):
-        """Only new manufacturer parts are of interest."""
-        return event == "company_manufacturerpart.created"
+        """New manufacturer parts, and parts that may have been moved."""
+        return event in ("company_manufacturerpart.created", "part_part.saved")
 
     def process_event(self, event, *args, **kwargs):
-        """Make a new part of a direct supplier orderable. Runs in the worker."""
-        from .services import direct_suppliers
+        """
+        Make a new part of a direct supplier orderable, and learn the category of
+        a part that was moved. Runs in the worker.
+        """
+        from .services import category_learning, direct_suppliers, part_search
 
-        direct_suppliers.complete_new(kwargs.get("id"))
+        if event == "part_part.saved":
+            category_learning.learn_from_move(
+                kwargs.get("id"), part_search.default_category_id(self)
+            )
+        else:
+            direct_suppliers.complete_new(kwargs.get("id"))
 
     # ── BarcodeMixin Handler ─────────────────────────────────────────
     def scan(self, barcode_data, user=None, **kwargs):
