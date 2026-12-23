@@ -166,9 +166,8 @@ Configure settings in **InvenTree Settings → Admin Center → Plugins → Smar
 | `FUZZY_THRESHOLD` | `int` | `45` | Minimum confidence score (0-100) for category auto-mapping. |
 | `DEFAULT_CATEGORY` | `str` | `"Uncategorized"` | Default category path if no fuzzy match passes threshold. |
 | `DUPLICATE_ACTION` | `str` | `"ask"` | Duplicate MPN action: `"ask"`, `"update"`, or `"skip"`. |
-| `LEARNED_PARAMETER_MAPPINGS`| `JSON` | `"{}"` | Map rules for raw distributor parameters to canonical names. |
-| `TRACKED_UNKNOWN_PARAMETERS`| `JSON` | `"{}"` | Auto-logged list of unrecognized parameters awaiting manual mapping. |
-| `LEARNED_CATEGORY_MAPPINGS` | `JSON` | `"{}"` | Auto-learned manual category correction overrides. |
+
+Category synonyms, learned category mappings, learned parameter mappings and unknown parameters are not plugin settings. Edit them on the SmartParts pages: categories and synonyms under `settings/`, parameters under `parameters/`.
 
 ### 3. Stock, Label Printing & General Settings
 

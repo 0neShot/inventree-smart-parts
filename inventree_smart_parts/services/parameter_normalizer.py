@@ -12,6 +12,8 @@ import logging
 from typing import Optional, Tuple
 from dataclasses import dataclass
 
+from . import mapping_store
+
 logger = logging.getLogger("inventree_smart_parts.services.normalizer")
 
 
@@ -988,98 +990,55 @@ PARAMETER_MAP = {
 PARAMETER_MAP = {sanitize_parameter_name(k): v for k, v in PARAMETER_MAP.items()}
 
 
-def is_parameter_ignored(name: str, plugin=None) -> bool:
+def load_learned_parameters() -> dict:
     """
-    Check if a parameter raw name is explicitly ignored.
+    Return the user's parameter mappings as {sanitized name: canonical name}.
+
+    Ignored parameters have the value None.
     """
-    if not name:
-        return False
-
-    key = sanitize_parameter_name(name.strip())
-    if plugin:
-        try:
-            learned_json = plugin.get_setting("LEARNED_PARAMETER_MAPPINGS") or "{}"
-            import json
-
-            learned = json.loads(learned_json)
-            if isinstance(learned, dict):
-                for k, v in learned.items():
-                    if sanitize_parameter_name(k) == key:
-                        if isinstance(v, dict) and v.get("is_ignored"):
-                            return True
-        except Exception as e:
-            logger.warning(f"Error checking ignored parameter: {e}")
-
-    return False
+    learned = {}
+    for name, target in mapping_store.load(mapping_store.LEARNED_PARAMETERS).items():
+        if not name or target is None:
+            continue
+        if isinstance(target, dict):
+            ignored = target.get("is_ignored")
+            target = None if ignored else target.get("canonical_name") or ""
+        learned[sanitize_parameter_name(name)] = (
+            None if target is None else str(target).strip()
+        )
+    return learned
 
 
-def normalize_parameter_name(name: str, plugin=None) -> str:
+def is_parameter_ignored(name: str, learned: dict) -> bool:
+    """Check if the user chose to ignore this parameter."""
+    return learned.get(sanitize_parameter_name(name or ""), "") is None
+
+
+def normalize_parameter_name(name: str, learned: dict) -> Optional[str]:
     """
-    Standardize a parameter name to a canonical name using built-in PARAMETER_MAP
-    and/or user-learned mappings from settings.
-
-    If the parameter name is unknown, it's tracked in the 'TRACKED_UNKNOWN_PARAMETERS' setting.
+    Return the canonical name from the user's mappings or the built-in
+    PARAMETER_MAP, or None if the parameter is unknown.
     """
-    if not name:
-        return ""
+    key = sanitize_parameter_name(name or "")
+    if learned.get(key) is not None:
+        return learned[key]
+    return PARAMETER_MAP.get(key)
 
-    stripped = name.strip()
-    key = sanitize_parameter_name(stripped)
 
-    # 1. Check user-defined learned mappings first (case-insensitive key comparison)
-    if plugin:
-        try:
-            learned_json = plugin.get_setting("LEARNED_PARAMETER_MAPPINGS") or "{}"
-            import json
+def track_unknown_parameters(names: list) -> None:
+    """Count unknown parameters, so that the user can map them later."""
+    if not names:
+        return
 
-            learned = json.loads(learned_json)
-            if isinstance(learned, dict):
-                # Search case-insensitively using sanitized keys, supporting both strings and dicts
-                learned_lower = {}
-                for k, v in learned.items():
-                    if not k or v is None:
-                        continue
-                    sanitized_k = sanitize_parameter_name(k)
-                    if isinstance(v, dict):
-                        if v.get("is_ignored"):
-                            # Ignored parameter maps to empty or special token
-                            learned_lower[sanitized_k] = ""
-                        else:
-                            learned_lower[sanitized_k] = str(
-                                v.get("canonical_name", "")
-                            ).strip()
-                    else:
-                        learned_lower[sanitized_k] = str(v).strip()
+    def count(unknowns: dict) -> dict:
+        for name in names:
+            unknowns[name] = unknowns.get(name, 0) + 1
+        return unknowns
 
-                if key in learned_lower:
-                    return learned_lower[key]
-        except Exception as e:
-            logger.warning(f"Error loading learned parameter mappings: {e}")
-
-    # 2. Check hardcoded mapping
-    if key in PARAMETER_MAP:
-        return PARAMETER_MAP[key]
-
-    # 3. Parameter is unknown: track it if not ignored!
-    if plugin and not is_parameter_ignored(stripped, plugin):
-        try:
-            unknowns_json = plugin.get_setting("TRACKED_UNKNOWN_PARAMETERS") or "{}"
-            import json
-
-            unknowns = json.loads(unknowns_json)
-            if not isinstance(unknowns, dict):
-                unknowns = {}
-
-            # Increment frequency count
-            unknowns[stripped] = unknowns.get(stripped, 0) + 1
-
-            plugin.set_setting(
-                "TRACKED_UNKNOWN_PARAMETERS", json.dumps(unknowns, ensure_ascii=False)
-            )
-        except Exception as e:
-            logger.warning(f"Error saving tracked unknown parameter: {e}")
-
-    return stripped
+    try:
+        mapping_store.update(mapping_store.UNKNOWN_PARAMETERS, count)
+    except Exception as e:
+        logger.warning(f"Error saving tracked unknown parameters: {e}")
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -1117,7 +1076,7 @@ def filter_parameters_by_category(
     ``"name"`` key.
 
     The function deliberately does **not** touch the unmapped-key tracking
-    workflow (``TRACKED_UNKNOWN_PARAMETERS``).  Parameters that never made it
+    workflow (``track_unknown_parameters()``).  Parameters that never made it
     through the ``normalize_parameter_name`` step because they were unknown are
     not affected here.
 
@@ -1161,37 +1120,10 @@ def filter_parameters_by_category(
             dropped_parameters=dropped,
         )
 
-    # Optional learned mappings lookup without touching unknown tracking
-    learned_mappings = {}
-    try:
-        from plugin import registry
-
-        plug = registry.get_plugin("smartparts")
-        if plug:
-            import json
-
-            raw_json = plug.get_setting("LEARNED_PARAMETER_MAPPINGS") or "{}"
-            data = json.loads(raw_json)
-            if isinstance(data, dict):
-                for k, v in data.items():
-                    if k and v is not None:
-                        val = (
-                            v.get("canonical_name", "")
-                            if isinstance(v, dict)
-                            else str(v)
-                        )
-                        if val:
-                            learned_mappings[sanitize_parameter_name(k)] = val.strip()
-    except Exception:
-        pass
+    learned = load_learned_parameters()
 
     def _resolve_canonical_name(raw: str) -> str:
-        s = sanitize_parameter_name(raw)
-        if s in learned_mappings:
-            return learned_mappings[s]
-        if s in PARAMETER_MAP:
-            return PARAMETER_MAP[s]
-        return raw
+        return normalize_parameter_name(raw, learned) or raw
 
     # Build fast template lookup mappings:
     # 1. Direct lowercase: "resistance" -> "Resistance"

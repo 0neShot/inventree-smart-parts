@@ -24,6 +24,7 @@ def _is_useless_param_value(value: str) -> bool:
 
 
 # ── Persistent Activity Logger ──────────────────────────────────────────────
+from .services import mapping_store
 from .services.activity_logger import log_activity, get_logs, get_recent
 
 
@@ -485,14 +486,12 @@ def api_search(request):
     if merged and merged.category:
         threshold = plugin.get_setting("FUZZY_THRESHOLD") or 65
         default_cat = plugin.get_setting("DEFAULT_CATEGORY") or ""
-        user_synonyms = plugin.get_setting("CATEGORY_SYNONYMS") or "{}"
-        learned_mappings = plugin.get_setting("LEARNED_CATEGORY_MAPPINGS") or "{}"
         cat_id, cat_path, score = fuzzy_match_category(
             merged.category,
             threshold,
             default_cat,
-            user_synonyms_json=user_synonyms,
-            learned_mappings_json=learned_mappings,
+            user_synonyms=mapping_store.load(mapping_store.CATEGORY_SYNONYMS),
+            learned_mappings=mapping_store.load(mapping_store.LEARNED_CATEGORIES),
         )
         category_match = {
             "id": cat_id,
@@ -720,7 +719,7 @@ def create_part(request):
                     or int(suggested_cat_id) != int(category_id)  # user corrected it
                 )
                 if should_learn:
-                    learn_category_mapping(distributor_category, chosen_path, plugin)
+                    learn_category_mapping(distributor_category, chosen_path)
         except Exception as e:
             logger.warning(f"Category learning hook failed (non-fatal): {e}")
 
@@ -1333,169 +1332,65 @@ def _part_data_to_dict(pd) -> dict:
     }
 
 
-@csrf_exempt
-def api_synonyms(request):
+def _mapping_list_api(request, name: str, perm: str):
     """
-    GET  → return current CATEGORY_SYNONYMS plugin setting as JSON
-    POST → validate & save a new CATEGORY_SYNONYMS value
+    GET  → return a mapping list as JSON text
+    POST → validate the JSON text and replace the list
     """
-    import json as _json
-
-    plugin = _get_plugin()
-    if not plugin:
-        return JsonResponse({"error": "Plugin not loaded"}, status=500)
-
     if request.method == "GET":
-        value = plugin.get_setting("CATEGORY_SYNONYMS") or "{}"
+        value = json.dumps(mapping_store.load(name), ensure_ascii=False)
         return JsonResponse({"value": value})
 
     if request.method == "POST":
-        denied = _check_perm(request, "part.change_partcategory")
+        denied = _check_perm(request, perm)
         if denied:
             return denied
         try:
-            body = _json.loads(request.body)
-            raw = body.get("value", "{}")
-            # Validate it's parseable JSON
-            _json.loads(raw)
-        except (_json.JSONDecodeError, TypeError, KeyError) as e:
+            raw = json.loads(request.body).get("value", "{}")
+            entries = mapping_store.parse(raw)
+        except (ValueError, TypeError, AttributeError) as e:
             return JsonResponse({"error": f"Invalid JSON: {e}"}, status=400)
 
         try:
-            plugin.set_setting("CATEGORY_SYNONYMS", raw)
+            mapping_store.save(name, entries)
             return JsonResponse({"success": True, "value": raw})
         except Exception as e:
-            logger.error(f"Failed to save CATEGORY_SYNONYMS: {e}", exc_info=True)
+            logger.error(f"Failed to save {name}: {e}", exc_info=True)
             return JsonResponse({"error": str(e)}, status=500)
 
     return JsonResponse({"error": "Method not allowed"}, status=405)
+
+
+@csrf_exempt
+def api_synonyms(request):
+    """Category synonyms, see _mapping_list_api."""
+    return _mapping_list_api(
+        request, mapping_store.CATEGORY_SYNONYMS, "part.change_partcategory"
+    )
 
 
 @csrf_exempt
 def api_learned(request):
-    """
-    GET  → return current LEARNED_CATEGORY_MAPPINGS plugin setting as JSON
-    POST → validate & save a new LEARNED_CATEGORY_MAPPINGS value
-    DELETE (POST with ?delete=1 + key) → remove a single mapping entry
-    """
-    import json as _json
-
-    plugin = _get_plugin()
-    if not plugin:
-        return JsonResponse({"error": "Plugin not loaded"}, status=500)
-
-    if request.method == "GET":
-        value = plugin.get_setting("LEARNED_CATEGORY_MAPPINGS") or "{}"
-        return JsonResponse({"value": value})
-
-    if request.method == "POST":
-        denied = _check_perm(request, "part.change_partcategory")
-        if denied:
-            return denied
-        try:
-            body = _json.loads(request.body)
-            raw = body.get("value", "{}")
-            # Validate it's a JSON object
-            parsed = _json.loads(raw)
-            if not isinstance(parsed, dict):
-                raise ValueError("Expected a JSON object")
-        except (ValueError, _json.JSONDecodeError, TypeError) as e:
-            return JsonResponse({"error": f"Invalid JSON: {e}"}, status=400)
-
-        try:
-            plugin.set_setting("LEARNED_CATEGORY_MAPPINGS", raw)
-            return JsonResponse({"success": True, "value": raw})
-        except Exception as e:
-            logger.error(
-                f"Failed to save LEARNED_CATEGORY_MAPPINGS: {e}", exc_info=True
-            )
-            return JsonResponse({"error": str(e)}, status=500)
-
-    return JsonResponse({"error": "Method not allowed"}, status=405)
+    """Learned category mappings, see _mapping_list_api."""
+    return _mapping_list_api(
+        request, mapping_store.LEARNED_CATEGORIES, "part.change_partcategory"
+    )
 
 
 @csrf_exempt
 def api_parameter_mappings(request):
-    """
-    GET  → return current LEARNED_PARAMETER_MAPPINGS plugin setting as JSON
-    POST → validate & save a new LEARNED_PARAMETER_MAPPINGS value
-    """
-    import json as _json
-
-    plugin = _get_plugin()
-    if not plugin:
-        return JsonResponse({"error": "Plugin not loaded"}, status=500)
-
-    if request.method == "GET":
-        value = plugin.get_setting("LEARNED_PARAMETER_MAPPINGS") or "{}"
-        return JsonResponse({"value": value})
-
-    if request.method == "POST":
-        denied = _check_perm(request, "part.change_part")
-        if denied:
-            return denied
-        try:
-            body = _json.loads(request.body)
-            raw = body.get("value", "{}")
-            # Validate it's a JSON object
-            parsed = _json.loads(raw)
-            if not isinstance(parsed, dict):
-                raise ValueError("Expected a JSON object")
-        except (ValueError, _json.JSONDecodeError, TypeError) as e:
-            return JsonResponse({"error": f"Invalid JSON: {e}"}, status=400)
-
-        try:
-            plugin.set_setting("LEARNED_PARAMETER_MAPPINGS", raw)
-            return JsonResponse({"success": True, "value": raw})
-        except Exception as e:
-            logger.error(
-                f"Failed to save LEARNED_PARAMETER_MAPPINGS: {e}", exc_info=True
-            )
-            return JsonResponse({"error": str(e)}, status=500)
-
-    return JsonResponse({"error": "Method not allowed"}, status=405)
+    """Learned parameter mappings, see _mapping_list_api."""
+    return _mapping_list_api(
+        request, mapping_store.LEARNED_PARAMETERS, "part.change_part"
+    )
 
 
 @csrf_exempt
 def api_unknown_parameters(request):
-    """
-    GET  → return current TRACKED_UNKNOWN_PARAMETERS plugin setting as JSON
-    POST → validate & save a new TRACKED_UNKNOWN_PARAMETERS value
-    """
-    import json as _json
-
-    plugin = _get_plugin()
-    if not plugin:
-        return JsonResponse({"error": "Plugin not loaded"}, status=500)
-
-    if request.method == "GET":
-        value = plugin.get_setting("TRACKED_UNKNOWN_PARAMETERS") or "{}"
-        return JsonResponse({"value": value})
-
-    if request.method == "POST":
-        denied = _check_perm(request, "part.change_part")
-        if denied:
-            return denied
-        try:
-            body = _json.loads(request.body)
-            raw = body.get("value", "{}")
-            # Validate it's a JSON object
-            parsed = _json.loads(raw)
-            if not isinstance(parsed, dict):
-                raise ValueError("Expected a JSON object")
-        except (ValueError, _json.JSONDecodeError, TypeError) as e:
-            return JsonResponse({"error": f"Invalid JSON: {e}"}, status=400)
-
-        try:
-            plugin.set_setting("TRACKED_UNKNOWN_PARAMETERS", raw)
-            return JsonResponse({"success": True, "value": raw})
-        except Exception as e:
-            logger.error(
-                f"Failed to save TRACKED_UNKNOWN_PARAMETERS: {e}", exc_info=True
-            )
-            return JsonResponse({"error": str(e)}, status=500)
-
-    return JsonResponse({"error": "Method not allowed"}, status=405)
+    """Tracked unknown parameters, see _mapping_list_api."""
+    return _mapping_list_api(
+        request, mapping_store.UNKNOWN_PARAMETERS, "part.change_part"
+    )
 
 
 def parameter_dashboard(request):
@@ -1865,14 +1760,12 @@ def api_v1_import(request):
 
         threshold = plugin.get_setting("FUZZY_THRESHOLD") or 65
         default_cat = plugin.get_setting("DEFAULT_CATEGORY") or ""
-        user_synonyms = plugin.get_setting("CATEGORY_SYNONYMS") or "{}"
-        learned_mappings = plugin.get_setting("LEARNED_CATEGORY_MAPPINGS") or "{}"
         cat_id, cat_path, score = fuzzy_match_category(
             merged.category,
             threshold,
             default_cat,
-            user_synonyms_json=user_synonyms,
-            learned_mappings_json=learned_mappings,
+            user_synonyms=mapping_store.load(mapping_store.CATEGORY_SYNONYMS),
+            learned_mappings=mapping_store.load(mapping_store.LEARNED_CATEGORIES),
         )
         category_match = {
             "id": cat_id,
