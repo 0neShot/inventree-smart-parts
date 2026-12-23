@@ -11,6 +11,7 @@ from django.urls import path
 from plugin import InvenTreePlugin
 from plugin.mixins import (
     BarcodeMixin,
+    EventMixin,
     SettingsMixin,
     UrlsMixin,
     UserInterfaceMixin,
@@ -20,7 +21,12 @@ logger = logging.getLogger("inventree_smart_parts")
 
 
 class SmartPartsPlugin(
-    UserInterfaceMixin, BarcodeMixin, SettingsMixin, UrlsMixin, InvenTreePlugin
+    UserInterfaceMixin,
+    BarcodeMixin,
+    EventMixin,
+    SettingsMixin,
+    UrlsMixin,
+    InvenTreePlugin,
 ):
     """
     InvenTree Smart Parts – Intelligent Inventory Assistant.
@@ -253,7 +259,28 @@ class SmartPartsPlugin(
                 }
             )
 
+        if context.get("target_model") == "company" and self._is_manufacturer(
+            context.get("target_id")
+        ):
+            panels.append(
+                {
+                    "key": "smartparts-direct-supplier",
+                    "title": "Direct Supplier",
+                    "icon": "ti:truck-delivery",
+                    "source": f"{self.STATIC_URL_BASE}/direct_supplier_panel.js:renderDirectSupplierPanel",
+                }
+            )
+
         return panels
+
+    @staticmethod
+    def _is_manufacturer(company_id) -> bool:
+        from company.models import Company
+
+        try:
+            return Company.objects.filter(pk=company_id, is_manufacturer=True).exists()
+        except ValueError:
+            return False
 
     def get_ui_dashboard_items(self, request, context, **kwargs):
         """Add Smart Parts quick-access widget to the dashboard."""
@@ -274,6 +301,17 @@ class SmartPartsPlugin(
     def get_ui_navigation_items(self, request, context, **kwargs):
         """Return custom navigation items (empty: accessed via sidebar under 'Plugin provided')."""
         return []
+
+    # ── EventMixin Handler ───────────────────────────────────────────
+    def wants_process_event(self, event):
+        """Only new manufacturer parts are of interest."""
+        return event == "company_manufacturerpart.created"
+
+    def process_event(self, event, *args, **kwargs):
+        """Make a new part of a direct supplier orderable. Runs in the worker."""
+        from .services import direct_suppliers
+
+        direct_suppliers.complete_new(kwargs.get("id"))
 
     # ── BarcodeMixin Handler ─────────────────────────────────────────
     def scan(self, barcode_data, user=None, **kwargs):
@@ -346,7 +384,7 @@ class SmartPartsPlugin(
     # ── URL Routing ──────────────────────────────────────────────────
     def setup_urls(self):
         """Define custom URL patterns for the plugin."""
-        from . import views
+        from . import api, views
 
         # ── Ensure /media/ is served even without reverse proxy (DEBUG=False) ──
         _ensure_media_url_served()
@@ -436,6 +474,16 @@ class SmartPartsPlugin(
             path("api/v1/import/", views.api_v1_import, name="api-v1-import"),
             path(
                 "api/v1/raw-lookup/", views.api_v1_raw_lookup, name="api-v1-raw-lookup"
+            ),
+            path(
+                "api/v1/direct-suppliers/",
+                api.DirectSupplierList.as_view(),
+                name="api-v1-direct-suppliers",
+            ),
+            path(
+                "api/v1/direct-suppliers/<int:pk>/",
+                api.DirectSupplierDetail.as_view(),
+                name="api-v1-direct-supplier",
             ),
             # ── Category Parameter Template API ─────────────────────────
             path(
