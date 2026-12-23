@@ -801,20 +801,24 @@ def create_part(request):
 
     # ── Step C: Print Label (optional) ──
     label_result = None
-    if (
-        stock_result
-        and stock_result["success"]
-        and body.get("print_label")
-        and body.get("label_template_id")
-    ):
-        from .services.stock_manager import print_stock_label
+    if stock_result and stock_result["success"] and body.get("print_label"):
+        from .services.stock_manager import default_label_template, print_stock_label
 
-        label_result = print_stock_label(
-            stock_item_id=stock_result["stock_id"],
-            template_id=int(body["label_template_id"]),
-            plugin_slug=plugin.get_setting("DEFAULT_PRINT_PLUGIN") or "",
-            request=request,
+        template_id = body.get("label_template_id") or default_label_template(
+            plugin.get_setting("DEFAULT_STOCK_LABEL")
         )
+        if template_id:
+            label_result = print_stock_label(
+                stock_item_id=stock_result["stock_id"],
+                template_id=int(template_id),
+                plugin_slug=plugin.get_setting("DEFAULT_PRINT_PLUGIN") or "",
+                request=request,
+            )
+        else:
+            label_result = {
+                "success": False,
+                "message": "Label not printed: InvenTree has no label template.",
+            }
         _log_activity(
             "INFO" if label_result["success"] else "WARNING",
             f'Label print for StockItem {stock_result["stock_id"]}',
@@ -1506,12 +1510,14 @@ def api_stock_locations(request):
 
 @requires("stock.view_stockitem")
 def api_label_templates(request):
-    """Return available stock item label templates + the configured default."""
-    from .services.stock_manager import get_label_templates
+    """Return available stock item label templates + the one to select."""
+    from .services.stock_manager import default_label_template, get_label_templates
 
     plugin = _get_plugin()
     templates = get_label_templates()
-    default_id = int(plugin.get_setting("DEFAULT_STOCK_LABEL") or 0) if plugin else 0
+    default_id = default_label_template(
+        plugin.get_setting("DEFAULT_STOCK_LABEL") if plugin else None
+    )
     return JsonResponse({"templates": templates, "default_id": default_id})
 
 

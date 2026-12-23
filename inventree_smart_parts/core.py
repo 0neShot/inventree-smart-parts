@@ -223,7 +223,8 @@ class SmartPartsPlugin(
             "name": "Default Stock Label Template ID",
             "description": (
                 "InvenTree Label Template ID to pre-select when printing stock labels. "
-                "Find the ID in InvenTree > Labels > Stock Item Labels."
+                "Find the ID in InvenTree > Labels > Stock Item Labels. "
+                "With 0, the first stock item template is selected."
             ),
             "default": 0,
             "validator": int,
@@ -235,7 +236,8 @@ class SmartPartsPlugin(
                 'for Dymo/Zebra machine-based printers, or "inventreelabel" for PDF). '
                 'If you enter a machine-driver slug (e.g. "inventree-dymo-plugin"), '
                 "it will be auto-routed to inventreelabelmachine. "
-                "Leave empty to use the first available printing plugin."
+                "Leave empty to use your last used label printer. Without a printer, "
+                "the label is created as a PDF."
             ),
             "default": "",
         },
