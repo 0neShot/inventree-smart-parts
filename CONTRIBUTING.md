@@ -26,7 +26,7 @@ version, port or password, copy `dev/.env.example` to `dev/.env`.
 ```bash
 make test-unit                              # under a second, no InvenTree
 make test-integration                       # in a real InvenTree
-make test-integration INVENTREE_TAG=1.2.0   # in another version
+make test-integration INVENTREE_TAG=1.6.0   # in another version
 make lint
 ```
 
