@@ -13,6 +13,10 @@ from .creator import created_by
 
 logger = logging.getLogger("inventree_smart_parts.services.stock")
 
+# InvenTree's own label plugins: one prints on a machine, one creates a PDF file
+MACHINE_PLUGIN = "inventreelabelmachine"
+PDF_PLUGIN = "inventreelabel"
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 #  StockItem creation
@@ -174,6 +178,12 @@ def get_label_templates() -> list:
     return []
 
 
+def default_label_template(configured: int = 0) -> int:
+    """Return the template from the settings, otherwise the first one, or 0."""
+    ids = [template["id"] for template in get_label_templates()]
+    return configured if configured in ids else next(iter(ids), 0)
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 #  Stock location tree
 # ─────────────────────────────────────────────────────────────────────────────
@@ -234,9 +244,8 @@ def print_stock_label(
 
     Routing strategy:
       1. Direct template.print() with the resolved LabelPrintingMixin plugin.
-         For machine-based printers (inventreelabelmachine / Dymo), the machine
-         UUID is resolved automatically from MachineConfig and passed via the
-         options dict so inventreelabelmachine.print_labels() can select it.
+         For machine-based printers (inventreelabelmachine / Dymo), the printer
+         is chosen like in InvenTree's print dialog, see _get_printer.
       2. Legacy StockItemLabel fallback (InvenTree < 0.13).
 
     NOTE: We intentionally bypass the /api/label/print/ REST endpoint.
@@ -247,9 +256,11 @@ def print_stock_label(
 
     The ``plugin_slug`` should be the **key** of a LabelPrintingMixin plugin
     (e.g. ``inventreelabelmachine`` for machine-routed printers like Dymo,
-    or ``inventreelabel`` for the built-in PDF generator).
+    or ``inventreelabel`` for the built-in PDF generator). Without one, a printer
+    is used if there is any, and the PDF generator otherwise.
 
-    Returns: {'success': bool, 'message': str}
+    Returns: {'success': bool, 'message': str}, and the 'url' of the label if the
+    plugin creates a file instead of printing
     """
     # ── Resolve the StockItem ─────────────────────────────────────────────
     try:
@@ -281,8 +292,8 @@ def print_stock_label(
                 (p for p in printing_plugins if p.slug == resolved_key),
                 None,
             )
-        if not output_plugin and printing_plugins:
-            output_plugin = printing_plugins[0]
+        if not output_plugin:
+            output_plugin = _default_print_plugin(printing_plugins, request)
 
         if not output_plugin:
             return {
@@ -294,26 +305,42 @@ def print_stock_label(
                 ),
             }
 
-        # Build printing options.
-        # inventreelabelmachine requires {'machine': <uuid>} so it knows which
-        # physical printer to route the job to.
-        options = _build_printing_options(output_plugin)
+        printer_name = output_plugin.name
+        if output_plugin.slug == MACHINE_PLUGIN:
+            printer = _get_printer(request)
+            if not printer:
+                return {
+                    "success": False,
+                    "message": "Label not printed: InvenTree has no active label "
+                    "printer. Check it in the Admin Center under Machines.",
+                }
+            printer_name = printer.name
+            options = {
+                "machine": str(printer.pk),
+                "driver_options": _default_options(
+                    printer.driver, request, machine=printer
+                ),
+            }
+        else:
+            options = _default_options(output_plugin, request)
 
         output = template.print(
             items=[stock_item],
             plugin=output_plugin,
             options=options,
-            request=request,
+            user=getattr(request, "user", None),
         )
         logger.info(
             f"Label printed (direct): StockItem {stock_item_id} via template "
-            f'"{template.name}" using plugin "{output_plugin.slug}"'
-            + (f' machine={options.get("machine")}' if options.get("machine") else "")
+            f'"{template.name}" using "{printer_name}"'
         )
-        return {
-            "success": True,
-            "message": f'Label sent to "{output_plugin.name}" successfully',
-        }
+        if output and output.output:
+            return {
+                "success": True,
+                "message": "Label created as a file. No label printer is used.",
+                "url": output.output.url,
+            }
+        return {"success": True, "message": f'Label sent to "{printer_name}"'}
 
     except ImportError:
         logger.debug(
@@ -348,44 +375,49 @@ def print_stock_label(
         return {"success": False, "message": f"Label print error (legacy): {e}"}
 
 
-def _build_printing_options(plugin) -> dict:
-    """Return the options dict required by the given label printing plugin.
+def _get_printer(request):
+    """Return the label printer the user used last, otherwise the first one."""
+    from common.models import InvenTreeUserSetting
+    from machine.registry import registry as machines
 
-    For ``inventreelabelmachine`` (slug contains 'machine'), InvenTree's
-    built-in machine label plugin reads
-    ``printing_options.get('machine', '')`` to select the physical printer.
-    We auto-resolve the first active label-printer machine from MachineConfig.
+    printers = [
+        printer
+        for driver in machines.get_drivers("label-printer")
+        for printer in driver.get_printers(None, None, request=request)
+    ]
+    user = getattr(request, "user", None)
+    if user and user.is_authenticated:
+        last_used = InvenTreeUserSetting.get_setting(
+            "LAST_USED_PRINTING_MACHINES", "", user=user
+        ).split(",")
+        for pk in last_used:
+            for printer in printers:
+                if str(printer.pk) == pk:
+                    return printer
+    return min(printers, key=lambda printer: printer.name, default=None)
 
-    For all other plugins (e.g. inventreelabel / PDF) no extra options are needed.
-    """
-    slug = getattr(plugin, "slug", "") or ""
 
-    # Only machine-based plugins need a machine UUID
-    if "machine" not in slug.lower():
+def _default_print_plugin(plugins, request):
+    """Return a plugin that prints, or the one for PDF files if there is no printer."""
+    from plugin import registry as plugin_registry
+
+    by_slug = {plugin.slug: plugin for plugin in plugins}
+    if MACHINE_PLUGIN in by_slug and _get_printer(request):
+        return by_slug[MACHINE_PLUGIN]
+
+    installed = plugin_registry.with_mixin("labels", active=True, builtin=False)
+    return next(iter(installed), None) or by_slug.get(PDF_PLUGIN)
+
+
+def _default_options(printer, request, **kwargs) -> dict:
+    """Return the defaults of the print dialog of a label plugin or printer driver."""
+    serializer = printer.get_printing_options_serializer(
+        request, data={}, context={"request": request}, **kwargs
+    )
+    if not serializer:
         return {}
-
-    try:
-        from machine.models import MachineConfig
-
-        machines = MachineConfig.objects.filter(
-            active=True, machine_type="label-printer"
-        )
-        machine = machines.first()
-        if machine:
-            machine_pk = str(machine.pk)
-            logger.info(
-                f"_build_printing_options: auto-selected machine "
-                f"pk={machine_pk} name={machine.name}"
-            )
-            return {"machine": machine_pk}
-        else:
-            logger.warning(
-                "_build_printing_options: no active label-printer machine found in DB"
-            )
-    except Exception as e:
-        logger.warning(f"_build_printing_options: could not resolve machine: {e}")
-
-    return {}
+    serializer.is_valid(raise_exception=True)
+    return dict(serializer.data)
 
 
 def _resolve_print_plugin_key(plugin_slug: str) -> str:
@@ -420,7 +452,7 @@ def _resolve_print_plugin_key(plugin_slug: str) -> str:
                 logger.info(
                     f'Plugin "{slug}" is a machine driver — routing via inventreelabelmachine'
                 )
-                return "inventreelabelmachine"
+                return MACHINE_PLUGIN
 
     # Partial match: try matching by substring
     for key in label_keys:
@@ -428,10 +460,5 @@ def _resolve_print_plugin_key(plugin_slug: str) -> str:
             logger.info(f'Plugin slug "{slug}" fuzzy-matched to "{key}"')
             return key
 
-    # Default: use first available label plugin
-    if label_keys:
-        default = next(iter(label_keys))
-        logger.warning(f'Plugin slug "{slug}" not found, defaulting to "{default}"')
-        return default
-
-    return slug
+    logger.warning(f'Label plugin "{slug}" not found, using the default')
+    return ""
