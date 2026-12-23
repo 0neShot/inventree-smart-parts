@@ -178,7 +178,7 @@ class SmartPartsPlugin(
             "name": "Fuzzy Match Threshold",
             "description": (
                 "Minimum confidence score (0-100) for category auto-mapping. "
-                "Lower = more permissive. Recommended: 40-55 with the intelligent engine."
+                "Lower = more permissive. Recommended: 45."
             ),
             "default": 45,
             "validator": int,
@@ -186,7 +186,7 @@ class SmartPartsPlugin(
         "DEFAULT_CATEGORY": {
             "name": "Default Category",
             "description": (
-                "Fallback InvenTree category name if no fuzzy match is found. "
+                "InvenTree category for parts whose category is not found or not certain. "
                 "Leave empty to require manual selection."
             ),
             "default": "Uncategorized",

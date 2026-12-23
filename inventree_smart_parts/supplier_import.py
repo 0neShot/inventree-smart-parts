@@ -22,6 +22,7 @@ from .services.parameter_normalizer import normalize_parameter, parameter_text
 from .services.part_search import (
     SOURCES,
     default_category_id,
+    describe_choice,
     get_priority,
     is_ready,
     match_category,
@@ -75,12 +76,15 @@ class SupplierImportMixin(SupplierMixin):
                 imported.get((offer.supplier_name.lower(), offer.supplier_sku.lower()))
                 for offer in offers
             ]
-            category = self._find_category(
-                next((offer.category for offer in offers if offer.category), "")
-            )
+            named = next((offer.category for offer in offers if offer.category), "")
+            match = match_category(self, named)
+            category = self._certain(match)
             # It decides about the parameters, so it is shown before the import
-            path = category["path"] if category else "not found"
-            text = [f"Category: {path}", hit.description]
+            if choice := describe_choice(match):
+                text = [f"Category not certain: {choice}", hit.description]
+            else:
+                path = category["path"] if category else "not found"
+                text = [f"Category: {path}", hit.description]
             if supplier_slug == ALL:
                 number, name = hit.mpn, hit.manufacturer
                 hit_id = [hit.mpn, hit.manufacturer]
@@ -141,7 +145,9 @@ class SupplierImportMixin(SupplierMixin):
 
     def _find_category(self, distributor_category: str):
         """Return the ID and path of the category that fits, except the default one."""
-        match = match_category(self, distributor_category)
+        return self._certain(match_category(self, distributor_category))
+
+    def _certain(self, match):
         if match and match["id"] not in (None, default_category_id(self)):
             return match
         return None

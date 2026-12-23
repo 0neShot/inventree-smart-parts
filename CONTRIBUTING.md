@@ -41,6 +41,12 @@ If no existing format fits, add a module with a `read(text)` function to
 `__init__.py` there. `lcsc.py` is a short example. The browser does not need to
 know the format.
 
+### A category that is not found
+
+Add the category of the distributor to `tests/categories.json` with the category it
+belongs to in each of the three trees (`null` for none, a list if several are fine).
+Then add the missing words to `inventree_smart_parts/services/category_kinds.py`.
+
 ### Where tests go
 
 Put logic that does not need the database in `tests/unit`, everything else in

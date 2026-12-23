@@ -143,7 +143,12 @@ function renderEditor(data, existing) {
   /* ── Category ───────────────────────────────────────────── */
   const catId = data.category_match?.id || (ex?.category_id) || null;
   const catSelect = buildCategorySelect(data.categories, catId);
-  const catBadge  = data.category_match?.id
+  const catChoice = data.category_match?.candidates || [];
+  const catBadge  = catChoice.length
+    ? `<span class="sp-badge sp-badge-warn" style="margin-bottom:.3rem;display:inline-block">
+         Not certain: ${escHtml(catChoice.map((c) => c.path).join(' or '))}
+       </span><br>`
+    : data.category_match?.score
     ? `<span class="sp-badge sp-badge-info" style="margin-bottom:.3rem;display:inline-block">
          Auto: ${escHtml(data.category_match.path)} (${data.category_match.score}%)
        </span><br>`
