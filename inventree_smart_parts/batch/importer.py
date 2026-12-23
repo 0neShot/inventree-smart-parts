@@ -256,6 +256,7 @@ def process_batch(
     assembly_description: str = "",
     assembly_revision: str = "",
     assembly_category_id: Optional[int] = None,
+    user=None,
 ) -> str:
     """
     Start a batch import job in a background thread and return the job_id immediately.
@@ -272,6 +273,7 @@ def process_batch(
         assembly_name:        If set, triggers assembly creation (Phase 2+3)
         assembly_description: Optional description for the assembly Part
         assembly_revision:    Optional revision string for the assembly Part
+        user:                 Who started the import
 
     Returns:
         job_id (8-char string) – available immediately, before processing starts
@@ -288,8 +290,9 @@ def process_batch(
 
     # Start background worker thread so the HTTP response is returned immediately
     thread = threading.Thread(
-        target=_run_batch,
+        target=_run_batch_as,
         args=(
+            user,
             job,
             rows,
             plugin_instance,
@@ -306,6 +309,16 @@ def process_batch(
     return job_id
 
 
+def _run_batch_as(user, *args) -> None:
+    """Run the batch with the user in InvenTree's audit log, which exists since 1.7."""
+    try:
+        from auditlog.context import set_actor
+    except ImportError:
+        return _run_batch(*args, user=user)
+    with set_actor(user):
+        _run_batch(*args, user=user)
+
+
 def _run_batch(
     job: "BatchJob",
     rows: List[Dict[str, str]],
@@ -313,6 +326,7 @@ def _run_batch(
     assembly_description: str = "",
     assembly_revision: str = "",
     assembly_category_id: Optional[int] = None,
+    user=None,
 ) -> None:
     """
     Worker function executed in a background thread.
@@ -331,7 +345,7 @@ def _run_batch(
     # ── Phase 1: Import all rows ──────────────────────────────────────────────
     for idx, row in enumerate(rows, start=1):
         try:
-            row_result = _process_single_row(row, idx, plugin_instance)
+            row_result = _process_single_row(row, idx, plugin_instance, user)
             job.results.append(row_result)
 
             if row_result.status == "success":
@@ -416,6 +430,7 @@ def _run_batch(
             category_id=assembly_category_id,
             description=assembly_description,
             revision=assembly_revision,
+            user=user,
         )
         job.assembly_part_id = asm_result.assembly_part_id
         job.assembly_url = asm_result.assembly_url
@@ -442,6 +457,7 @@ def _process_single_row(
     row: Dict[str, str],
     row_number: int,
     plugin_instance,
+    user=None,
 ) -> BatchRowResult:
     """
     Process a single batch row: search APIs → merge → check dups → create.
@@ -561,6 +577,7 @@ def _process_single_row(
         update_existing=update_existing,
         existing_part_id=dup_result.existing_part_id,
         auto_create_companies=plugin_instance.get_setting("AUTO_CREATE_MANUFACTURERS"),
+        user=user,
     )
 
     result.status = "success" if creation.success else "error"

@@ -613,6 +613,22 @@ def api_search(request):
 # ═══════════════════════════════════════════════════════════════════
 
 
+def _location_problem(location_id, part_id, category_id) -> str:
+    """Return why stock of the part cannot be booked there, or an empty text."""
+    from part.models import Part, PartCategory
+
+    from .services.stock_manager import resolve_location
+
+    part = Part.objects.filter(pk=part_id).first() or Part()
+    if not part.category and category_id:
+        part.category = PartCategory.objects.filter(pk=category_id).first()
+    try:
+        resolve_location(part, location_id)
+    except ValueError as e:
+        return str(e)
+    return ""
+
+
 @browser_or_token
 def create_part(request):
     """Create a part from confirmed search results."""
@@ -694,6 +710,19 @@ def create_part(request):
         "suggested_category_id"
     )  # what the fuzzy matcher suggested
 
+    stock_qty = float(body.get("stock_quantity", 0) or 0)
+    if stock_qty > 0:
+        # A wrong location must not leave a part without its stock behind
+        problem = _location_problem(
+            body.get("stock_location_id"),
+            existing_part_id if updates else None,
+            category_id,
+        )
+        if problem:
+            return JsonResponse(
+                {"success": False, "message": problem, "errors": [problem]}
+            )
+
     result = create_part_from_data(
         part_data=part_data,
         category_id=category_id,
@@ -701,12 +730,13 @@ def create_part(request):
         existing_part_id=existing_part_id,
         auto_create_companies=plugin.get_setting("AUTO_CREATE_MANUFACTURERS"),
         overwrite_parameters=True,  # the user has reviewed them in the editor
+        user=request.user,
     )
 
     _log_activity(
         "INFO" if result.success else "ERROR",
         (
-            f'Part {"created" if result.action == "created" else "updated"}: {result.part_name}'
+            f"Part {result.action} by {request.user}: {result.part_name}"
             if result.success
             else f"Part creation failed for {part_data.mpn}"
         ),
@@ -752,7 +782,6 @@ def create_part(request):
 
     # ── Step B: Receive Stock (optional) ──
     stock_result = None
-    stock_qty = float(body.get("stock_quantity", 0) or 0)
     if stock_qty > 0:
         from .services.stock_manager import create_stock_item
 
@@ -766,7 +795,7 @@ def create_part(request):
         )
         _log_activity(
             "INFO" if stock_result["success"] else "WARNING",
-            f"Stock receive: {stock_qty} x {result.part_name}",
+            f"Stock receive by {request.user}: {stock_qty} x {result.part_name}",
             stock_result["message"],
         )
 
@@ -990,7 +1019,7 @@ def batch_upload(request):
 
         _log_activity(
             "INFO",
-            f"Batch upload: {len(rows)} rows from {uploaded_file.name}"
+            f"Batch upload by {request.user}: {len(rows)} rows from {uploaded_file.name}"
             + (f'; assembly="{assembly_name}"' if assembly_name else "")
             + (" [reviewed]" if reviewed_rows_raw else ""),
         )
@@ -1002,6 +1031,7 @@ def batch_upload(request):
             assembly_description=assembly_description,
             assembly_revision=assembly_revision,
             assembly_category_id=assembly_category_id,
+            user=request.user,
         )
 
         return JsonResponse(
@@ -1520,8 +1550,7 @@ def api_create_stock(request):
         delete_on_deplete=bool(body.get("delete_on_deplete", True)),
         user=request.user,
     )
-    status_code = 200 if result["success"] else 500
-    return JsonResponse(result, status=status_code)
+    return JsonResponse(result, status=200 if result["success"] else 400)
 
 
 @browser_or_token
@@ -1902,6 +1931,7 @@ def api_v1_import(request):
                 update_existing=effective_update_existing,
                 existing_part_id=dup_info.get("part_id"),
                 auto_create_companies=plugin.get_setting("AUTO_CREATE_MANUFACTURERS"),
+                user=request.user,
             )
 
         response["created"] = (
@@ -1917,7 +1947,7 @@ def api_v1_import(request):
 
         _log_activity(
             "INFO" if creation_result.success else "ERROR",
-            f"[API v1] Part {'created' if creation_result.action == 'created' else creation_result.action}: {creation_result.part_name or mpn}",
+            f"[API v1] Part {creation_result.action} by {request.user}: {creation_result.part_name or mpn}",
             creation_result.message,
         )
 

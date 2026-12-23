@@ -411,7 +411,7 @@ def attach_image_to_part(
         )
 
 
-def attach_datasheet_to_part(part, datasheet_url: str) -> bool:
+def attach_datasheet_to_part(part, datasheet_url: str, user=None) -> bool:
     """Attach a datasheet link to an InvenTree Part as an Attachment.
 
     InvenTree's Attachment model uses model_type as a CharField
@@ -430,7 +430,10 @@ def attach_datasheet_to_part(part, datasheet_url: str) -> bool:
             model_type=model_type_str,
             model_id=part.pk,
             link=datasheet_url,
-            defaults={"comment": "Datasheet (auto-imported by SmartParts)"},
+            defaults={
+                "comment": "Datasheet (auto-imported by SmartParts)",
+                "upload_user": user,
+            },
         )
         if created:
             logger.info(f"Attached datasheet to Part {part.pk}: {datasheet_url[:80]}")

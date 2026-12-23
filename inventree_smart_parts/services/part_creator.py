@@ -12,6 +12,8 @@ from typing import Optional, Dict, Any, List, Tuple
 from dataclasses import dataclass, field
 
 from ..api_clients.base import PartData
+from .creator import add_creation_note
+from .duplicate_checker import check_duplicate
 
 logger = logging.getLogger("inventree_smart_parts.services.creator")
 
@@ -83,6 +85,7 @@ def create_part_from_data(
     existing_part_id: Optional[int] = None,
     auto_create_companies: bool = True,
     overwrite_parameters: bool = False,
+    user=None,
 ) -> CreationResult:
     """
     Create or update an InvenTree Part from merged PartData.
@@ -100,6 +103,10 @@ def create_part_from_data(
         auto_create_companies: Auto-create manufacturer/supplier companies
         overwrite_parameters: Replace parameter values the part already has. Only
             for values a user has reviewed, as in the dashboard editor.
+        user: Who imports the part, recorded on everything that is created
+
+    A part that exists already is never created again. The result is then not
+    successful, its action is "skipped" and part_id is the existing part.
 
     Returns:
         CreationResult with details of what was created
@@ -114,6 +121,7 @@ def create_part_from_data(
             SupplierPart,
         )
         from django.db import transaction
+        from plugin.models import PluginConfig
 
         # ── Pre-flight: reject structural categories immediately ───────────────
         # InvenTree forbids assigning parts to structural (group-header)
@@ -150,11 +158,29 @@ def create_part_from_data(
 
         with transaction.atomic():
             # ── Step 1: Get or create the Part ──
-            if existing_part_id and update_existing:
+            updating = existing_part_id and update_existing
+            if not updating:
+                # One import at a time, or two of the same part would both find nothing
+                PluginConfig.objects.select_for_update().filter(
+                    key="smartparts"
+                ).first()
+                duplicate = check_duplicate(part_data.mpn, part_data.manufacturer)
+                if duplicate.is_duplicate:
+                    result.action = "skipped"
+                    result.part_id = duplicate.existing_part_id
+                    result.part_name = duplicate.existing_part_name
+                    result.message = (
+                        f"'{result.part_name}' (ID {result.part_id}) already exists, "
+                        f"so no second part was created."
+                    )
+                    result.errors.append(result.message)
+                    return result
+
+            if updating:
                 part = _update_existing_part(existing_part_id, part_data, category_id)
                 result.action = "updated"
             else:
-                part = _create_new_part(part_data, category_id)
+                part = _create_new_part(part_data, category_id, user)
                 result.action = "created"
 
             result.part_id = part.pk
@@ -209,6 +235,7 @@ def create_part_from_data(
                     part_data.parameters,
                     category_id=category_id,
                     overwrite=overwrite_parameters,
+                    user=user,
                 )
                 result.dropped_parameters = dropped
 
@@ -228,7 +255,7 @@ def create_part_from_data(
                     )
 
             if part_data.datasheet_url:
-                attach_datasheet_to_part(part, part_data.datasheet_url)
+                attach_datasheet_to_part(part, part_data.datasheet_url, user)
 
             result.success = True
             # Build an accurate human-readable summary
@@ -263,7 +290,7 @@ def create_part_from_data(
     return result
 
 
-def _create_new_part(data: PartData, category_id: Optional[int]) -> "Part":
+def _create_new_part(data: PartData, category_id: Optional[int], user=None) -> "Part":
     """Create a new InvenTree Part.
 
     Uses ``full_clean()`` + ``save()`` instead of ``objects.create()`` so that
@@ -303,12 +330,14 @@ def _create_new_part(data: PartData, category_id: Optional[int]) -> "Part":
         component=True,
         purchaseable=True,
         link=data.datasheet_url or "",
+        creation_user=user,
     )
     # full_clean() runs Django model validators (including InvenTree's check
     # that the category is not structural).  Any ValidationError raised here
     # will propagate up through transaction.atomic() and roll back everything.
     part.full_clean()
     part.save()
+    add_creation_note(part, user)
 
     logger.info(f"Created Part: {part.name} (ID: {part.pk})")
     return part
@@ -682,6 +711,7 @@ def _create_parameters(
     parameters: List[Any],
     category_id: Optional[int] = None,
     overwrite: bool = False,
+    user=None,
 ) -> List[Dict]:
     """Create Parameter entries for the Part.
 
@@ -832,7 +862,7 @@ def _create_parameters(
                 model_type=part_type, model_id=part.pk, template=template
             )
             parameter.data = parameter_text(value, unit, template.units)[:500]
-            parameter.save()
+            parameter.save(updated_by=user)
             logger.debug(f"Parameter {template.name}={parameter.data} for {part.pk}")
         except Exception as e:
             logger.warning(f"Failed to create parameter {param.name}: {e}")
