@@ -117,6 +117,40 @@
     }
   },
   {
+    "name": "Vishay reel without part number",
+    "text": "                  B20402121309/29/20       001                                             202040DE      200.000                                     75010010                                                                                                                                                            B1205U00X0X0",
+    "expected": {
+      "mpn": "",
+      "quantity": 200,
+      "batch": "202040DE"
+    }
+  },
+  {
+    "name": "Vishay, macOS turned double spaces into periods",
+    "text": "                  B20402121309/29/20.      001.                                            202040DE.     200.000.                                    75010010.",
+    "expected": {
+      "mpn": "",
+      "quantity": 200,
+      "batch": "202040DE"
+    }
+  },
+  {
+    "name": "Unknown code with columns",
+    "text": "0001234   77   X9",
+    "expected": {
+      "mpn": "",
+      "quantity": null
+    }
+  },
+  {
+    "name": "Unknown long code",
+    "text": "777777777777777777777777777777777777777777777777777777777777777777777777777777777",
+    "expected": {
+      "mpn": "",
+      "quantity": null
+    }
+  },
+  {
     "name": "Fields separated by spaces",
     "text": "1PLM7805CT Q100 1TAB12",
     "expected": {

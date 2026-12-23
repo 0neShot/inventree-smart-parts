@@ -15,6 +15,7 @@
  *   .parse(text)      { mpn, quantity, batch, supplierSku, poNumber, raw, source }
  *   .keyToChar(event) the character that a key press of the scanner stands for
  *   .isScan(text, times) whether a scanner typed the text
+ *   .shieldKey(event, buffer) keeps browser shortcuts out of a scan
  *   .fixLayout(text)  the text without wrong characters from a layout mismatch
  */
 (function (global) {
@@ -374,10 +375,31 @@
   //  Stage 3 – Graceful fallback
   // ────────────────────────────────────────────────────────────────────────────
 
+  // Vishay: fixed columns without identifiers. macOS can turn the double spaces
+  // into periods when the scan goes into a text field.
+  const VISHAY_RE = new RegExp(
+    '^.*?[A-Z0-9]{10}\\d\\d/\\d\\d/\\d\\d[\\s.]+\\d{3}[\\s.]+'
+    + '(?<batch>[A-Z0-9]+)[\\s.]+(?<quantity>\\d{1,9})\\.000[\\s.]+\\d{8}(?!\\d)'
+  );
+
+  function _tryVishayParse(raw, result) {
+    const m = raw.length <= 500 ? raw.match(VISHAY_RE) : null;
+    if (!m) return false;
+    // The label has no reliable MPN, so the user has to enter it
+    result.quantity = parseInt(m.groups.quantity, 10) || null;
+    result.batch = m.groups.batch;
+    result.source = 'vishay';
+    return true;
+  }
+
   function _fallbackParse(raw, result) {
     const cleaned = raw.replace(/[\x00-\x1f\x7f]+/g, '').trim();
     if ((cleaned.startsWith('{') && cleaned.endsWith('}')) || cleaned.startsWith('INV-')) {
       result.source = 'native_internal';
+      return;
+    }
+    if (cleaned.length > 80 || /\s{2}/.test(cleaned)) {
+      result.source = 'unknown';  // some other code, certainly no MPN
       return;
     }
     if (cleaned) {
@@ -424,6 +446,8 @@
     // Stage 2: heuristic iterative scan (header present, separators stripped)
     if (_tryHeuristicParse(raw, result)) return result;
 
+    if (_tryVishayParse(raw, result)) return result;
+
     // Stage 2b: regex scan for space-separated DI labels
     if (_tryRegexParse(raw, result)) return result;
 
@@ -455,6 +479,19 @@
     return e.key;
   }
 
+
+  /**
+   * Keep the browser from acting on a key in the middle of a scan. In Firefox
+   * / and ' open the quick find, which then swallows the rest of the code.
+   */
+  function shieldKey(e, buffer) {
+    if (!buffer) return;
+    const target = e.target || {};
+    const editable = /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable;
+    const opensQuickFind = (e.key === '/' || e.key === "'") && !editable;
+    const controlInLabel = e.ctrlKey && fixLayout(buffer).startsWith('[)>');
+    if (opensQuickFind || controlInLabel) e.preventDefault();
+  }
 
   /** Undo wrong characters from a German scanner on a German Mac. */
   function fixLayout(text) {
@@ -493,6 +530,6 @@
   }
 
 
-  global.SmartPartsBarcodeParser = { parse, keyToChar, fixLayout, isScan };
+  global.SmartPartsBarcodeParser = { parse, keyToChar, fixLayout, isScan, shieldKey };
 
 })(typeof window !== 'undefined' ? window : globalThis);

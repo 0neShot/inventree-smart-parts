@@ -15,7 +15,7 @@
 (function (global) {
   'use strict';
 
-  const { parse, keyToChar, fixLayout, isScan } = global.SmartPartsBarcodeParser;
+  const { parse, keyToChar, fixLayout, isScan, shieldKey } = global.SmartPartsBarcodeParser;
 
   // ── Native InvenTree Model Route Registry ─────────────────────────────────
   function normalizeModelKey(key) {
@@ -224,8 +224,6 @@
 
     const char = keyToChar(e);
     if (!char) return;
-    // Keep the browser from acting on Ctrl+D in the middle of a label
-    if (e.ctrlKey && _buffer.startsWith('[)>')) e.preventDefault();
 
     // Reset idle buffer
     if (delta > IDLE_RESET_MS && _buffer.length > 0) {
@@ -233,6 +231,7 @@
       _times  = [];
     }
 
+    shieldKey(e, _buffer);
     _buffer += char;
     _times.push(now);
   }

@@ -109,6 +109,47 @@ describe('browser', () => {
     });
   }
 
+  it('keeps Firefox from opening its quick find during a scan', () => {
+    const kept = [];
+    const type = (text, target) => {
+      for (const char of text) {
+        press(listeners[0], char, { target, preventDefault: () => kept.push(char) });
+      }
+      press(listeners[0], 'Escape');
+      clock += 1000;
+    };
+    type("/AB/C'D", { tagName: 'BODY' });
+    assert.deepStrictEqual(kept, ['/', "'"]);  // the first / may be a person
+
+    kept.length = 0;
+    type('AB/C', { tagName: 'INPUT' });
+    assert.deepStrictEqual(kept, []);
+  });
+
+  it('asks for the MPN when the code has none', () => {
+    const vishay = samples.find(({ name }) => name.startsWith('Vishay')).text;
+    const urls = [];
+    let html = '';
+    globalThis.fetch = (url) => {
+      urls.push(url);
+      return Promise.resolve({ ok: false, json: () => ({}) });
+    };
+    const createElement = document.createElement;
+    document.body = { appendChild() {} };
+    document.createElement = () => ({
+      style: {}, appendChild() {}, addEventListener() {}, querySelector: () => null,
+      set innerHTML(value) { html += value; },
+    });
+    scan(listeners[0], vishay);
+
+    return new Promise(resolve => setTimeout(resolve, 20)).then(() => {
+      document.createElement = createElement;
+      assert.match(html, /sp-modal-mpn/);
+      assert.match(html, /202040DE/);
+      assert.ok(!urls.some(url => url.includes('smartparts')));
+    });
+  });
+
   it('control characters typed with Ctrl on any InvenTree page', () => {
     let sent;
     globalThis.fetch = (_url, options) => {

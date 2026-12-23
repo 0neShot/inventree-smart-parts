@@ -125,7 +125,7 @@ import './barcode_parser.js';
     }
   }
 
-  const { parse: parseBarcode, keyToChar, fixLayout, isScan } = window.SmartPartsBarcodeParser;
+  const { parse: parseBarcode, keyToChar, fixLayout, isScan, shieldKey } = window.SmartPartsBarcodeParser;
   const ANSI_HEADER_RE = /(?:\x05\x06)?\[\)?>(?:\x1e)?(?:05|06)(?:\x1d)?/;
 
   // ── Input Protection & Keystroke Wedge Listener ───────────────────────────
@@ -306,7 +306,8 @@ import './barcode_parser.js';
   }
 
   // ── Confirmation Modal for Unknown Parts ─────────────────────────────────
-  function showImportConfirmModal(mpn) {
+  /** The question for an unknown part. Without an MPN it asks for that first. */
+  function showImportConfirmModal(mpn, scan = {}) {
     // Context check: If already on SmartParts dashboard or active panel, NEVER show modal!
     if (isSmartPartsActive()) {
       console.log('SmartParts: Suppressed global import modal (SmartParts is already active on this page).');
@@ -314,7 +315,7 @@ import './barcode_parser.js';
     }
 
     // Safety guard: Raw JSON strings and internal payloads must NEVER trigger modal
-    if (!isValidMpn(mpn)) {
+    if (mpn && !isValidMpn(mpn)) {
       console.warn('SmartParts: Aborted import confirmation modal for invalid MPN payload:', mpn);
       return;
     }
@@ -342,6 +343,11 @@ import './barcode_parser.js';
       font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     `;
 
+    const found = [
+      scan.quantity ? `quantity ${scan.quantity}` : '',
+      scan.batch ? `batch ${scan.batch}` : '',
+    ].filter(Boolean).join(', ');
+
     const card = document.createElement('div');
     card.id = 'sp-scanner-modal';
     card.style.cssText = `
@@ -367,7 +373,13 @@ import './barcode_parser.js';
         </div>
       </div>
       <p style="margin:0 0 24px 0;font-size:0.95rem;line-height:1.55;color:#334155;">
-        Part <strong>${escapeHtml(mpn)}</strong> was not found in InvenTree. Do you want to open SmartParts to import it?
+        ${mpn
+          ? `Part <strong>${escapeHtml(mpn)}</strong> was not found in InvenTree. Do you want to open SmartParts to import it?`
+          : `This code contains no part number.${found ? ` Read from it: ${escapeHtml(found)}.` : ''}
+             <label for="sp-modal-mpn" style="display:block;margin:16px 0 6px;font-weight:600;">Part number (MPN)</label>
+             <input id="sp-modal-mpn" type="text" autocomplete="off" style="
+               width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;
+               font-size:0.95rem;background:#ffffff;color:#0f172a;">`}
       </p>
       <div style="display:flex;justify-content:flex-end;gap:10px;">
         <button id="sp-modal-cancel-btn" style="
@@ -401,6 +413,7 @@ import './barcode_parser.js';
 
     const cancelBtn = card.querySelector('#sp-modal-cancel-btn');
     const confirmBtn = card.querySelector('#sp-modal-confirm-btn');
+    const mpnInput = card.querySelector('#sp-modal-mpn');
 
     function closeModal() {
       if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
@@ -408,8 +421,16 @@ import './barcode_parser.js';
     }
 
     function doConfirm() {
+      const chosen = mpn || (mpnInput ? mpnInput.value.trim() : '');
+      if (!isValidMpn(chosen)) {
+        if (mpnInput) mpnInput.focus();
+        return;
+      }
       closeModal();
-      window.location.href = `/plugin/smartparts/?mpn=${encodeURIComponent(mpn)}&auto_search=true`;
+      const params = new URLSearchParams({ mpn: chosen });
+      if (scan.quantity) params.set('quantity', scan.quantity);
+      if (scan.batch) params.set('batch', scan.batch);
+      window.location.href = `/plugin/smartparts/?${params}`;
     }
 
     function handleKeyModal(e) {
@@ -433,7 +454,8 @@ import './barcode_parser.js';
     document.addEventListener('keydown', handleKeyModal);
     // Autofocus confirm button for instant Enter confirmation
     setTimeout(() => {
-      if (confirmBtn) confirmBtn.focus();
+      const first = mpnInput || confirmBtn;
+      if (first) first.focus();
     }, 50);
   }
 
@@ -603,6 +625,17 @@ import './barcode_parser.js';
     const lookupMpn = parsed.mpn || '';
     const lookupSku = parsed.supplierSku || '';
 
+    if (!lookupMpn && !lookupSku) {
+      const panelInput = document.getElementById('sp-mpn');
+      if (isSmartPartsActive()) {
+        showToast('This code contains no part number. Please enter the MPN.', 'warning', 4000);
+        if (panelInput && panelInput.focus) panelInput.focus();
+      } else {
+        showImportConfirmModal('', parsed);
+      }
+      return;
+    }
+
     showToast(`SmartParts: Looking up ${lookupMpn || 'barcode'}...`, 'info', 2000);
 
     fetch('/plugin/smartparts/api/barcode/lookup/', {
@@ -632,7 +665,7 @@ import './barcode_parser.js';
               _forwardScanToActivePanel(rawMpn);
               return;
             }
-            showImportConfirmModal(rawMpn);
+            showImportConfirmModal(rawMpn, parsed);
           } else {
             console.warn('SmartParts: Suppressed part import prompt for non-MPN payload:', rawMpn);
           }
@@ -646,7 +679,7 @@ import './barcode_parser.js';
             _forwardScanToActivePanel(lookupMpn);
             return;
           }
-          showImportConfirmModal(lookupMpn);
+          showImportConfirmModal(lookupMpn, parsed);
         }
       });
   }
@@ -717,8 +750,6 @@ import './barcode_parser.js';
 
     const char = keyToChar(e);
     if (!char) return;
-    // Keep the browser from acting on Ctrl+D in the middle of a label
-    if (e.ctrlKey && _buffer.startsWith('[)>')) e.preventDefault();
 
     if (delta > IDLE_RESET_MS && _buffer.length > 0) {
       _buffer = '';
@@ -739,6 +770,7 @@ import './barcode_parser.js';
       }
     }
 
+    shieldKey(e, _buffer);
     _buffer += char;
     _times.push(now);
   }

@@ -87,6 +87,13 @@ _STRONG_BOUNDARY_RE = re.compile(
     r"(?=30P|QTY|1[PTKSE]|2S|3S|4L|6D" rf"|Q\d+(?:{_DI_AFTER_QUANTITY}|[^0-9A-Z]|$)|$)"
 )
 
+# Vishay: fixed columns without identifiers. macOS can turn the double spaces
+# into periods when the scan goes into a text field.
+_VISHAY_RE = re.compile(
+    r"^.*?[A-Z0-9]{10}\d\d/\d\d/\d\d[\s.]+\d{3}[\s.]+"
+    r"(?P<batch>[A-Z0-9]+)[\s.]+(?P<quantity>\d{1,9})\.000[\s.]+\d{8}(?!\d)"
+)
+
 _DIGIKEY_STRIPPED_RE = re.compile(
     r"P.*?1P(?P<mpn>.+?)30P(?P<sku>.*?)K.*?1K\d+10K\d+.*?"
     r"1T(?P<batch>.*)11K\d+4L[A-Z]{0,2}Q(?P<quantity>\d+)11ZPICK"
@@ -363,6 +370,17 @@ def _try_regex_parse(raw: str, result: BarcodeData) -> bool:
     return found
 
 
+def _try_vishay_parse(raw: str, result: BarcodeData) -> bool:
+    m = _VISHAY_RE.match(raw) if len(raw) <= 500 else None
+    if not m:
+        return False
+    # The label has no reliable MPN, so the user has to enter it
+    result.quantity = int(m["quantity"]) or None
+    result.batch = m["batch"]
+    result.source = "vishay"
+    return True
+
+
 def _fallback_parse(raw: str, result: BarcodeData):
     cleaned = re.sub(r"[\x00-\x1f\x7f]+", "", raw).strip()
     # Guard: Never treat InvenTree internal JSON barcodes or short codes as fallback MPNs
@@ -370,6 +388,9 @@ def _fallback_parse(raw: str, result: BarcodeData):
         "INV-"
     ):
         result.source = "native_internal"
+        return
+    if len(cleaned) > 80 or re.search(r"\s{2}", cleaned):
+        result.source = "unknown"  # some other code, certainly no MPN
         return
     if cleaned:
         result.mpn = cleaned
@@ -394,6 +415,9 @@ def parse_barcode(raw: str) -> BarcodeData:
 
     # Stage 2: GS-stripped heuristic
     if _try_heuristic_parse(raw, result):
+        return result
+
+    if _try_vishay_parse(raw, result):
         return result
 
     # Stage 2b: Regex
