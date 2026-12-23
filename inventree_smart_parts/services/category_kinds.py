@@ -102,6 +102,8 @@ KINDS: Dict[str, Kind] = {
     # Inductors
     "inductor": _kind(
         "",
+        "inductive component",
+        "inductive",
         "inductor",
         "coil",
         "choke",
@@ -170,6 +172,8 @@ KINDS: Dict[str, Kind] = {
     ),
     "tvs": _kind(
         "diode|protection",
+        "protection diode",
+        "~schutzdiode",
         "tvs",
         "tvs diode",
         "tvs ~diode",
@@ -188,6 +192,8 @@ KINDS: Dict[str, Kind] = {
     "transistor": _kind("discrete", "transistor", "~transistor"),
     "mosfet": _kind(
         "transistor",
+        "channel transistor",
+        "unipolar transistor",
         "mosfet",
         "fet",
         "mosfet transistor",
@@ -215,6 +221,9 @@ KINDS: Dict[str, Kind] = {
     # Integrated circuits
     "ic": _kind(
         "",
+        "digital potentiometer",
+        "filter ic",
+        "filter integrated circuit",
         "ic",
         "integrated circuit",
         "~integriert ~schaltung",
@@ -336,6 +345,7 @@ KINDS: Dict[str, Kind] = {
     ),
     "adc": _kind(
         "data_converter",
+        "adc converter",
         "adc",
         "analog digital converter",
         "analog digital converter adc",
@@ -344,6 +354,7 @@ KINDS: Dict[str, Kind] = {
     ),
     "dac": _kind(
         "data_converter",
+        "dac converter",
         "dac",
         "digital analog converter",
         "digital analog wandler",
@@ -380,7 +391,13 @@ KINDS: Dict[str, Kind] = {
         "~motortreiber",
     ),
     "gate_driver": _kind(
-        "power_management ic", "gate driver", "gate treiber", "~gatetreiber"
+        "power_management ic",
+        "mosfet driver",
+        "igbt driver",
+        "mosfet igbt driver",
+        "gate driver",
+        "gate treiber",
+        "~gatetreiber",
     ),
     "isolator": _kind(
         "interface ic",
@@ -393,6 +410,11 @@ KINDS: Dict[str, Kind] = {
     # Power
     "power_management": _kind(
         "ic",
+        "supervisor",
+        "supervisor circuit",
+        "watchdog",
+        "reset circuit",
+        "watchdog reset circuit",
         "power management",
         "power management ic",
         "pmic",
@@ -537,6 +559,7 @@ KINDS: Dict[str, Kind] = {
     "electromechanical": _kind("", "electromechanical", "~elektromechanik"),
     "switch": _kind(
         "electromechanical",
+        "microswitch",
         "switch",
         "button",
         "~schalter",
@@ -549,6 +572,9 @@ KINDS: Dict[str, Kind] = {
     ),
     "buzzer": _kind(
         "electromechanical",
+        "sounder",
+        "piezo transducer",
+        "electromagnetic sounder",
         "buzzer",
         "speaker",
         "buzzer speaker",
@@ -570,6 +596,8 @@ KINDS: Dict[str, Kind] = {
     # Everything else
     "sensor": _kind(
         "",
+        "temperature transducer",
+        "transducer",
         "sensor",
         "~sensor",
         "sensor module",
@@ -582,6 +610,7 @@ KINDS: Dict[str, Kind] = {
     ),
     "optical_sensor": _kind(
         "optoelectronics|sensor",
+        "photoelement",
         "photointerrupter",
         "photointerrupter transistor output",
         "optical interrupter",
@@ -624,6 +653,8 @@ KINDS: Dict[str, Kind] = {
 # Different ways to write the same, also for words that do not name a kind.
 # They are replaced in this order, before the text is split into words.
 SAME: List[Tuple[str, str]] = [
+    ("a d", "adc"),
+    ("d a", "dac"),
     ("ics", "ic"),
     ("aluminium", "aluminum"),
     ("surface mounted", "smd"),

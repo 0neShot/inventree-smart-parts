@@ -252,6 +252,8 @@ def _read_distributor(path: List[Words]) -> Tuple[Optional[str], FrozenSet[str]]
         parents.update(_find_kinds(path[i - 1], frozenset().union(*path[:i])))
 
     kinds = _find_kinds(path[-1], context)
+    if len(kinds) > 1:
+        kinds.pop("ic", None)  # as in "Logic integrated circuits"
     if kinds:
         best = max(
             kinds,

@@ -63,13 +63,7 @@
         "Electronics > Batteries",
         "Uncategorized"
       ],
-      "structural": [
-        "Electronics",
-        "Electronics > Passives",
-        "Electronics > Semiconductors",
-        "Electronics > Electromechanical",
-        "Mechanical"
-      ]
+      "structural": ["Electronics", "Electronics > Passives", "Electronics > Semiconductors", "Electronics > Electromechanical", "Mechanical"]
     },
     "german": {
       "categories": [
@@ -186,10 +180,7 @@
         "short": "Capacitors > Aluminium"
       },
       "names": {
-        "lcsc": [
-          "Capacitors > Aluminum Electrolytic Capacitors - Leaded",
-          "Capacitors > Aluminum Electrolytic Capacitors - SMD"
-        ],
+        "lcsc": ["Capacitors > Aluminum Electrolytic Capacitors - Leaded", "Capacitors > Aluminum Electrolytic Capacitors - SMD"],
         "digikey": ["Capacitors > Aluminum Electrolytic Capacitors"],
         "mouser": ["Aluminum Electrolytic Capacitors - Radial Leaded"]
       }
@@ -238,7 +229,8 @@
       "names": {
         "lcsc": ["Resistors > Chip Resistor - Surface Mount"],
         "digikey": ["Resistors > Chip Resistor - Surface Mount"],
-        "mouser": ["Thick Film Resistors - SMD"]
+        "mouser": ["Thick Film Resistors - SMD"],
+        "tme": ["SMD resistors"]
       }
     },
     {
@@ -250,7 +242,8 @@
       "names": {
         "lcsc": ["Resistors > Through Hole Resistors"],
         "digikey": ["Resistors > Through Hole Resistors"],
-        "mouser": ["Metal Film Resistors - Through Hole"]
+        "mouser": ["Metal Film Resistors - Through Hole"],
+        "tme": ["THT Resistors"]
       }
     },
     {
@@ -262,7 +255,8 @@
       "names": {
         "lcsc": ["Resistors > Potentiometers, Variable Resistors"],
         "digikey": ["Potentiometers, Variable Resistors > Trimmer Potentiometers"],
-        "mouser": ["Trimmer Resistors - Through Hole"]
+        "mouser": ["Trimmer Resistors - Through Hole"],
+        "tme": ["Potentiometers"]
       }
     },
     {
@@ -296,7 +290,8 @@
       },
       "names": {
         "lcsc": ["Inductors, Coils, Chokes > Inductors (SMD)"],
-        "digikey": ["Inductors, Coils, Chokes > Fixed Inductors"]
+        "digikey": ["Inductors, Coils, Chokes > Fixed Inductors"],
+        "tme": ["Inductive Components"]
       }
     },
     {
@@ -355,7 +350,8 @@
       },
       "names": {
         "lcsc": ["Diodes > Schottky Diodes"],
-        "mouser": ["Schottky Diodes & Rectifiers"]
+        "mouser": ["Schottky Diodes & Rectifiers"],
+        "tme": ["SMD Schottky diodes", "THT Schottky diodes", "Stud mounting Schottky diodes"]
       }
     },
     {
@@ -367,7 +363,8 @@
       "names": {
         "lcsc": ["Diodes > Zener Diodes"],
         "digikey": ["Discrete Semiconductor Products > Diodes > Zener > Single Zener Diodes"],
-        "mouser": ["Zener Diodes"]
+        "mouser": ["Zener Diodes"],
+        "tme": ["SMD Zener diodes", "THT Zener diodes"]
       }
     },
     {
@@ -403,7 +400,8 @@
       "names": {
         "lcsc": ["Transistors/Thyristors > MOSFETs"],
         "digikey": ["Discrete Semiconductor Products > Transistors > FETs, MOSFETs > Single FETs, MOSFETs"],
-        "mouser": ["MOSFETs"]
+        "mouser": ["MOSFETs"],
+        "tme": ["SMD N channel transistors", "Unipolar transistors"]
       }
     },
     {
@@ -426,7 +424,8 @@
       },
       "names": {
         "lcsc": ["Transistors/Thyristors > IGBT Transistors / Modules"],
-        "mouser": ["IGBTs"]
+        "mouser": ["IGBTs"],
+        "tme": ["IGBT transistors and modules", "Transistors - Unclassified"]
       }
     },
     {
@@ -438,7 +437,8 @@
       "names": {
         "lcsc": ["Embedded Processors & Controllers > Microcontrollers (MCU/MPU/SOC)"],
         "digikey": ["Integrated Circuits (ICs) > Embedded > Microcontrollers"],
-        "mouser": ["ARM Microcontrollers - MCU", "8-Bit Mikrocontroller - MCU"]
+        "mouser": ["ARM Microcontrollers - MCU", "8-Bit Mikrocontroller - MCU"],
+        "tme": ["Microcontrollers and Microprocessors", "Microcontrollers - others"]
       }
     },
     {
@@ -450,7 +450,8 @@
       "names": {
         "lcsc": ["Memory > EEPROM", "Memory > NOR FLASH", "Memory > SRAM"],
         "digikey": ["Integrated Circuits (ICs) > Memory > Memory"],
-        "mouser": ["EEPROM", "NAND-Flash"]
+        "mouser": ["EEPROM", "NAND-Flash"],
+        "tme": ["Memories - integrated circuits", "SRAM memories - integrated circuits", "EEPROM memories - integrated circuits"]
       }
     },
     {
@@ -460,17 +461,13 @@
         "short": "Integrated Circuits > Logic"
       },
       "names": {
-        "lcsc": [
-          "Logic > Logic Gates",
-          "Logic > Shift Registers",
-          "Logic > Counters, Dividers",
-          "Logic > Translators, Level Shifters"
-        ],
+        "lcsc": ["Logic > Logic Gates", "Logic > Shift Registers", "Logic > Counters, Dividers", "Logic > Translators, Level Shifters"],
         "digikey": [
           "Integrated Circuits (ICs) > Logic > Gates and Inverters",
           "Integrated Circuits (ICs) > Logic > Buffers, Drivers, Receivers, Transceivers"
         ],
-        "mouser": ["Logic Gates", "Flip Flops"]
+        "mouser": ["Logic Gates", "Flip Flops"],
+        "tme": ["Logic integrated circuits"]
       }
     },
     {
@@ -487,7 +484,8 @@
           "Interface > Ethernet Transceivers"
         ],
         "digikey": ["Integrated Circuits (ICs) > Interface > Drivers, Receivers, Transceivers"],
-        "mouser": ["CAN Interface IC"]
+        "mouser": ["CAN Interface IC"],
+        "tme": ["Interfaces - integrated circuits"]
       }
     },
     {
@@ -499,7 +497,8 @@
       "names": {
         "lcsc": ["Amplifiers/Comparators > Operational Amplifier"],
         "digikey": ["Integrated Circuits (ICs) > Linear > Amplifiers > Instrumentation, Op Amps, Buffer Amps"],
-        "mouser": ["Operational Amplifiers - Op Amps", "Operationsverstärker"]
+        "mouser": ["Operational Amplifiers - Op Amps", "Operationsverstärker"],
+        "tme": ["Operational amplifiers"]
       }
     },
     {
@@ -509,12 +508,10 @@
         "short": "Integrated Circuits"
       },
       "names": {
-        "lcsc": [
-          "Data Acquisition > Analog to Digital Converters (ADC)",
-          "Data Acquisition > Digital to Analog Converters (DAC)"
-        ],
+        "lcsc": ["Data Acquisition > Analog to Digital Converters (ADC)", "Data Acquisition > Digital to Analog Converters (DAC)"],
         "digikey": ["Integrated Circuits (ICs) > Data Acquisition > Analog to Digital Converters (ADC)"],
-        "mouser": ["Analog to Digital Converters - ADC", "Analog-in-Digital-Wandler - ADC"]
+        "mouser": ["Analog to Digital Converters - ADC", "Analog-in-Digital-Wandler - ADC"],
+        "tme": ["D/A converters - integrated circuits", "A/D converters - integrated circuits"]
       }
     },
     {
@@ -562,7 +559,8 @@
       "names": {
         "lcsc": ["Motor Driver ICs > Stepper Motor Driver"],
         "mouser": ["Motor / Bewegung / Zündungscontroller und Treiber"],
-        "digikey": ["Integrated Circuits (ICs) > Power Management (PMIC) > Motor Drivers, Controllers"]
+        "digikey": ["Integrated Circuits (ICs) > Power Management (PMIC) > Motor Drivers, Controllers"],
+        "tme": ["Motor and PWM drivers"]
       }
     },
     {
@@ -574,7 +572,8 @@
       "names": {
         "lcsc": ["Clock/Timing > Real Time Clocks", "Clock/Timing > 555 Timers / Counters"],
         "digikey": ["Integrated Circuits (ICs) > Clock/Timing > Real Time Clocks"],
-        "mouser": ["Real Time Clock"]
+        "mouser": ["Real Time Clock"],
+        "tme": ["RTC circuits"]
       }
     },
     {
@@ -586,7 +585,8 @@
       "names": {
         "lcsc": ["Optoelectronics > LED Indication - Discrete", "Optoelectronics > RGB LEDs(Built-in IC)"],
         "digikey": ["Optoelectronics > LEDs > LED Indication - Discrete"],
-        "mouser": ["Standard LEDs - SMD"]
+        "mouser": ["Standard LEDs - SMD"],
+        "tme": ["THT LEDs", "SMD LEDs", "Power LEDs", "Special effect LED's"]
       }
     },
     {
@@ -596,10 +596,7 @@
         "short": ["Integrated Circuits", null]
       },
       "names": {
-        "lcsc": [
-          "Optoisolators > Transistor, Photovoltaic Output Optoisolators",
-          "Optoisolators > Triac, SCR Output Optoisolators"
-        ],
+        "lcsc": ["Optoisolators > Transistor, Photovoltaic Output Optoisolators", "Optoisolators > Triac, SCR Output Optoisolators"],
         "digikey": ["Isolators > Optoisolators > Transistor, Photovoltaic Output Optoisolators"],
         "mouser": ["Transistor Output Optocouplers"]
       }
@@ -612,7 +609,8 @@
       },
       "names": {
         "lcsc": ["Displays > OLED Display", "Displays > LCD Screen"],
-        "mouser": ["OLED Displays & Accessories"]
+        "mouser": ["OLED Displays & Accessories"],
+        "tme": ["OLED displays", "LCD displays", "Intelligent displays modules"]
       }
     },
     {
@@ -624,7 +622,8 @@
       "names": {
         "lcsc": ["Connectors > Pin Headers"],
         "digikey": ["Connectors, Interconnects > Rectangular Connectors > Headers, Male Pins"],
-        "mouser": ["Headers & Wire Housings"]
+        "mouser": ["Headers & Wire Housings"],
+        "tme": ["Pin headers"]
       }
     },
     {
@@ -636,7 +635,8 @@
       "names": {
         "lcsc": ["Connectors > USB Connectors"],
         "digikey": ["Connectors, Interconnects > USB, DVI, HDMI Connectors"],
-        "mouser": ["USB Connectors", "USB-Stecker"]
+        "mouser": ["USB Connectors", "USB-Stecker"],
+        "tme": ["USB & IEEE1394 connectors"]
       }
     },
     {
@@ -672,7 +672,16 @@
       "names": {
         "lcsc": ["Switches > Tactile Switches"],
         "digikey": ["Switches > Tactile Switches"],
-        "mouser": ["Tactile Switches", "Wippschalter"]
+        "mouser": ["Tactile Switches", "Wippschalter"],
+        "tme": [
+          "Microswitches TACT",
+          "Rocker Switches",
+          "Dip-Switches",
+          "Slide Switches",
+          "Toggle Switches",
+          "Push Button Switches",
+          "Rotary Switches"
+        ]
       }
     },
     {
@@ -683,7 +692,8 @@
       },
       "names": {
         "digikey": ["Relays > Signal Relays, Up to 2 Amps"],
-        "mouser": ["Low Signal Relays - PCB", "Reed-Relais"]
+        "mouser": ["Low Signal Relays - PCB", "Reed-Relais"],
+        "tme": ["Miniature Electromagnetic Relays", "Power Electromagnetic Relays", "One Phase Solid State Relays"]
       }
     },
     {
@@ -747,7 +757,8 @@
           "Magnetic Sensors > Current Sensors"
         ],
         "digikey": ["Sensors, Transducers > Motion Sensors > IMUs (Inertial Measurement Units)"],
-        "mouser": ["Board Mount Temperature Sensors", "Accelerometers"]
+        "mouser": ["Board Mount Temperature Sensors", "Accelerometers"],
+        "tme": ["Temperature transducers"]
       }
     },
     {
@@ -781,7 +792,8 @@
         "short": "Integrated Circuits"
       },
       "names": {
-        "lcsc": ["Amplifiers/Comparators > Current Sense Amplifiers"]
+        "lcsc": ["Amplifiers/Comparators > Current Sense Amplifiers"],
+        "tme": ["Comparators"]
       }
     },
     {
@@ -826,15 +838,13 @@
           "Connectors > FFC, FPC (Flat Flexible) Connector Assemblies",
           "Connectors > SD Card / Memory Card Connector"
         ],
-        "mouser": ["FFC & FPC-Steckverbinder", "Steckverbinder für den Automobilbereich"]
+        "mouser": ["FFC & FPC-Steckverbinder", "Steckverbinder für den Automobilbereich"],
+        "tme": ["FFC/FPC connectors", "IDC connectors", "D-Sub connectors", "RJ connectors"]
       }
     },
     {
       "expected": {
-        "english": [
-          "Electronics > Integrated Circuits > Data Converters (ADC/DAC)",
-          "Electronics > Integrated Circuits > Clock & Timing"
-        ],
+        "english": ["Electronics > Integrated Circuits > Data Converters (ADC/DAC)", "Electronics > Integrated Circuits > Clock & Timing"],
         "german": "Elektronik > Integrierte Schaltungen",
         "short": "Integrated Circuits"
       },
@@ -849,7 +859,8 @@
         "short": ["Diodes > Standard", "Diodes"]
       },
       "names": {
-        "lcsc": ["Diodes > Diodes - General Purpose", "Diodes > Fast Recovery / High Efficiency Diodes"]
+        "lcsc": ["Diodes > Diodes - General Purpose", "Diodes > Fast Recovery / High Efficiency Diodes"],
+        "tme": ["SMD universal diodes", "THT universal diodes", "Bridge rectifiers"]
       }
     },
     {
@@ -859,15 +870,13 @@
         "short": [null, "Diodes > LED"]
       },
       "names": {
-        "lcsc": ["Displays > LED Segment Displays"]
+        "lcsc": ["Displays > LED Segment Displays"],
+        "tme": ["LED displays"]
       }
     },
     {
       "expected": {
-        "english": [
-          "Electronics > Passives > Inductors & Transformers",
-          "Electronics > Passives > Inductors & Transformers > Ferrite Beads"
-        ],
+        "english": ["Electronics > Passives > Inductors & Transformers", "Electronics > Passives > Inductors & Transformers > Ferrite Beads"],
         "german": "Elektronik > Induktivitäten",
         "short": "Inductors"
       },
@@ -940,7 +949,15 @@
         "short": ["Power Management", "Integrated Circuits"]
       },
       "names": {
-        "lcsc": ["LED Drivers > Digital Tube Drivers"]
+        "lcsc": ["LED Drivers > Digital Tube Drivers"],
+        "tme": [
+          "LED drivers",
+          "MOSFET/IGBT drivers",
+          "Drivers - integrated circuits",
+          "Power switches - integrated circuits",
+          "Supervisor circuits",
+          "Watchdog and reset circuits"
+        ]
       }
     },
     {
@@ -1005,10 +1022,8 @@
         "short": ["Integrated Circuits > Sensor", null]
       },
       "names": {
-        "lcsc": [
-          "Optoelectronics > Photointerrupters - Slot Type - Transistor Output",
-          "Optoelectronics > Reflective Optical Interrupters"
-        ]
+        "lcsc": ["Optoelectronics > Photointerrupters - Slot Type - Transistor Output", "Optoelectronics > Reflective Optical Interrupters"],
+        "tme": ["Photoelements"]
       }
     },
     {
@@ -1018,7 +1033,8 @@
         "short": [null, "Integrated Circuits"]
       },
       "names": {
-        "lcsc": ["Optoisolators > Logic Output Optoisolators"]
+        "lcsc": ["Optoisolators > Logic Output Optoisolators"],
+        "tme": ["Optocouplers"]
       }
     },
     {
@@ -1084,7 +1100,8 @@
         "short": null
       },
       "names": {
-        "lcsc": ["Resistors > Resistor Networks, Arrays"]
+        "lcsc": ["Resistors > Resistor Networks, Arrays"],
+        "tme": ["Power resistors", "Resistor networks", "Other Resistors"]
       }
     },
     {
@@ -1119,10 +1136,7 @@
     },
     {
       "expected": {
-        "english": [
-          "Electronics > Semiconductors > Transistors > Bipolar Transistors (BJT)",
-          "Electronics > Semiconductors > Transistors"
-        ],
+        "english": ["Electronics > Semiconductors > Transistors > Bipolar Transistors (BJT)", "Electronics > Semiconductors > Transistors"],
         "german": "Elektronik > Transistoren",
         "short": ["Transistors", null]
       },
@@ -1188,6 +1202,163 @@
       },
       "names": {
         "mouser": ["Thermische Schnittstellenprodukte"]
+      }
+    },
+    {
+      "expected": {
+        "english": "Electronics > Semiconductors > Transistors > Bipolar Transistors (BJT)",
+        "german": "Elektronik > Transistoren",
+        "short": ["Transistors", null]
+      },
+      "names": {
+        "tme": ["Bipolar transistors"]
+      }
+    },
+    {
+      "expected": {
+        "english": ["Electronics > Semiconductors > Transistors", "Electronics > Semiconductors > Diodes", null],
+        "german": ["Elektronik > Transistoren", "Elektronik > Dioden", null],
+        "short": ["Transistors", "Diodes", null]
+      },
+      "names": {
+        "tme": ["Thyristors", "Triacs", "Diacs"]
+      }
+    },
+    {
+      "expected": {
+        "english": ["Electronics > Semiconductors > Diodes > TVS & ESD Protection"],
+        "german": "Elektronik > Dioden",
+        "short": ["Circuit Protection > TVS"]
+      },
+      "names": {
+        "tme": ["Protection diodes"]
+      }
+    },
+    {
+      "expected": {
+        "english": ["Electronics > Optoelectronics > LEDs", "Electronics > Optoelectronics"],
+        "german": ["Elektronik > Leuchtdioden", null],
+        "short": ["Diodes > LED", null]
+      },
+      "names": {
+        "tme": ["LED Panel Mount Indicators"]
+      }
+    },
+    {
+      "expected": {
+        "english": ["Electronics > Integrated Circuits > Power Management", "Electronics > Integrated Circuits > Power Management > LDO Regulators"],
+        "german": "Elektronik > Integrierte Schaltungen > Spannungsregler",
+        "short": ["Power Management", "Power Management > LDO"]
+      },
+      "names": {
+        "tme": ["Voltage regulators - integrated circuits"]
+      }
+    },
+    {
+      "expected": {
+        "english": ["Electronics > Integrated Circuits > Interface", "Electronics > Integrated Circuits > Logic"],
+        "german": ["Elektronik > Integrierte Schaltungen", "Elektronik > Integrierte Schaltungen > Logik"],
+        "short": ["Integrated Circuits > Interface", "Integrated Circuits > Logic", "Integrated Circuits"]
+      },
+      "names": {
+        "tme": ["Analog multiplexers and switches"]
+      }
+    },
+    {
+      "expected": {
+        "english": "Electronics > Integrated Circuits",
+        "german": "Elektronik > Integrierte Schaltungen",
+        "short": "Integrated Circuits"
+      },
+      "names": {
+        "tme": [
+          "Peripheral integrated circuits",
+          "Analog and mixed integrated circuits",
+          "Integrated circuits - others",
+          "Digital potentiometers",
+          "Filters - integrated circuits",
+          "RTV - audio integrated circuits"
+        ]
+      }
+    },
+    {
+      "expected": {
+        "english": ["Electronics > Electromechanical > Fuses & Circuit Protection", "Electronics > Passives > Resistors", null],
+        "german": ["Elektronik > Widerstände", "Elektronik > Sicherungen", null],
+        "short": ["Circuit Protection", null]
+      },
+      "names": {
+        "tme": ["Varistors"]
+      }
+    },
+    {
+      "expected": {
+        "english": ["Electronics > Electromechanical > Fuses & Circuit Protection", null],
+        "german": ["Elektronik > Sicherungen", null],
+        "short": ["Circuit Protection", null]
+      },
+      "names": {
+        "tme": ["Surge arrestors"]
+      }
+    },
+    {
+      "expected": {
+        "english": "Electronics > Passives > Crystals & Oscillators",
+        "german": "Elektronik > Quarze und Oszillatoren",
+        "short": ["Crystals and Oscillators > Crystals", "Crystals and Oscillators"]
+      },
+      "names": {
+        "tme": ["Quartz crystals and filters"]
+      }
+    },
+    {
+      "expected": {
+        "english": "Electronics > RF & Wireless > Antennas",
+        "german": null,
+        "short": ["RF > Antenna"]
+      },
+      "names": {
+        "tme": ["Antennas"]
+      }
+    },
+    {
+      "expected": {
+        "english": ["Electronics > Connectors > RF Connectors", "Electronics > Connectors"],
+        "german": "Elektronik > Steckverbinder",
+        "short": ["Connectors > Coaxial", "Connectors"]
+      },
+      "names": {
+        "tme": ["BNC connectors", "TNC connectors"]
+      }
+    },
+    {
+      "expected": {
+        "english": ["Electronics > Electromechanical > Buzzers & Speakers"],
+        "german": null,
+        "short": null
+      },
+      "names": {
+        "tme": ["Speakers", "Electromagnetic Sounders with Generator", "Piezo Transducers with Generator"]
+      }
+    },
+    {
+      "expected": {
+        "english": [null, "Electronics > RF & Wireless > Wireless Modules"],
+        "german": ["Elektronik > Module", null],
+        "short": ["Modules", null]
+      },
+      "names": {
+        "tme": ["Communication modules"]
+      }
+    },
+    {
+      "expected": {
+        "english": [null],
+        "german": null,
+        "short": null
+      },
+      "names": {
+        "tme": ["Portable digital multimeters", "Knobs", "Office Equipment"]
       }
     }
   ]
