@@ -167,7 +167,8 @@ class Element14Client(BaseApiClient):
 
         best = self._find_best_match(products, mpn)
         if best is None:
-            best = products[0]
+            logger.info(f"[element14] None of the results matches MPN: {mpn}")
+            return None
 
         return self._parse_part(best, mpn)
 
@@ -255,7 +256,7 @@ class Element14Client(BaseApiClient):
                 .lower()
                 .strip()
             )
-            if mfr_pn == mpn_lower:
+            if mpn_lower in (mfr_pn, str(p.get("sku") or "").lower()):
                 return p
 
         # Contains match

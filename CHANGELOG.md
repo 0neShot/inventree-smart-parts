@@ -16,6 +16,8 @@ All notable changes to SmartParts are documented in this file.
 - The import API no longer creates a part that already exists. Without `update_existing` it answers with the action `skipped` and the existing part. (#29)
 
 ### Fixed
+- Mouser, element14 and TME give no result instead of a different part when nothing matches the search. Results are only merged if the sources found the same part; a source that found another one is marked in the dashboard. (#32)
+- Mouser prices such as 1.234,56 € are read correctly. (#33)
 - Parameters keep their unit. 100 nF became 100 F when the parameter template is in F. Parts that were imported before are not corrected. (#28)
 - "10k" and "10M" are read as resistance instead of kelvin and metres, "4m7" as milliohm, and "10 nC", "50 mS" and "2000h" are left as they are. (#28)
 - An update by batch or API adds missing parameters and no longer replaces existing values or the image. In the editor, values that differ stay marked after the category is set. (#30)

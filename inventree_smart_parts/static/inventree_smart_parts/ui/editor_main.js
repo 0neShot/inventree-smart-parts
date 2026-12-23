@@ -112,7 +112,7 @@ function renderEditor(data, existing) {
     const src = data.sources[s];
     if (!src) return;
     srcBadges += src.error
-      ? `<span class="sp-badge sp-badge-error">${s}: ✗</span> `
+      ? `<span class="sp-badge sp-badge-error" title="${escHtml(src.error)}">${s}: ✗</span> `
       : `<span class="sp-badge sp-badge-new">${s}: ✓</span> `;
   });
 

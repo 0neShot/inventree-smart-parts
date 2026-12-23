@@ -163,8 +163,7 @@ class TMEClient(BaseApiClient):
             return None
 
         # Find the best matching symbol
-        best = _find_best_symbol(product_list, mpn)
-        return best or product_list[0]
+        return _find_best_symbol(product_list, mpn)
 
     def _get_prices(self, symbols: List[str]) -> Dict[str, Any]:
         """Call /products/data for a list of TME symbols."""
@@ -325,9 +324,14 @@ class TMEClient(BaseApiClient):
         """Assemble a PartData object from the raw TME v2 sub-call responses."""
         symbol_name = symbol.get("symbol", "")
 
-        # Select best MPN from manufacturer_symbols list
-        mfr_symbols = symbol.get("manufacturer_symbols", [])
-        mpn_result = mfr_symbols[0] if mfr_symbols else symbol_name
+        # A product can have several MPNs, take the one that was searched
+        wanted = mpn.lower().strip()
+        mfr_symbols = symbol.get("manufacturer_symbols") or [symbol_name]
+        mpn_result = (
+            next((s for s in mfr_symbols if s.lower().strip() == wanted), None)
+            or next((s for s in mfr_symbols if wanted in s.lower()), None)
+            or mfr_symbols[0]
+        )
 
         manufacturer = symbol.get("manufacturer", {}).get("name", "")
         description = symbol.get("description", "")

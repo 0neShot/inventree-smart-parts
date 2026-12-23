@@ -207,3 +207,18 @@ class ImportTest(SmartPartsTestCase):
             row = _process_single_row({"mpn": "C7950"}, 1, self.plugin)
 
         self.assertEqual((row.status, row.part_id), ("duplicate", part.pk))
+
+    def test_another_part_is_not_merged(self):
+        other = found("LM358P")
+        other.source = "mouser"
+        with patch(
+            "inventree_smart_parts.views._run_all_api_searches",
+            return_value=([found("LM358"), other], {"lcsc": {}, "mouser": {}}),
+        ):
+            answer = self.client.post(
+                f"{URL}api/v1/import/",
+                json.dumps({"mpn": "LM358"}),
+                content_type="application/json",
+            ).json()
+
+        self.assertEqual(answer["sources_found"], ["lcsc"])

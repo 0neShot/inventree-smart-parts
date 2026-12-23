@@ -429,6 +429,26 @@ def _run_all_api_searches(plugin, mpn: str):
     return api_results, results
 
 
+def _merge_results(plugin, mpn: str, api_results: list, results: dict):
+    """
+    Merge the results for one part.
+
+    Sources that found another part are left out. In ``results`` they get an error
+    instead of the data, so nothing of the other part is shown or saved.
+    """
+    from .services.data_merger import merge_part_data, split_by_part
+
+    priority_str = (
+        plugin.get_setting("API_PRIORITY") or "mouser,digikey,element14,tme,lcsc"
+    )
+    priority_order = [p.strip() for p in priority_str.split(",") if p.strip()]
+    same, others = split_by_part(api_results, mpn, priority_order)
+    for other in others:
+        results[other.source] = {"error": f"found another part: {other.mpn}"}
+    api_results[:] = same
+    return merge_part_data(same, priority_order)
+
+
 # ═══════════════════════════════════════════════════════════════════
 #  MPN Search
 # ═══════════════════════════════════════════════════════════════════
@@ -460,7 +480,6 @@ def api_search(request):
 
     _log_activity("INFO", f"Searching for MPN: {mpn}")
 
-    from .services.data_merger import merge_part_data
     from .services.duplicate_checker import check_duplicate
     from .services.category_mapper import (
         fuzzy_match_category,
@@ -470,11 +489,7 @@ def api_search(request):
     api_results, results = _run_all_api_searches(plugin, mpn)
 
     # Merge
-    priority_str = (
-        plugin.get_setting("API_PRIORITY") or "mouser,digikey,element14,tme,lcsc"
-    )
-    priority_order = [p.strip() for p in priority_str.split(",") if p.strip()]
-    merged = merge_part_data(api_results, priority_order)
+    merged = _merge_results(plugin, mpn, api_results, results)
 
     logger.debug(
         f"Search '{mpn}': {len(api_results)} API result(s), "
@@ -1756,13 +1771,7 @@ def api_v1_import(request):
     api_results, results_dict = _run_all_api_searches(plugin, mpn)
 
     # ── Merge ───────────────────────────────────────────────────────
-    from .services.data_merger import merge_part_data
-
-    priority_str = (
-        plugin.get_setting("API_PRIORITY") or "mouser,digikey,element14,tme,lcsc"
-    )
-    priority_order = [p.strip() for p in priority_str.split(",") if p.strip()]
-    merged = merge_part_data(api_results, priority_order)
+    merged = _merge_results(plugin, mpn, api_results, results_dict)
 
     # ── Category mapping ────────────────────────────────────────────
     category_match = None
