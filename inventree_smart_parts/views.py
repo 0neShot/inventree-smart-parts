@@ -30,12 +30,18 @@ def _is_useless_param_value(value: str) -> bool:
 
 # ── Persistent Activity Logger ──────────────────────────────────────────────
 from .services import mapping_store
-from .services.activity_logger import log_activity, get_logs, get_recent
+from .services.activity_logger import (
+    count_logs,
+    get_logs,
+    get_recent,
+    log_activity,
+    source_of,
+)
 
 
-# Backward-compat shim for any code that still calls _log_activity
-def _log_activity(level: str, message: str, details: str = ""):
-    log_activity(level, message, details)
+def _log_activity(request, level: str, message: str, details: str = ""):
+    """Log what the user of the request did."""
+    log_activity(level, message, details, request.user, source_of(request))
 
 
 def _get_plugin():
@@ -474,7 +480,7 @@ def api_search(request):
     if not plugin:
         return JsonResponse({"error": "Plugin not loaded"}, status=500)
 
-    _log_activity("INFO", f"Searching for MPN: {mpn}")
+    _log_activity(request, "INFO", f"Searching for MPN: {mpn}")
 
     from .services.duplicate_checker import check_duplicate
     from .services.category_mapper import (
@@ -600,6 +606,7 @@ def api_search(request):
     }
 
     _log_activity(
+        request,
         "INFO",
         f"Search complete for {mpn}",
         f"{len(api_results)} source(s) returned data",
@@ -734,9 +741,10 @@ def create_part(request):
     )
 
     _log_activity(
+        request,
         "INFO" if result.success else "ERROR",
         (
-            f"Part {result.action} by {request.user}: {result.part_name}"
+            f"Part {result.action}: {result.part_name}"
             if result.success
             else f"Part creation failed for {part_data.mpn}"
         ),
@@ -794,8 +802,9 @@ def create_part(request):
             user=request.user,
         )
         _log_activity(
+            request,
             "INFO" if stock_result["success"] else "WARNING",
-            f"Stock receive by {request.user}: {stock_qty} x {result.part_name}",
+            f"Stock received: {stock_qty} x {result.part_name}",
             stock_result["message"],
         )
 
@@ -816,6 +825,7 @@ def create_part(request):
             request=request,
         )
         _log_activity(
+            request,
             "INFO" if label_result["success"] else "WARNING",
             f'Label print for StockItem {stock_result["stock_id"]}',
             label_result["message"],
@@ -1018,8 +1028,9 @@ def batch_upload(request):
             assembly_category_id = None
 
         _log_activity(
+            request,
             "INFO",
-            f"Batch upload by {request.user}: {len(rows)} rows from {uploaded_file.name}"
+            f"Batch upload: {len(rows)} rows from {uploaded_file.name}"
             + (f'; assembly="{assembly_name}"' if assembly_name else "")
             + (" [reviewed]" if reviewed_rows_raw else ""),
         )
@@ -1190,6 +1201,7 @@ def test_connection(request, provider: str):
     result = client.test_connection()
 
     _log_activity(
+        request,
         "INFO" if result["success"] else "WARNING",
         f'Connection test [{provider}]: {"OK" if result["success"] else "FAILED"}',
         result["message"],
@@ -1326,23 +1338,25 @@ def api_logs(request):
     level_filter = request.GET.get("level", "") or None
     limit = min(int(request.GET.get("limit", 200)), 1000)
 
-    logs = get_logs(level_filter=level_filter, limit=limit)
-    total = len(get_logs(limit=10000))  # Count without limit for the UI badge
+    user = request.GET.get("user", "").strip()
 
-    return JsonResponse({"logs": logs, "total": total})
+    logs = get_logs(level_filter=level_filter, limit=limit, user=user)
+    return JsonResponse({"logs": logs, "total": count_logs()})
 
 
 @browser_or_token
 def api_logs_clear(request):
-    """AJAX: Clear all activity logs (POST only)."""
+    """AJAX: Clear all activity logs (POST only). Only for administrators."""
     if request.method != "POST":
         return JsonResponse({"error": "POST required"}, status=405)
-    denied = _check_perm(request, "part.change_part")
-    if denied:
-        return denied
+    if not (request.user.is_staff or request.user.is_superuser):
+        return JsonResponse(
+            {"error": "Only administrators can clear the log"}, status=403
+        )
     from .services.activity_logger import clear_logs
 
     clear_logs()
+    _log_activity(request, "WARNING", "Activity log cleared")
     return JsonResponse({"success": True, "message": "All logs cleared."})
 
 
@@ -1415,6 +1429,12 @@ def _mapping_list_api(request, name: str, perm: str):
 
         try:
             mapping_store.save(name, entries)
+            _log_activity(
+                request,
+                "INFO",
+                f"Mapping list saved: {name}",
+                f"{len(entries)} entries",
+            )
             return JsonResponse({"success": True, "value": raw})
         except Exception as e:
             logger.error(f"Failed to save {name}: {e}", exc_info=True)
@@ -1540,6 +1560,8 @@ def api_create_stock(request):
             {"error": "part_id and quantity > 0 are required"}, status=400
         )
 
+    from part.models import Part
+
     from .services.stock_manager import create_stock_item
 
     result = create_stock_item(
@@ -1549,6 +1571,13 @@ def api_create_stock(request):
         batch=body.get("batch", ""),
         delete_on_deplete=bool(body.get("delete_on_deplete", True)),
         user=request.user,
+    )
+    part = Part.objects.filter(pk=part_id).first()
+    _log_activity(
+        request,
+        "INFO" if result["success"] else "WARNING",
+        f"Stock received: {quantity} x {part.name if part else f'part {part_id}'}",
+        result["message"],
     )
     return JsonResponse(result, status=200 if result["success"] else 400)
 
@@ -1592,6 +1621,12 @@ def api_print_label(request):
         template_id=int(template_id),
         plugin_slug=plugin_slug,
         request=request,
+    )
+    _log_activity(
+        request,
+        "INFO" if result["success"] else "WARNING",
+        f"Label print for StockItem {stock_item_id}",
+        result["message"],
     )
     status_code = 200 if result["success"] else 500
     return JsonResponse(result, status=status_code)
@@ -1820,8 +1855,9 @@ def api_v1_import(request):
 
     # ── Distributor queries ─────────────────────────────────────────
     _log_activity(
+        request,
         "INFO",
-        f"[API v1] MPN lookup: {mpn} (auto_create={auto_create}, dry_run={dry_run})",
+        f"MPN lookup: {mpn} (auto_create={auto_create}, dry_run={dry_run})",
     )
     api_results, results_dict = _run_all_api_searches(plugin, mpn)
 
@@ -1946,8 +1982,9 @@ def api_v1_import(request):
         response["_dropped_parameters"] = creation_result.dropped_parameters
 
         _log_activity(
+            request,
             "INFO" if creation_result.success else "ERROR",
-            f"[API v1] Part {creation_result.action} by {request.user}: {creation_result.part_name or mpn}",
+            f"Part {creation_result.action}: {creation_result.part_name or mpn}",
             creation_result.message,
         )
 
@@ -2051,7 +2088,7 @@ def api_v1_raw_lookup(request):
         return JsonResponse({"error": "Plugin not loaded"}, status=500)
 
     # ── Query all enabled distributors ───────────────────────────────
-    _log_activity("INFO", f"[API v1] Raw lookup: {mpn}")
+    _log_activity(request, "INFO", f"Raw lookup: {mpn}")
     _api_results, results_dict = _run_all_api_searches(plugin, mpn)
 
     # ── Ensure all 5 known sources are present in the response ───────

@@ -236,7 +236,8 @@
       <div class="sp-log-item">
         <span class="sp-log-time">{{ log.timestamp|truncatechars:19 }}</span>
         <span class="sp-badge {% if log.level == 'ERROR' %}sp-badge-error{% elif log.level == 'WARNING' %}sp-badge-warn{% else %}sp-badge-info{% endif %}">{{ log.level }}</span>
-        <span>{{ log.message }}</span>
+        <span>{{ log.message }}{% if log.user %}
+          <span style="color:var(--sp-text-muted);white-space:nowrap">— {{ log.user }}{% if log.source %} · {{ log.source }}{% endif %}</span>{% endif %}</span>
       </div>
       {% empty %}
       <p style="color:var(--sp-text-muted);font-size:.9rem">No activity yet. Try searching for a part!</p>

@@ -201,8 +201,8 @@ class SmartPartsPlugin(
         },
         "LOG_RETENTION_DAYS": {
             "name": "Log Retention (days)",
-            "description": "Number of days to keep plugin activity logs",
-            "default": 30,
+            "description": "Number of days to keep plugin activity logs (0 = forever)",
+            "default": 365,
             "validator": int,
         },
         # ── Parameter Filtering ──
