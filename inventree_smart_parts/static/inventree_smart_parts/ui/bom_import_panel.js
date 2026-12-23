@@ -12,6 +12,14 @@ const PLUGIN = '/plugin/smartparts';
 // What is shown of long lists
 const MAX_REFERENCES = 12;
 
+const COLUMNS = {
+    mpn: 'MPN',
+    manufacturer: 'Manufacturer',
+    references: 'Designator',
+    amount: 'Quantity',
+    description: 'Description',
+};
+
 export function renderBomImportPanel(target, context) {
     if (!target || !context?.id) return;
     openPanel(target, context.id, (show) => start(context, show));
@@ -19,6 +27,9 @@ export function renderBomImportPanel(target, context) {
 
 function start(context, showNode) {
     const failed = new Map(); // MPN -> why its part was not created
+    const edits = {}; // number of a row in the file -> { mpn, manufacturer }
+    let columns = {}; // chosen by the user instead of the recognised ones
+    let editing = null; // number of the first row of the line, and what was typed
     let file = null;
     let state = null;
     let message = '';
@@ -45,6 +56,8 @@ function start(context, showNode) {
         const form = new FormData();
         form.append('action', action);
         form.append('file', file);
+        form.append('columns', JSON.stringify(columns));
+        form.append('edits', JSON.stringify(edits));
         const answer = await request(`${PLUGIN}/api/v1/bom-import/${context.id}/`, form);
         state = answer;
         return answer;
@@ -53,8 +66,28 @@ function start(context, showNode) {
     async function choose(chosen) {
         file = chosen;
         state = null;
+        editing = null;
+        columns = {};
+        for (const row of Object.keys(edits)) delete edits[row];
         failed.clear();
         if (file) await send('check');
+    }
+
+    async function chooseColumn(key, header) {
+        const before = columns;
+        columns = { ...columns, [key]: header };
+        try {
+            await send('check');
+        } catch (error) {
+            columns = before;
+            throw error;
+        }
+    }
+
+    async function correct(row, { mpn, manufacturer }) {
+        for (const number of row.rows) edits[number] = { mpn, manufacturer };
+        editing = null;
+        await send('check');
     }
 
     async function create() {
@@ -96,7 +129,7 @@ function start(context, showNode) {
         const root = element('div');
         root.style.cssText = 'padding:16px;line-height:1.5;overflow-wrap:anywhere';
         root.append(
-            element('p', 'Choose a BOM from Altium or another program (.csv or .xlsx). It needs a column with the MPN, and designators or quantities.'),
+            element('p', 'Choose a BOM from Altium or another program (.csv or .xlsx). You can check and correct what was read before anything is created.'),
             fileField()
         );
         const status = message || (busy ? 'Reading the file\u2026' : '');
@@ -107,7 +140,7 @@ function start(context, showNode) {
             root.append(line);
         }
         if (state) showState(root);
-        if (busy) for (const item of root.querySelectorAll('button')) item.disabled = true;
+        if (busy) for (const item of root.querySelectorAll('button, select, input')) item.disabled = true;
         showNode(root);
     }
 
@@ -127,6 +160,11 @@ function start(context, showNode) {
 
     function showState(root) {
         const rows = state.rows;
+        root.append(columnFields());
+        if (!rows.some((row) => row.mpn)) {
+            root.append(element('p', 'No MPN was found. Please choose the column that has it.'));
+        }
+        if (!rows.length) return;
         const missing = rows.filter((row) => row.status === 'missing');
         const known = rows.filter((row) => row.status === 'found').length;
         root.append(element('p', `${known} of ${count(rows.length, 'line')} belong to a part in InvenTree.`));
@@ -144,45 +182,126 @@ function start(context, showNode) {
         }
         root.append(buttons);
 
-        const remarks = rows.map((row) => [row, remarkOf(row)]).filter(([, remark]) => remark);
-        if (remarks.length) root.append(list(remarks));
+        const lines = rows.map((row) => [row, remarkOf(row)]);
+        showLines(root, 'Please check', lines.filter(([row]) => needsCheck(row)));
+        showLines(root, 'Not in InvenTree yet', lines.filter(([row]) => !needsCheck(row) && row.status === 'missing'));
+        showLines(root, 'In InvenTree', lines.filter(([row]) => !needsCheck(row) && row.status === 'found'));
         if (state.skipped) {
             root.append(element('p', `${count(state.skipped, 'row')} without MPN and designator left out, such as the bare board.`));
         }
     }
 
+    /** Which column of the file is used for what. */
+    function columnFields() {
+        const root = element('div');
+        root.style.cssText =
+            'display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px 12px;align-items:end;margin-bottom:12px';
+        for (const [key, name] of Object.entries(COLUMNS)) {
+            const select = element('select');
+            select.append(new Option('Not in the file', ''));
+            for (const header of state.headers) select.append(new Option(header, header));
+            select.value = state.columns[key];
+            select.addEventListener('change', () => run(() => chooseColumn(key, select.value)));
+            root.append(field(`Column for ${name}`, select));
+        }
+        return root;
+    }
+
+    function field(name, input) {
+        const root = element('label', name);
+        root.style.cssText = 'display:block;min-width:0;font-size:0.875em';
+        input.style.cssText =
+            'display:block;box-sizing:border-box;width:100%;padding:6px 8px;border-radius:4px;' +
+            'font:inherit;font-size:1rem;color:inherit;background:var(--mantine-color-body,transparent);' +
+            'border:1px solid var(--mantine-color-default-border,#ccc)';
+        root.append(input);
+        return root;
+    }
+
+    function needsCheck(row) {
+        return Boolean(
+            row.doubt || row.other_manufacturer || row.in_bom ||
+            !['found', 'missing'].includes(row.status) || failed.has(row.mpn.toLowerCase())
+        );
+    }
+
+    function showLines(root, title, lines) {
+        if (!lines.length) return;
+        const heading = element('h4', `${title} (${lines.length})`);
+        heading.style.margin = '16px 0 8px';
+        root.append(heading, list(lines));
+    }
+
     /** What the user should know about a line, or nothing. */
     function remarkOf(row) {
-        if (row.status === 'missing') {
-            return failed.get(row.mpn.toLowerCase()) || 'Not in InvenTree yet';
+        const remarks = row.doubt ? [row.doubt] : [];
+        if (row.status === 'missing') remarks.push(failed.get(row.mpn.toLowerCase()));
+        if (row.status === 'ambiguous') remarks.push('Several parts have this MPN. Pick one in the import.');
+        if (row.status === 'no_mpn') {
+            remarks.push('No MPN. Enter it here, pick the part in the import, or delete the row there.');
         }
-        if (row.status === 'ambiguous') return 'Several parts have this MPN. Pick one in the import.';
-        if (row.status === 'no_mpn') return 'No MPN. Pick the part in the import, or delete the row there.';
-        const remarks = [];
         if (row.other_manufacturer) {
             remarks.push(`The file says ${row.manufacturer}, the part is from ${row.other_manufacturer}.`);
         }
         if (row.in_bom) remarks.push('Already in this BOM. The import would add it again.');
-        return remarks.join(' ');
+        return remarks.filter(Boolean).join(' ');
     }
 
     /** One block per line. Its two halves stand below each other if space is short. */
-    function list(remarks) {
+    function list(lines) {
         const root = element('ul');
         root.style.cssText = 'list-style:none;margin:0 0 12px;padding:0';
-        for (const [row, remark] of remarks) {
+        for (const [row, remark] of lines) {
             const item = element('li');
             item.style.cssText =
                 'display:flex;flex-wrap:wrap;gap:4px 24px;padding:10px 0;' +
                 'border-top:1px solid var(--mantine-color-default-border,#ccc)';
             const line = lineOf(row);
-            const text = element('div', remark);
+            const text = element('div');
+            if (remark) text.append(element('div', remark));
+            text.append(editing?.row === row.rows[0] ? editor(row) : changeButton(row));
             line.style.cssText = 'flex:1 1 280px;min-width:0';
             text.style.cssText = 'flex:1 1 280px;min-width:0';
             item.append(line, text);
             root.append(item);
         }
         return root;
+    }
+
+    function changeButton(row) {
+        const item = button('Change', false, () => {
+            editing = { row: row.rows[0], mpn: row.mpn, manufacturer: row.manufacturer };
+            show();
+        });
+        item.style.padding = '2px 10px';
+        item.setAttribute('aria-label', `Change ${row.mpn || row.description || 'this line'}`);
+        return item;
+    }
+
+    function editor(row) {
+        const form = element('form');
+        form.style.cssText = 'display:grid;gap:8px;margin-top:4px';
+        for (const key of ['mpn', 'manufacturer']) {
+            const input = element('input');
+            input.value = editing[key];
+            // The panel can be drawn again while someone types
+            input.addEventListener('input', () => (editing[key] = input.value));
+            form.append(field(COLUMNS[key], input));
+        }
+        const buttons = element('div');
+        buttons.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap';
+        const apply = button('Apply', true, () => {});
+        apply.type = 'submit';
+        buttons.append(apply, button('Cancel', false, () => {
+            editing = null;
+            show();
+        }));
+        form.append(buttons);
+        form.addEventListener('submit', (event) => {
+            event.preventDefault();
+            run(() => correct(row, editing));
+        });
+        return form;
     }
 
     function lineOf(row) {
@@ -193,6 +312,13 @@ function start(context, showNode) {
         root.append(name);
         const shown = row.references.slice(0, MAX_REFERENCES).join(', ');
         const more = row.references.length - MAX_REFERENCES;
+        if (row.manufacturer) root.append(element('div', row.manufacturer));
+        if (row.mpn && row.description) {
+            const description = element('div', row.description);
+            description.title = row.description;
+            description.style.cssText = 'opacity:.7;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+            root.append(description);
+        }
         const details = [`${row.amount}\u00d7`, more > 0 ? `${shown} and ${more} more` : shown];
         const line = element('div', details.filter(Boolean).join(' '));
         line.title = row.references.join(', ');

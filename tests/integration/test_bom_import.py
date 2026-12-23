@@ -24,13 +24,25 @@ Timer,555,U2,1,TI,NE555
 """
 
 
+# As Altium writes it if the library has manufacturer and MPN in one field
+COMBINED = """,Name,Description,Designator,Part Number,Qty
+,79523141,Holder,BT1,Wurth Electronics 79523141,1
+,C0805C106J8RACAUTO,Capacitor,C1,Yageo Group C0805C106J8RACAUTO,1
+,BAT43WS-7-F,Diode,D8,Diodes Inc. BAT43WS-7-F,1
+,TFCR0603-10W-E-1001FT-1K,Resistor,"R0, R1","Venkel TFCR0603-10W-E-1001FT-1K, ",2
+,CD74HC4017M96,Counter,U2,Texas Instruments (TI) CD74HC4017M96,1
+,3314G-1-104E,Trimmer,VR1,,1
+"""
+
+
 class ReadTest(CreateTestCase):
     def read(self, text, name="bom.csv", encoding="utf-8"):
-        lines, _ = bom_file.read(name, text.encode(encoding))
+        lines = bom_file.read(name, text.encode(encoding)).lines
         return [(item.mpn, item.amount, item.references) for item in lines]
 
     def test_altium(self):
-        lines, skipped = bom_file.read("bom.csv", ALTIUM.encode())
+        bom = bom_file.read("bom.csv", ALTIUM.encode())
+        lines = bom.lines
 
         self.assertEqual(
             [(item.mpn, item.manufacturer, item.description) for item in lines],
@@ -42,7 +54,7 @@ class ReadTest(CreateTestCase):
             ],
         )
         self.assertEqual(lines[0].references, ["C1", "C2"])
-        self.assertEqual(skipped, 1)  # the bare board
+        self.assertEqual(bom.skipped, 1)  # the bare board
 
     def test_separators_and_encodings(self):
         text = "Designator;MPN;Description\nR1;ABC;10 kΩ ± 1 %\n"
@@ -75,7 +87,7 @@ class ReadTest(CreateTestCase):
         file = io.BytesIO()
         workbook.save(file)
 
-        lines, _ = bom_file.read("bom.xlsx", file.getvalue())
+        lines = bom_file.read("bom.xlsx", file.getvalue()).lines
         self.assertEqual(
             (lines[0].mpn, lines[0].manufacturer, lines[0].amount),
             ("GRM155", "Murata", "1"),
@@ -85,10 +97,61 @@ class ReadTest(CreateTestCase):
         for name, content in (
             ("bom.pdf", b""),
             ("bom.xlsx", b"no excel"),
-            ("bom.csv", b"Comment,Designator\n100nF,C1\n"),
+            ("bom.csv", b"only text\nand more\n"),
         ):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 bom_file.read(name, content)
+
+
+    def parts(self, text, **options):
+        lines = bom_file.read("bom.csv", text.encode(), **options).lines
+        return [(item.mpn, item.manufacturer, bool(item.doubt)) for item in lines]
+
+    def test_another_column_proves_the_mpn(self):
+        self.assertEqual(
+            self.parts(COMBINED),
+            [
+                ("79523141", "Wurth Electronics", False),
+                ("C0805C106J8RACAUTO", "Yageo Group", False),
+                ("BAT43WS-7-F", "Diodes Inc.", False),
+                ("TFCR0603-10W-E-1001FT-1K", "Venkel", False),
+                ("CD74HC4017M96", "Texas Instruments", False),
+                ("3314G-1-104E", "", True),  # its part number is empty
+            ],
+        )
+
+    def test_without_proof_the_line_is_in_doubt(self):
+        text = "Part Number,Designator\n{},R1\n"
+        for value, expected in (
+            ("Venkel TFCR0603", ("TFCR0603", "Venkel", True)),
+            ("Texas Instruments (TI) NE555", ("NE555", "Texas Instruments", True)),
+            ("NE555", ("NE555", "", False)),
+            ("43045 0412", ("43045 0412", "", False)),
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(self.parts(text.format(value)), [expected])
+
+    def test_choose_a_column(self):
+        text = "Bestellnummer,Bauteil\nNE555,U1\n"
+        bom = bom_file.read("bom.csv", text.encode())
+        self.assertEqual((bom.headers, bom.lines), (["Bestellnummer", "Bauteil"], []))
+
+        columns = {"mpn": "Bestellnummer", "references": "Bauteil"}
+        bom = bom_file.read("bom.csv", text.encode(), columns)
+        self.assertEqual((bom.lines[0].mpn, bom.lines[0].references), ("NE555", ["U1"]))
+        with self.assertRaises(ValueError):
+            bom_file.read("bom.csv", text.encode(), {"mpn": "Other"})
+
+    def test_columns_with_the_same_name(self):
+        text = "MPN,Designator,MPN\nA1,R1,B2\n"
+        self.assertEqual(self.parts(text)[0][0], "A1")
+        self.assertEqual(self.parts(text, columns={"mpn": "MPN (2)"})[0][0], "B2")
+
+    def test_correct_a_line(self):
+        edits = {"6": {"mpn": "3314G-1-104E", "manufacturer": "Bourns"}}
+        self.assertEqual(
+            self.parts(COMBINED, edits=edits)[-1], ("3314G-1-104E", "Bourns", False)
+        )
 
 
 class BomImportTest(CreateTestCase):
@@ -104,12 +167,13 @@ class BomImportTest(CreateTestCase):
         self.search.search.return_value = []
         self.addCleanup(client.stop)
 
-    def send(self, action="check", text=ALTIUM, status=200):
+    def send(self, action="check", text=ALTIUM, status=200, **options):
         response = self.client.post(
             f"{URL}api/v1/bom-import/{self.board.pk}/",
             {
                 "action": action,
                 "file": SimpleUploadedFile("bom.csv", text.encode()),
+                **{name: json.dumps(value) for name, value in options.items()},
             },
         )
         self.assertEqual(response.status_code, status, response.content)
@@ -205,6 +269,33 @@ class BomImportTest(CreateTestCase):
         for body in ({}, {"text": "Comment\n1\n"}):
             answer = self.post(f"api/v1/bom-import/{self.board.pk}/", body)
             self.assertEqual(answer.status_code, 400)
+
+    def test_corrections_reach_the_created_part(self):
+        text = "Value,Designator\nwrong,U1\n"
+        options = {
+            "columns": {"mpn": "Value"},
+            "edits": {"1": {"mpn": "NE555", "manufacturer": ""}},
+        }
+        self.assertEqual(self.send(text=text)["rows"][0]["status"], "no_mpn")
+        self.send("create", text, **options)
+        self.run_worker()
+        self.assertTrue(Part.objects.filter(name="NE555").exists())
+        self.assertFalse(Part.objects.filter(name="wrong").exists())
+
+    def test_bad_options(self):
+        self.send(status=400, columns={"mpn": "Unknown"})
+        self.send(status=400, columns=["mpn"])
+        self.send(status=400, edits={"1": "NE555"})
+
+    def test_a_distributor_without_keys_is_not_an_error(self):
+        self.plugin.set_setting("TME_ENABLED", True)
+        self.search.search_by_mpn.side_effect = lambda mpn: None
+        job = self.send("create")["job"]
+        self.run_worker()
+        errors = self.job(job)["errors"]
+        self.assertEqual(
+            {item["error"] for item in errors}, {"No results from any distributor"}
+        )
 
     def test_nothing_to_create(self):
         self.send("create", "MPN,Quantity\nLM358,1\n", status=400)

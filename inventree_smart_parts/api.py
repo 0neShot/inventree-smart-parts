@@ -201,10 +201,22 @@ class FindSuppliers(APIView):
         return registry.get_plugin("smartparts")
 
 
+def _texts():
+    return serializers.DictField(child=serializers.CharField(allow_blank=True))
+
+
 class BomImportRequest(serializers.Serializer):
     action = serializers.ChoiceField(["check", "create", "open"], default="check")
     file = serializers.FileField(required=False)
     text = serializers.CharField(required=False)
+    columns = serializers.JSONField(required=False)
+    edits = serializers.JSONField(required=False)
+
+    def validate_columns(self, value):
+        return _texts().run_validation(value)
+
+    def validate_edits(self, value):
+        return serializers.DictField(child=_texts()).run_validation(value)
 
     def validate(self, data):
         if ("file" in data) == ("text" in data):
@@ -219,6 +231,11 @@ class BomImport(APIView):
     "action": "check" finds the parts and changes nothing. "create" lets a batch
     create the missing ones, see batch/status/<job>/. "open" starts a session of
     InvenTree's importer, in which the user checks and imports the rows.
+
+    The answer says which columns were used. "columns" chooses others, for example
+    {"mpn": "Value"}, with "" for none. "edits" corrects lines by the numbers in their
+    "rows", for example {"3": {"mpn": "LM358", "manufacturer": "TI"}}. A line with a
+    "doubt" should be checked. Send both again with every action.
     """
 
     role_required = "bom"
@@ -233,16 +250,25 @@ class BomImport(APIView):
         file = options.get("file")
         name = file.name if file else "bom.csv"
         try:
-            lines, skipped = bom_file.read(
-                name, file.read() if file else options["text"].encode()
+            bom = bom_file.read(
+                name,
+                file.read() if file else options["text"].encode(),
+                options.get("columns"),
+                options.get("edits"),
             )
         except ValueError as e:
             raise ValidationError({"detail": str(e)}) from None
-        if not lines:
+        # To check, the columns are enough: the user may have to choose others
+        if not bom.lines and options["action"] != "check":
             raise ValidationError({"detail": "The file has no components"})
 
-        matches = bom_import.match(assembly, lines)
-        answer = {"rows": [self._row(item) for item in matches], "skipped": skipped}
+        matches = bom_import.match(assembly, bom.lines)
+        answer = {
+            "headers": bom.headers,
+            "columns": bom.columns,
+            "rows": [self._row(item) for item in matches],
+            "skipped": bom.skipped,
+        }
         if options["action"] == "create":
             answer["job"] = self._create(request, matches, name)
         elif options["action"] == "open":
@@ -277,6 +303,8 @@ class BomImport(APIView):
             "description": item.line.description,
             "amount": item.line.amount,
             "references": item.line.references,
+            "rows": item.line.rows,
+            "doubt": item.line.doubt,
             "status": item.status,
             "part": item.part.pk if item.part else None,
             "part_name": item.part.full_name if item.part else "",

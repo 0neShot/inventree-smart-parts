@@ -4,6 +4,10 @@ Reads the lines of a BOM file, for example from Altium.
 A line is a component of the board. Lines without an MPN are kept, because someone
 has to decide what they are. Only MPN, designator and description are needed, the
 distributors know the rest.
+
+Every program names its columns differently. What is read here is a suggestion: the
+user sees it, and can choose other columns or correct a line. A line says so in
+`doubt` if its MPN is not simply what the file says.
 """
 
 import csv
@@ -15,11 +19,15 @@ from ..batch.altium_parser import (
     _JUNK_VALUES,
     _build_column_map,
     _clean,
+    _is_name,
+    clean_manufacturer,
     extract_manufacturer_and_mpn,
 )
 
 # Some templates have a title block above the header
 MAX_HEADER_ROW = 30
+
+FIELDS = ("mpn", "manufacturer", "references", "amount", "description")
 
 
 @dataclass
@@ -29,11 +37,25 @@ class Line:
     description: str = ""
     amount: str = ""  # as in the file if it is not a number, such as "10 cm"
     references: list = field(default_factory=list)
+    rows: list = field(default_factory=list)  # their numbers, to correct them
+    doubt: str = ""
 
 
-def read(name: str, content: bytes) -> tuple:
+@dataclass
+class Bom:
+    headers: list
+    columns: dict  # {one of FIELDS: header, or "" if there is none}
+    lines: list
+    skipped: int  # rows that are no component
+
+
+def read(name: str, content: bytes, columns: dict = None, edits: dict = None) -> Bom:
     """
-    Return the lines of the file, and how many rows are no component.
+    Read the file.
+
+    Args:
+        columns: What the user chose instead of the columns that were recognised
+        edits:   {row number: {"mpn": ..., "manufacturer": ...}} from the user
 
     Raises ValueError with a reason for the user if the file cannot be used.
     """
@@ -51,11 +73,25 @@ def read(name: str, content: bytes) -> tuple:
     found = [header for header in map(_find_header, tables) if header]
     if not found:
         raise ValueError(
-            "No column with the MPN found. Name it for example "
-            "'Manufacturer Part Number', and add 'Designator' or 'Quantity'."
+            "The file has no table. It needs a row with the names of its columns, "
+            "for example 'Manufacturer Part Number', 'Designator' and 'Quantity'."
         )
-    columns, rows = max(found, key=lambda header: _width(header[0]))
-    return _read_lines(columns, rows)
+    recognised, headers, rows = max(
+        found, key=lambda item: (_width(item[0]), len(item[1]))
+    )
+    for key, header in (columns or {}).items():
+        if key not in FIELDS or (header and header not in headers):
+            raise ValueError(f"There is no column '{header}' for '{key}'")
+        recognised[key] = header
+
+    lines = _read_lines(recognised, headers, rows, edits or {})
+    kept = [
+        line
+        for line in lines
+        if line.mpn or line.references or str(line.rows[0]) in (edits or {})
+    ]
+    # Altium starts with a row for the bare board
+    return Bom(headers, recognised, _merge(kept), len(lines) - len(kept))
 
 
 def _read_excel(content: bytes) -> list:
@@ -80,67 +116,162 @@ def _decode(content: bytes) -> str:
         return content.decode("cp1252", errors="replace")
 
 
+# ═══════════════════════════════════════════════════════════════════
+#  Columns
+# ═══════════════════════════════════════════════════════════════════
+
+
 def _find_header(table: list):
-    """Return the columns and the rows below the header, or None without a header."""
+    """
+    Return the columns, all headers and the rows below, or None if it is no table.
+
+    If no names are known, the widest row is the header and the user has to say what
+    its columns are.
+    """
+    best = None
     for index, row in enumerate(table[:MAX_HEADER_ROW]):
-        columns = _build_column_map(row)
-        if columns.mpn_col and (columns.desig_col or columns.qty_col):
-            return columns, [
-                dict(zip(row, values)) for values in table[index + 1 :] if any(values)
-            ]
-    return None
+        headers = _unique([value.strip() for value in row])
+        names = _build_column_map(headers)
+        columns = {
+            "mpn": names.mpn_col or "",
+            "manufacturer": names.mfr_col or "",
+            "references": names.desig_col or "",
+            "amount": names.qty_col or "",
+            "description": names.desc_col or names.name_col or "",
+        }
+        rank = (_width(columns) > 1, sum(map(bool, headers)))
+        if rank[1] > 1 and (best is None or rank > best[0]):
+            best = rank, columns, headers, index
+        if rank[0]:
+            break
+    if best is None:
+        return None
+    _, columns, headers, index = best
+    rows = [dict(zip(headers, values)) for values in table[index + 1 :]]
+    rows = [row for row in rows if any(row.values())]
+    return columns, list(filter(None, headers)), rows
 
 
-def _width(columns) -> int:
-    return sum(
-        bool(column)
-        for column in (
-            columns.mpn_col,
-            columns.mfr_col,
-            columns.qty_col,
-            columns.desc_col,
-            columns.desig_col,
-        )
-    )
+def _unique(headers: list) -> list:
+    """Number the columns that have the same name, so that each can be chosen."""
+    result = []
+    for header in headers:
+        name, number = header, 2
+        while header and name in result:
+            name, number = f"{header} ({number})", number + 1
+        result.append(name)
+    return result
 
 
-def _read_lines(columns, rows: list) -> tuple:
-    lines, skipped = [], 0
-    for row in rows:
-        line = _read_line(columns, row)
-        # Altium starts with a row for the bare board
-        if not line.mpn and not line.references:
-            skipped += 1
+def _width(columns: dict) -> int:
+    return sum(bool(header) for header in columns.values())
+
+
+def _related_column(headers: list, rows: list, column: str, ends_with: bool) -> str:
+    """
+    Find the column that says the same as this one, with or without a manufacturer.
+
+    Altium often has "Murata GRM155" in one column and "GRM155" in another. The two
+    prove each other, so nothing has to be guessed.
+
+    Args:
+        ends_with: True to find the column with the MPN only, False to find the one
+                   with the manufacturer
+    """
+
+    def agree(row, other) -> bool:
+        long, short = _get(row, column), _get(row, other)
+        if not ends_with:
+            long, short = short, long
+        return _prefix(long, short) is not None
+
+    best, best_share = "", 0.6
+    for other in headers:
+        both = [row for row in rows if _get(row, column) and _get(row, other)]
+        if other == column or not both:
             continue
-        same = next((other for other in lines if _is_same(line, other)), None)
+        share = sum(agree(row, other) for row in both) / len(both)
+        if share >= best_share:
+            best, best_share = other, share
+    return best
+
+
+def _prefix(text: str, mpn: str):
+    """Return the manufacturer in "Murata GRM155" for "GRM155", None if it is none."""
+    if not text.lower().endswith(f" {mpn.lower()}"):
+        return None
+    name = text[: -len(mpn)].strip()
+    return clean_manufacturer(name) if _is_name(name) else None
+
+
+# ═══════════════════════════════════════════════════════════════════
+#  Lines
+# ═══════════════════════════════════════════════════════════════════
+
+
+def _read_lines(columns: dict, headers: list, rows: list, edits: dict) -> list:
+    bare = combined = ""
+    if columns["mpn"]:
+        bare = _related_column(headers, rows, columns["mpn"], True)
+        combined = _related_column(headers, rows, columns["mpn"], False)
+
+    lines = []
+    for number, row in enumerate(rows, start=1):
+        references = _get(row, columns["references"]).replace(";", ",").split(",")
+        references = [item.strip() for item in references if item.strip()]
+        amount = _get(row, columns["amount"]) or str(len(references) or 1)
+        parsed = _number(amount)
+        line = Line(
+            description=_get(row, columns["description"]),
+            amount=amount if parsed is None else _text(parsed),
+            references=references,
+            rows=[number],
+        )
+        _read_part(line, row, columns, bare, combined)
+        edit = edits.get(str(number))
+        if edit:
+            line.mpn = edit.get("mpn", line.mpn).strip()
+            line.manufacturer = edit.get("manufacturer", line.manufacturer).strip()
+            line.doubt = ""
+        lines.append(line)
+    return lines
+
+
+def _read_part(line: Line, row: dict, columns: dict, bare: str, combined: str) -> None:
+    """Set MPN and manufacturer."""
+    text, other = _get(row, columns["mpn"]), _get(row, bare)
+    if other and (not text or text == other or _prefix(text, other) is not None):
+        line.mpn = other
+        line.manufacturer = _prefix(text, other) or ""
+        if not text:
+            line.doubt = f"'{columns['mpn']}' is empty, so this is from '{bare}'."
+    else:
+        line.manufacturer, line.mpn = extract_manufacturer_and_mpn(text)
+        if line.manufacturer:
+            line.doubt = f"The file says '{text}'."
+        elif combined:
+            line.manufacturer = _prefix(_get(row, combined), text) or ""
+    line.manufacturer = _get(row, columns["manufacturer"]) or line.manufacturer
+
+
+def _get(row: dict, column: str) -> str:
+    value = _clean(row.get(column) or "") if column else ""
+    return "" if value.lower() in _JUNK_VALUES else value
+
+
+def _merge(lines: list) -> list:
+    """Make one line of those for the same part."""
+    merged = []
+    for line in lines:
+        same = next((other for other in merged if _is_same(line, other)), None)
         if same:
             same.amount = _text(_number(same.amount) + _number(line.amount))
             same.references += line.references
+            same.rows += line.rows
+            same.doubt = same.doubt or line.doubt
         else:
-            lines.append(line)
-    return lines, skipped
-
-
-def _read_line(columns, row: dict) -> Line:
-    def get(column) -> str:
-        value = _clean(row.get(column) or "") if column else ""
-        return "" if value.lower() in _JUNK_VALUES else value
-
-    mpn, manufacturer = get(columns.mpn_col), get(columns.mfr_col)
-    if not columns.mpn_clean:
-        prefix, mpn = extract_manufacturer_and_mpn(mpn)
-        manufacturer = manufacturer or prefix
-    references = get(columns.desig_col).replace(";", ",").split(",")
-    references = [item.strip() for item in references if item.strip()]
-    amount = get(columns.qty_col) or str(len(references) or 1)
-    number = _number(amount)
-    return Line(
-        mpn=mpn,
-        manufacturer=manufacturer,
-        description=get(columns.desc_col) or get(columns.name_col),
-        amount=amount if number is None else _text(number),
-        references=references,
-    )
+            merged.append(line)
+    return merged
 
 
 def _is_same(line: Line, other: Line) -> bool:
