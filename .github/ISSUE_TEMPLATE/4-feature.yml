@@ -1,0 +1,24 @@
+name: Feature
+description: A new function or an improvement
+title: "Feature: "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do, and what is in the way?
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: What should SmartParts do?
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: Points that a test can check.
+      placeholder: |
+        - [ ] ...

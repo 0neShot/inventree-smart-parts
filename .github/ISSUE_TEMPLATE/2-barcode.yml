@@ -1,0 +1,56 @@
+name: Label does not scan
+description: A barcode is not recognised or gives wrong values
+title: "Barcode: "
+labels: [bug, barcode]
+body:
+  - type: input
+    id: source
+    attributes:
+      label: Who printed the label?
+      placeholder: DigiKey, Littelfuse, ...
+    validations:
+      required: true
+  - type: textarea
+    id: raw
+    attributes:
+      label: Scanned text
+      description: >
+        Scan the code into a text editor and paste the result, or attach a sharp
+        photo below. Replace order and customer numbers.
+      render: text
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should be read, and what is read instead?
+      placeholder: |
+        Expected: MPN 1210L005/90WR, quantity 20
+        Read: no quantity
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where did you scan?
+      multiple: true
+      options:
+        - SmartParts dashboard
+        - PureScan
+        - Any other InvenTree page
+    validations:
+      required: true
+  - type: input
+    id: scanner
+    attributes:
+      label: Scanner, operating system and keyboard layout
+      placeholder: NETUM L8BL Pro via Bluetooth, macOS, German
+  - type: input
+    id: versions
+    attributes:
+      label: SmartParts and InvenTree version
+    validations:
+      required: true
+  - type: textarea
+    id: photo
+    attributes:
+      label: Photo
+      description: Cover order and customer numbers. The code itself can contain them too.

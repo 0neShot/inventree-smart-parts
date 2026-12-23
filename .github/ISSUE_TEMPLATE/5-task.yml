@@ -1,0 +1,19 @@
+name: Internal task
+description: Refactoring, tests, CI or documentation
+title: "Task: "
+labels: [task]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What has to change, and why?
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      placeholder: |
+        - [ ] ...
+    validations:
+      required: true
