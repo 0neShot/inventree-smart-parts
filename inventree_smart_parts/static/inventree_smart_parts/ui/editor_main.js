@@ -157,6 +157,8 @@ function renderEditor(data, existing) {
   // Store for the save payload so the backend can learn from corrections
   window._editorDistributorCategory  = data.category_match?.distributor_category || '';
   window._editorSuggestedCategoryId  = data.category_match?.id || null;
+  // For the parameters of another category, if the part is moved later
+  window._editorAllParameters        = m.all_parameters || [];
   // Whether backend parameter filtering is active (injected from search response)
   window._limitParamsToCategory      = !!(data.limit_parameters_to_category);
 
@@ -400,6 +402,7 @@ function collectFormData() {
     distributor_category:   window._editorDistributorCategory  || '',
     suggested_category_id:  window._editorSuggestedCategoryId  || null,
     parameters:             params,
+    all_parameters:         window._editorAllParameters || [],
     supplier_data:          supplierData,
     // Stock
     stock_quantity:         stockQty,
