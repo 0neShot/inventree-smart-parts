@@ -1,7 +1,7 @@
 # ⚡ SmartParts — Intelligent InvenTree Plugin
 
-[![Python Support](https://img.shields.io/badge/python-3.9%20%7C%203.10%20%7C%203.11%20%7C%203.12%20%7C%203.13-blue.svg)](https://www.python.org/)
-[![InvenTree Support](https://img.shields.io/badge/InvenTree-%E2%89%A5%200.15.x-green.svg)](https://inventree.org/)
+[![Python Support](https://img.shields.io/badge/python-%E2%89%A5%203.12-blue.svg)](https://www.python.org/)
+[![InvenTree Support](https://img.shields.io/badge/InvenTree-%E2%89%A5%201.6-green.svg)](https://inventree.org/)
 [![Code Style: Black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
 [![PEP 8 Compliance](https://img.shields.io/badge/pep8-compliant-orange.svg)](https://pep8.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -190,7 +190,7 @@ Configure settings in **InvenTree Settings → Admin Center → Plugins → Smar
 2. Select **Settings** ──► **Plugins** ──► **Install Plugin**.
 3. Configure the installation details:
    * **Package Name:** `inventree-smart-parts`
-   * **Source URL:** `git+https://github.com/0neShot/SmartParts.git#egg=inventree-smart-parts`
+   * **Source URL:** `git+https://github.com/0neShot/inventree-smart-parts.git#egg=inventree-smart-parts`
 4. Confirm by clicking **Install**.
 5. Restart your InvenTree server and background worker containers:
    ```bash
