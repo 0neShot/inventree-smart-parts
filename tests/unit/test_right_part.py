@@ -9,6 +9,20 @@ from inventree_smart_parts.api_clients.tme import TMEClient
 from inventree_smart_parts.services.data_merger import split_by_part
 
 
+def test_element14_has_a_category():
+    """In the format of partner.element14.com/search_api/Large_Example."""
+    path = ["Batteries & Chargers", "Batteries - Non-Rechargeable"]
+    client = Element14Client("key")
+
+    def category(categories):
+        raw = {"sku": "1", "translatedManufacturerPartNumber": "X"}
+        return client._parse_part({**raw, "categories": categories}, "X").category
+
+    assert category({"name": path[-1], "path": path}) == " > ".join(path)
+    assert category({"name": path[-1]}) == path[-1]
+    assert category(None) == ""
+
+
 def mouser(mpn, price="1.00 €"):
     client = MouserClient("key")
     part = {
