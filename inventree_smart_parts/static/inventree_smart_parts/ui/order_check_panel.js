@@ -4,7 +4,7 @@
  */
 
 import './scanner_global.js';
-import { button, count, element, link, request } from './panel_helpers.js';
+import { button, count, element, link, openPanel, request } from './panel_helpers.js';
 
 const API = '/plugin/smartparts/api/v1';
 
@@ -18,11 +18,19 @@ const REASONS = {
     empty_assembly: 'An assembly without a BOM and without a supplier part',
 };
 
+// What is shown of long lists
+const MAX_REFERENCES = 12;
+const MAX_OFFERS = 5;
+
 export function renderOrderCheckPanel(target, context) {
     if (!target || !context?.id) return;
+    openPanel(target, context.id, (show) => start(context.id, show));
+}
 
-    const url = `${API}/bom-check/${context.id}/`;
+function start(id, showNode) {
+    const url = `${API}/bom-check/${id}/`;
     const found = new Map(); // part id -> { offers, errors } or { failed }
+    const expanded = new Set(); // parts whose further offers are open
     let state = null;
     let message = '';
     let busy = false;
@@ -67,11 +75,11 @@ export function renderOrderCheckPanel(target, context) {
         message = `Offers found for ${hits} of ${count(rows.length, 'part')}.`;
     }
 
-    async function add(rows, sources) {
+    async function add(rows, skus) {
         let created = 0;
         let problem = '';
         for (const row of rows) {
-            const body = sources ? { add: true, sources } : { add: true };
+            const body = skus ? { add: true, skus } : { add: true };
             try {
                 created += (await request(`${API}/find-suppliers/${row.part}/`, body)).created;
             } catch (error) {
@@ -84,7 +92,7 @@ export function renderOrderCheckPanel(target, context) {
 
     function show() {
         const root = element('div');
-        root.style.cssText = 'padding:16px;line-height:1.5';
+        root.style.cssText = 'padding:16px;line-height:1.5;overflow-wrap:anywhere';
         const status = message || (busy && !state ? 'Loading\u2026' : '');
         if (status) {
             const line = element('p', status);
@@ -94,7 +102,7 @@ export function renderOrderCheckPanel(target, context) {
         }
         if (state) showState(root);
         if (busy) for (const item of root.querySelectorAll('button')) item.disabled = true;
-        target.replaceChildren(root);
+        showNode(root);
     }
 
     function showState(root) {
@@ -127,66 +135,78 @@ export function renderOrderCheckPanel(target, context) {
                 button(`Search distributors for ${count(searchable.length, 'part')}`, false, () => run(() => search(searchable)))
             );
         }
-        root.append(buttons, table(rows));
+        root.append(buttons, list(rows));
     }
 
-    function table(rows) {
-        const wrapper = element('div');
-        wrapper.style.overflowX = 'auto';
-        const item = element('table');
-        item.style.cssText = 'border-collapse:collapse;width:100%';
-        item.append(line('th', ['Part', 'MPN', 'References', 'Status']));
+    /** One block per part. Its two halves stand below each other if space is short. */
+    function list(rows) {
+        const root = element('ul');
+        root.style.cssText = 'list-style:none;margin:0;padding:0';
         for (const row of rows) {
-            item.append(
-                line('td', [
-                    link(row.name, `/web/part/${row.part}/`),
-                    row.mpns.join(', '),
-                    row.references.join(', '),
-                    statusOf(row),
-                ])
-            );
+            const item = element('li');
+            item.style.cssText =
+                'display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:4px 24px;' +
+                'padding:12px 0;border-top:1px solid var(--mantine-color-default-border,#ccc)';
+            item.append(partOf(row), statusOf(row));
+            root.append(item);
         }
-        wrapper.append(item);
-        return wrapper;
+        return root;
+    }
+
+    function partOf(row) {
+        const root = element('div');
+        const name = link(row.name, `/web/part/${row.part}/`);
+        name.style.fontWeight = '600';
+        root.append(name);
+        const mpns = row.mpns.filter((mpn) => mpn !== row.name);
+        if (mpns.length) root.append(element('div', `MPN: ${mpns.join(', ')}`));
+        if (row.references.length) {
+            const shown = row.references.slice(0, MAX_REFERENCES).join(', ');
+            const more = row.references.length - MAX_REFERENCES;
+            const line = element('div', more > 0 ? `${shown} and ${more} more` : shown);
+            line.title = row.references.join(', ');
+            root.append(line);
+        }
+        return root;
     }
 
     function statusOf(row) {
-        const cell = element('div', REASONS[row.reason] || row.reason);
         const result = found.get(row.part);
-        if (!result) return cell;
-        cell.textContent = '';
+        if (!result) return element('div', REASONS[row.reason] || row.reason);
 
-        for (const offer of result.offers) {
-            const entry = element('div');
-            entry.style.marginBottom = '4px';
-            entry.append(
-                /^https?:/.test(offer.url) ? link(`${offer.supplier} ${offer.sku}`, offer.url) : `${offer.supplier} ${offer.sku}`
-            );
-            if (offer.stock != null) entry.append(`, ${offer.stock} in stock`);
-            if (!offer.same_manufacturer) {
-                entry.append(`, manufacturer: ${offer.manufacturer || 'unknown'} `);
-                entry.append(button(`Add ${offer.supplier}`, false, () => run(() => add([row], [offer.source]))));
-            }
-            cell.append(entry);
+        const root = element('div');
+        const offers = result.offers.map((offer) => offerOf(row, offer));
+        root.append(...offers.slice(0, MAX_OFFERS));
+        if (offers.length > MAX_OFFERS) {
+            const more = element('details');
+            more.append(element('summary', `${count(offers.length - MAX_OFFERS, 'more offer')}`), ...offers.slice(MAX_OFFERS));
+            more.open = expanded.has(row.part);
+            more.addEventListener('toggle', () => expanded[more.open ? 'add' : 'delete'](row.part));
+            root.append(more);
         }
-        if (result.failed) cell.append(element('div', result.failed));
-        else if (!result.offers.length) cell.append(element('div', 'No offer found'));
+        if (result.failed) root.append(element('div', result.failed));
+        else if (!offers.length) root.append(element('div', 'No offer found'));
         const errors = Object.keys(result.errors);
-        if (errors.length) cell.append(element('div', `No answer from: ${errors.join(', ')}`));
-        return cell;
+        if (errors.length) root.append(element('div', `No answer from: ${errors.join(', ')}`));
+        return root;
+    }
+
+    function offerOf(row, offer) {
+        const root = element('div');
+        root.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;margin-bottom:6px';
+        const name = `${offer.supplier} ${offer.sku}`;
+        root.append(/^https?:/.test(offer.url) ? link(name, offer.url) : element('span', name));
+        if (offer.stock != null) root.append(element('span', `${offer.stock} in stock`));
+        if (!offer.same_manufacturer) {
+            root.append(element('span', `Manufacturer: ${offer.manufacturer || 'unknown'}`));
+            const addOne = button('Add', false, () => run(() => add([row], [offer.sku])));
+            addOne.style.padding = '2px 10px';
+            addOne.setAttribute('aria-label', `Add ${name}`);
+            root.append(addOne);
+        }
+        return root;
     }
 
     run(load);
-}
-
-function line(tag, cells) {
-    const row = element('tr');
-    for (const content of cells) {
-        const cell = element(tag);
-        cell.style.cssText =
-            'text-align:left;vertical-align:top;padding:8px;border-bottom:1px solid var(--mantine-color-default-border,#ccc)';
-        cell.append(content);
-        row.append(cell);
-    }
-    return row;
+    return show;
 }

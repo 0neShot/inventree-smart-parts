@@ -1,8 +1,8 @@
 """
 Which parts of a BOM cannot be ordered yet, because they have no supplier part.
 
-Offers are only made from order numbers that a distributor returned. The caller
-picks a source, never a SKU, so nobody can add one that does not exist.
+Offers are only made from order numbers that a distributor returned, and only
+offers can be added, so nobody can add an order number that does not exist.
 """
 
 from django.db import transaction

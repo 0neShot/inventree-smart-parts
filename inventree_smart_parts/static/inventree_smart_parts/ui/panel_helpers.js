@@ -1,5 +1,29 @@
 /** What the panels on InvenTree's own pages have in common. */
 
+const panels = new WeakMap(); // target -> { id, draw }
+
+/**
+ * Start a panel, or draw it again if the target already belongs to this item.
+ *
+ * InvenTree empties a panel and renders it again when its context changes, for
+ * example with the window size. Starting over would lose search results.
+ *
+ * @param start called with show(node), returns the function that draws the panel.
+ *     show() does nothing once the target belongs to another item.
+ */
+export function openPanel(target, id, start) {
+    const open = panels.get(target);
+    if (open?.id === id) {
+        open.draw();
+        return;
+    }
+    const panel = { id, draw() {} };
+    panels.set(target, panel);
+    panel.draw = start((node) => {
+        if (panels.get(target) === panel) target.replaceChildren(node);
+    });
+}
+
 /** GET the address, or POST the body to it. Throws an Error with the reason. */
 export async function request(url, body) {
     const response = await fetch(

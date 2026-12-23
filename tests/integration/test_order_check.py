@@ -182,7 +182,12 @@ class FindTest(OrderCheckTestCase):
         self.assertEqual((answer["created"], len(answer["offers"])), (0, 1))
         self.assertFalse(answer["offers"][0]["same_manufacturer"])
 
-        answer = self.find(self.amplifier, [other], add=True, sources=["mouser"])
+        response = self.post(
+            f"find-suppliers/{self.amplifier.pk}/", {"add": True, "skus": ["LM358"]}
+        )
+        self.assertEqual(response.status_code, 400)  # not offered by anyone
+
+        answer = self.find(self.amplifier, [other], add=True, skus=["511-LM358"])
         self.assertEqual(answer["created"], 1)
 
     def test_short_manufacturer_names(self):
@@ -205,7 +210,7 @@ class FindTest(OrderCheckTestCase):
 
     def test_wrong_requests(self):
         url = f"find-suppliers/{self.amplifier.pk}/"
-        for body in ({"add": "yes"}, {"add": True, "sources": "mouser"}):
+        for body in ({"add": "yes"}, {"add": True, "skus": "595"}):
             with self.subTest(body):
                 self.assertEqual(self.post(url, body).status_code, 400)
         self.assertEqual(self.post("find-suppliers/999999/").status_code, 404)

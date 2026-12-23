@@ -5,7 +5,7 @@
  */
 
 import './scanner_global.js';
-import { button, count, element, link, request } from './panel_helpers.js';
+import { button, count, element, link, openPanel, request } from './panel_helpers.js';
 
 const REASONS = {
     no_mpn: 'the manufacturer part has no MPN',
@@ -15,60 +15,70 @@ const REASONS = {
 
 export function renderDirectSupplierPanel(target, context) {
     if (!target || !context?.id) return;
+    openPanel(target, context.id, (show) => start(context.id, show));
+}
 
-    const url = `/plugin/smartparts/api/v1/direct-suppliers/${context.id}/`;
-    let busy = false;
+function start(id, showNode) {
+    const url = `/plugin/smartparts/api/v1/direct-suppliers/${id}/`;
+    let state = null;
     let message = '';
+    let busy = false;
 
     function post(enabled) {
         return request(url, { enabled });
     }
 
+    /** Run one action at a time and show its result or error. */
     async function run(action) {
         if (busy) return;
         busy = true;
-        for (const button of target.querySelectorAll('button')) button.disabled = true;
+        message = '';
+        show();
         try {
-            show(await action());
+            await action();
         } catch (error) {
-            const line = element('p', `SmartParts: ${error.message}`);
-            line.setAttribute('role', 'alert');
-            line.style.color = 'var(--mantine-color-red-text, #c92a2a)';
-            target.prepend(line);
-            for (const button of target.querySelectorAll('button')) button.disabled = false;
+            message = `SmartParts: ${error.message}`;
         } finally {
             busy = false;
+            show();
         }
+    }
+
+    async function load() {
+        state = await request(url);
     }
 
     async function turnOn() {
         let created = 0;
         let reactivated = 0;
-        let answer;
         do {
-            answer = await post(true);
-            created += answer.created;
-            reactivated += answer.reactivated;
+            state = await post(true);
+            created += state.created;
+            reactivated += state.reactivated;
             message = `${count(created, 'supplier part')} created`;
             if (reactivated) message += `, ${reactivated} activated again`;
-            if (answer.missing) show(answer, true);
-        } while (answer.missing && answer.created);
+            show();
+        } while (state.missing && state.created);
         message += '.';
-        return answer;
     }
 
     async function turnOff() {
-        const answer = await post(false);
-        message = `${count(answer.deactivated, 'supplier part')} deactivated.`;
-        if (answer.in_open_orders) {
-            message += ` ${answer.in_open_orders} stay active because of open orders.`;
+        state = await post(false);
+        message = `${count(state.deactivated, 'supplier part')} deactivated.`;
+        if (state.in_open_orders) {
+            message += ` ${state.in_open_orders} stay active because of open orders.`;
         }
-        return answer;
     }
 
-    function show(state, disabled = false) {
+    function show() {
         const root = element('div');
-        root.style.cssText = 'padding:16px;max-width:760px;line-height:1.5';
+        root.style.cssText = 'padding:16px;max-width:760px;line-height:1.5;overflow-wrap:anywhere';
+
+        if (!state) {
+            root.append(element('p', message || 'Loading…'));
+            showNode(root);
+            return;
+        }
 
         root.append(
             element(
@@ -124,14 +134,14 @@ export function renderDirectSupplierPanel(target, context) {
             }
             buttons.append(button('Turn off', false, () => run(turnOff)));
         }
-        for (const item of buttons.children) item.disabled = disabled;
+        for (const item of buttons.children) item.disabled = busy;
         root.append(buttons);
 
-        target.replaceChildren(root);
+        showNode(root);
     }
 
-    target.replaceChildren(element('p', 'Loading…'));
-    run(() => request(url));
+    run(load);
+    return show;
 }
 
 function partList(rows, total) {

@@ -102,7 +102,7 @@ class BomCheck(APIView):
 
 class FindSuppliersRequest(serializers.Serializer):
     add = StrictBoolean(default=False)
-    sources = serializers.ListField(child=serializers.CharField(), required=False)
+    skus = serializers.ListField(child=serializers.CharField(), required=False)
 
 
 class FindSuppliers(APIView):
@@ -110,7 +110,7 @@ class FindSuppliers(APIView):
     POST {}: search the distributors for a part and return their offers.
 
     POST {"add": true}: also create supplier parts from the offers of the same
-    manufacturer. With "sources", for example ["mouser"], create those instead.
+    manufacturer. With "skus" create those of the offers instead.
     """
 
     role_required = PURCHASING
@@ -124,25 +124,26 @@ class FindSuppliers(APIView):
         if not order_check.mpns(part):
             raise ValidationError("The part has no manufacturer part with an MPN")
 
-        found = self._search(part, options.validated_data["add"])
+        options = options.validated_data
+        found = self._search(part, options["add"])
         created = 0
-        if options.validated_data["add"]:
-            sources = options.validated_data.get("sources")
+        if options["add"]:
             created = order_check.add_offers(
                 part,
-                [
-                    offer
-                    for offer in found["offers"]
-                    if (
-                        offer["same_manufacturer"]
-                        if sources is None
-                        else offer["source"] in sources
-                    )
-                ],
+                self._choose(found["offers"], options.get("skus")),
                 self._plugin().get_setting("AUTO_CREATE_SUPPLIERS"),
                 request.user,
             )
         return Response({"part": part.pk, **found, "created": created})
+
+    @staticmethod
+    def _choose(offers: list, skus) -> list:
+        if skus is None:
+            return [offer for offer in offers if offer["same_manufacturer"]]
+        unknown = set(skus) - {offer["sku"] for offer in offers}
+        if unknown:
+            raise ValidationError(f"Not offered: {', '.join(sorted(unknown))}")
+        return [offer for offer in offers if offer["sku"] in skus]
 
     def _search(self, part, use_cache: bool) -> dict:
         from .views import _run_all_api_searches
