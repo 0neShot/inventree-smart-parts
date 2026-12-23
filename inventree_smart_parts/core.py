@@ -259,6 +259,18 @@ class SmartPartsPlugin(
                 }
             )
 
+        if context.get("target_model") == "part" and self._is_assembly(
+            context.get("target_id")
+        ):
+            panels.append(
+                {
+                    "key": "smartparts-order-check",
+                    "title": "Order Check",
+                    "icon": "ti:shopping-cart",
+                    "source": f"{self.STATIC_URL_BASE}/order_check_panel.js:renderOrderCheckPanel",
+                }
+            )
+
         if context.get("target_model") == "company" and self._is_manufacturer(
             context.get("target_id")
         ):
@@ -272,6 +284,15 @@ class SmartPartsPlugin(
             )
 
         return panels
+
+    @staticmethod
+    def _is_assembly(part_id) -> bool:
+        from part.models import Part
+
+        try:
+            return Part.objects.filter(pk=part_id, assembly=True).exists()
+        except ValueError:
+            return False
 
     @staticmethod
     def _is_manufacturer(company_id) -> bool:
@@ -484,6 +505,16 @@ class SmartPartsPlugin(
                 "api/v1/direct-suppliers/<int:pk>/",
                 api.DirectSupplierDetail.as_view(),
                 name="api-v1-direct-supplier",
+            ),
+            path(
+                "api/v1/bom-check/<int:pk>/",
+                api.BomCheck.as_view(),
+                name="api-v1-bom-check",
+            ),
+            path(
+                "api/v1/find-suppliers/<int:pk>/",
+                api.FindSuppliers.as_view(),
+                name="api-v1-find-suppliers",
             ),
             # ── Category Parameter Template API ─────────────────────────
             path(

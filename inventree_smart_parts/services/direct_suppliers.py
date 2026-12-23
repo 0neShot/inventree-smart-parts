@@ -288,17 +288,22 @@ def _similar_companies(company) -> list:
     """Manufacturers that may be the same company under another spelling."""
     from company.models import Company
 
-    words = _words(company.name)
-    result = []
-    for other in Company.objects.filter(is_manufacturer=True).exclude(pk=company.pk):
-        other_words = _words(other.name)
-        shared = min(len(words), len(other_words))
-        if shared and words[:shared] == other_words[:shared]:
-            result.append({"id": other.pk, "name": other.name})
-    return result
+    others = Company.objects.filter(is_manufacturer=True).exclude(pk=company.pk)
+    return [
+        {"id": other.pk, "name": other.name}
+        for other in others
+        if is_similar(company.name, other.name)
+    ]
 
 
-def _words(name: str) -> list:
+def is_similar(name: str, other_name: str) -> bool:
+    """True if one company name starts with all words of the other."""
+    words, other_words = name_words(name), name_words(other_name)
+    shared = min(len(words), len(other_words))
+    return shared > 0 and words[:shared] == other_words[:shared]
+
+
+def name_words(name: str) -> list:
     """ "Würth Elektronik" and "WUERTH ELEKTRONIK" give the same words."""
     text = unicodedata.normalize("NFKD", name.lower().replace("ß", "ss"))
     text = "".join(char for char in text if not unicodedata.combining(char))

@@ -5,29 +5,37 @@ This makes API tokens, OAuth2 scopes and roles work as in the rest of InvenTree,
 and lets MCP tools call these views through inventree-mcp.
 """
 
+from django.core.cache import cache
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from company.models import Company
 from InvenTree.permissions import IsAuthenticatedOrReadScope, RolePermission
+from part.models import Part
 from users.permissions import check_user_role
 
-from .services import direct_suppliers
+from .services import direct_suppliers, order_check
 
 PURCHASING = "purchase_order"
 
+# How long offers can be added without asking the distributors again
+OFFER_SECONDS = 15 * 60
 
-class DirectSupplierSwitch(serializers.Serializer):
-    enabled = serializers.BooleanField()
+
+class StrictBoolean(serializers.BooleanField):
+    """Only true and false. The normal field also accepts words such as "off"."""
 
     def to_internal_value(self, data):
-        # BooleanField also accepts words such as "off"
-        if isinstance(data, dict) and not isinstance(data.get("enabled"), bool):
-            raise serializers.ValidationError({"enabled": "Must be true or false"})
-        return super().to_internal_value(data)
+        if not isinstance(data, bool):
+            self.fail("invalid", input=data)
+        return data
+
+
+class DirectSupplierSwitch(serializers.Serializer):
+    enabled = StrictBoolean()
 
 
 class DirectSupplierList(APIView):
@@ -71,3 +79,104 @@ class DirectSupplierDetail(APIView):
     @staticmethod
     def _company(pk):
         return get_object_or_404(Company, pk=pk, is_manufacturer=True)
+
+
+class BomCheck(APIView):
+    """
+    GET: the parts of an assembly that cannot be ordered yet, and why.
+
+    POST: create the supplier parts of direct suppliers. The other parts need a
+    search, see FindSuppliers.
+    """
+
+    role_required = PURCHASING
+    permission_classes = [IsAuthenticatedOrReadScope, RolePermission]
+
+    def get(self, request, pk):
+        return Response(order_check.check(_visible_part(request, pk, assembly=True)))
+
+    def post(self, request, pk):
+        assembly = _visible_part(request, pk, assembly=True)
+        return Response(order_check.complete_direct(assembly, request.user))
+
+
+class FindSuppliersRequest(serializers.Serializer):
+    add = StrictBoolean(default=False)
+    sources = serializers.ListField(child=serializers.CharField(), required=False)
+
+
+class FindSuppliers(APIView):
+    """
+    POST {}: search the distributors for a part and return their offers.
+
+    POST {"add": true}: also create supplier parts from the offers of the same
+    manufacturer. With "sources", for example ["mouser"], create those instead.
+    """
+
+    role_required = PURCHASING
+    permission_classes = [IsAuthenticatedOrReadScope, RolePermission]
+    serializer_class = FindSuppliersRequest
+
+    def post(self, request, pk):
+        part = _visible_part(request, pk)
+        options = FindSuppliersRequest(data=request.data)
+        options.is_valid(raise_exception=True)
+        if not order_check.mpns(part):
+            raise ValidationError("The part has no manufacturer part with an MPN")
+
+        found = self._search(part, options.validated_data["add"])
+        created = 0
+        if options.validated_data["add"]:
+            sources = options.validated_data.get("sources")
+            created = order_check.add_offers(
+                part,
+                [
+                    offer
+                    for offer in found["offers"]
+                    if (
+                        offer["same_manufacturer"]
+                        if sources is None
+                        else offer["source"] in sources
+                    )
+                ],
+                self._plugin().get_setting("AUTO_CREATE_SUPPLIERS"),
+                request.user,
+            )
+        return Response({"part": part.pk, **found, "created": created})
+
+    def _search(self, part, use_cache: bool) -> dict:
+        from .views import _run_all_api_searches
+
+        mpns = order_check.mpns(part)
+        key = f"smartparts-offers-{part.pk}"
+        cached = cache.get(key) if use_cache else None
+        # The part may have got another MPN since then
+        if cached and cached["mpns"] == mpns:
+            return cached["found"]
+
+        plugin = self._plugin()
+        priority = (plugin.get_setting("API_PRIORITY") or "").replace(" ", "")
+        offers, errors = [], {}
+        for mpn in mpns:
+            results, sources = _run_all_api_searches(plugin, mpn)
+            offers += order_check.find_offers(part, mpn, results, priority.split(","))
+            for source, answer in sources.items():
+                if answer and answer.get("error"):
+                    errors[source] = answer["error"]
+
+        found = {"offers": offers, "errors": errors}
+        cache.set(key, {"mpns": mpns, "found": found}, OFFER_SECONDS)
+        return found
+
+    @staticmethod
+    def _plugin():
+        from plugin import registry
+
+        return registry.get_plugin("smartparts")
+
+
+def _visible_part(request, pk, **filters):
+    # RolePermission has checked the purchasing role
+    if not check_user_role(request.user, "part", "view"):
+        raise PermissionDenied()
+    return get_object_or_404(Part, pk=pk, **filters)

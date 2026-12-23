@@ -5,6 +5,7 @@
  */
 
 import './scanner_global.js';
+import { button, count, element, link, request } from './panel_helpers.js';
 
 const REASONS = {
     no_mpn: 'the manufacturer part has no MPN',
@@ -19,22 +20,8 @@ export function renderDirectSupplierPanel(target, context) {
     let busy = false;
     let message = '';
 
-    async function request(options) {
-        const response = await fetch(url, options);
-        const isJson = (response.headers.get('content-type') || '').includes('json');
-        const answer = isJson ? await response.json() : {};
-        if (!response.ok) {
-            throw new Error(answer.detail || `HTTP ${response.status}`);
-        }
-        return answer;
-    }
-
     function post(enabled) {
-        return request({
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken() },
-            body: JSON.stringify({ enabled }),
-        });
+        return request(url, { enabled });
     }
 
     async function run(action) {
@@ -130,12 +117,12 @@ export function renderDirectSupplierPanel(target, context) {
         if (!state.enabled) {
             const todo = state.missing + state.paused;
             const label = todo ? `Turn on and add ${count(todo, 'supplier part')}` : 'Turn on';
-            buttons.append(button(label, true, turnOn));
+            buttons.append(button(label, true, () => run(turnOn)));
         } else {
             if (state.missing) {
-                buttons.append(button(`Add ${count(state.missing, 'supplier part')}`, true, turnOn));
+                buttons.append(button(`Add ${count(state.missing, 'supplier part')}`, true, () => run(turnOn)));
             }
-            buttons.append(button('Turn off', false, turnOff));
+            buttons.append(button('Turn off', false, () => run(turnOff)));
         }
         for (const item of buttons.children) item.disabled = disabled;
         root.append(buttons);
@@ -143,20 +130,8 @@ export function renderDirectSupplierPanel(target, context) {
         target.replaceChildren(root);
     }
 
-    function button(label, primary, action) {
-        const item = element('button', label);
-        item.type = 'button';
-        item.style.cssText =
-            'padding:8px 16px;border-radius:4px;font:inherit;font-weight:600;cursor:pointer;' +
-            (primary
-                ? 'border:1px solid transparent;background:var(--mantine-primary-color-filled,#4263eb);color:#fff'
-                : 'border:1px solid currentColor;background:transparent;color:inherit');
-        item.addEventListener('click', () => run(action));
-        return item;
-    }
-
     target.replaceChildren(element('p', 'Loading…'));
-    run(() => request());
+    run(() => request(url));
 }
 
 function partList(rows, total) {
@@ -171,26 +146,4 @@ function partList(rows, total) {
     }
     if (total > rows.length) list.append(element('li', `and ${total - rows.length} more`));
     return list;
-}
-
-function count(number, noun) {
-    return `${number} ${noun}${number === 1 ? '' : 's'}`;
-}
-
-// Names come from the database, so they are only ever set as text.
-function element(tag, text) {
-    const item = document.createElement(tag);
-    if (text) item.textContent = text;
-    return item;
-}
-
-function link(text, href) {
-    const item = element('a', text);
-    item.href = href;
-    return item;
-}
-
-function csrfToken() {
-    const cookie = document.cookie.split('; ').find((entry) => entry.startsWith('csrftoken='));
-    return cookie ? decodeURIComponent(cookie.slice('csrftoken='.length)) : '';
 }
