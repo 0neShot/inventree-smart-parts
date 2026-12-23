@@ -57,3 +57,10 @@ def test_part_is_found_by_its_digikey_number(client):
 
 def test_another_part_is_no_result(client):
     assert client.search_by_mpn("BQ24075RGTR") is None
+
+
+def test_all_hits_once(client):
+    numbers = [hit.supplier_sku for hit in client.search("amplifier")]
+
+    assert "296-TEST-2-ND" in numbers
+    assert len(numbers) == len(set(numbers))

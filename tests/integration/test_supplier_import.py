@@ -182,7 +182,9 @@ class SupplierImportTest(SmartPartsTestCase):
             self.logs()[0][1:], ("Import dialog", "Supplier parts added: Amplifier")
         )
 
-    @skipIf(tuple(inventreeVersionTuple()[:2]) < (1, 7), "InvenTree does not tell the user")
+    @skipIf(
+        tuple(inventreeVersionTuple()[:2]) < (1, 7), "InvenTree does not tell the user"
+    )
     def test_the_user_is_recorded(self):
         part = Part.objects.create(name="Amplifier", description="Made up")
         self.run_import(part_id=part.pk)
