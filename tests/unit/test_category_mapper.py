@@ -75,6 +75,13 @@ def test_a_tie_is_not_decided(use_tree):
     assert match.path == "Circuit Protection"
 
 
+def test_the_direction_of_a_converter(use_tree):
+    use_tree(["ADCs", "DACs"])
+
+    assert category_mapper.find_category("Analog to Digital Converters").id == 1
+    assert category_mapper.find_category("Digital to Analog Converters").id == 2
+
+
 def test_a_structural_category_is_never_used(use_tree):
     paths = ["Resistors", "Resistors > SMD", "Resistors > THT"]
     use_tree(paths, structural=["Resistors"])

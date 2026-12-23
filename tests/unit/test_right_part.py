@@ -9,18 +9,23 @@ from inventree_smart_parts.api_clients.tme import TMEClient
 from inventree_smart_parts.services.data_merger import split_by_part
 
 
-def test_element14_has_a_category():
-    """In the format of partner.element14.com/search_api/Large_Example."""
-    path = ["Batteries & Chargers", "Batteries - Non-Rechargeable"]
-    client = Element14Client("key")
-
-    def category(categories):
-        raw = {"sku": "1", "translatedManufacturerPartNumber": "X"}
-        return client._parse_part({**raw, "categories": categories}, "X").category
-
-    assert category({"name": path[-1], "path": path}) == " > ".join(path)
-    assert category({"name": path[-1]}) == path[-1]
-    assert category(None) == ""
+@pytest.mark.parametrize(
+    "name, category",
+    [
+        (
+            "ONSEMI - SS34 - Schottky-Gleichrichterdiode, 40 V",
+            "Schottky-Gleichrichterdiode",
+        ),
+        ("MICROCHIP - SS34 - CAN CONTROLLER, 1MBPS", "CAN CONTROLLER"),
+        ("Some other text - without the MPN, 1 A", ""),
+        ("", ""),
+    ],
+)
+def test_element14_category_is_in_the_name(name, category):
+    """The API answers without a category, checked with a key on 2026-12-23."""
+    raw = {"sku": "1", "translatedManufacturerPartNumber": "SS34", "displayName": name}
+    part = Element14Client("key")._parse_part(raw, "SS34")
+    assert part.category == category
 
 
 def mouser(mpn, price="1.00 €"):

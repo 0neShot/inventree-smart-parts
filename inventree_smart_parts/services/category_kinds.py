@@ -87,6 +87,8 @@ KINDS: Dict[str, Kind] = {
     ),
     "potentiometer": _kind(
         "resistor",
+        "~abgleichwiderst",
+        "~potentiometer",
         "potentiometer",
         "trimmer",
         "variable resistor",
@@ -186,7 +188,13 @@ KINDS: Dict[str, Kind] = {
         "~suppressordiode",
     ),
     "led": _kind(
-        "optoelectronics diode", "led", "light emitting diode", "~leuchtdiode"
+        "optoelectronics diode",
+        "infrarot emitter",
+        "~infrarot ~emitter",
+        "infrared emitter",
+        "led",
+        "light emitting diode",
+        "~leuchtdiode",
     ),
     # Transistors
     "transistor": _kind("discrete", "transistor", "~transistor"),
@@ -250,6 +258,8 @@ KINDS: Dict[str, Kind] = {
     ),
     "memory": _kind(
         "ic",
+        "emmc",
+        "~speicherbaustein",
         "memory",
         "eeprom",
         "eprom",
@@ -262,10 +272,15 @@ KINDS: Dict[str, Kind] = {
         "speicher",
         "~datenspeicher",
         "~flashspeicher",
-        "~speicherbaustein",
     ),
     "logic": _kind(
         "ic",
+        "inverter",
+        "~gatter",
+        "~logisch ~gatter",
+        "riegel",
+        "~spannung pegel",
+        "~spannungspegel",
         "logic",
         "logic ic",
         "logic gate",
@@ -293,6 +308,9 @@ KINDS: Dict[str, Kind] = {
     ),
     "interface": _kind(
         "ic",
+        "~bustransceiver",
+        "ethernet ic",
+        "~transceiver",
         "interface",
         "interface ic",
         "transceiver",
@@ -314,6 +332,8 @@ KINDS: Dict[str, Kind] = {
     ),
     "analog_switch": _kind(
         "interface",
+        "schalter ic",
+        "multiplex schalter ic",
         "analog switch",
         "analog switch ic",
         "multiplexer",
@@ -346,18 +366,15 @@ KINDS: Dict[str, Kind] = {
     "adc": _kind(
         "data_converter",
         "adc converter",
+        "adc wandler",
         "adc",
-        "analog digital converter",
-        "analog digital converter adc",
-        "analog digital wandler",
         "ad wandler",
     ),
     "dac": _kind(
         "data_converter",
         "dac converter",
+        "dac wandler",
         "dac",
-        "digital analog converter",
-        "digital analog wandler",
         "da wandler",
     ),
     "clock": _kind(
@@ -401,15 +418,18 @@ KINDS: Dict[str, Kind] = {
     ),
     "isolator": _kind(
         "interface ic",
+        "isolatoren",
         "digital isolator",
         "isolator",
         "i2c isolator",
         "signal isolation device",
-        "digital ~isolator",
     ),
     # Power
     "power_management": _kind(
         "ic",
+        "leistungsschalter ic",
+        "ideal diode",
+        "leistungsschalter ic leistungsverteiler",
         "supervisor",
         "supervisor circuit",
         "watchdog",
@@ -478,6 +498,7 @@ KINDS: Dict[str, Kind] = {
     "optoelectronics": _kind("", "optoelectronic", "opto", "~optoelektronik"),
     "optocoupler": _kind(
         "optoelectronics ic",
+        "triac scr ~optokoppler",
         "optocoupler",
         "optoisolator",
         "photocoupler",
@@ -494,6 +515,8 @@ KINDS: Dict[str, Kind] = {
     # Connectors
     "connector": _kind(
         "",
+        "~kartenverbinder",
+        "~verbinder",
         "connector",
         "~steckverbinder",
         "~stecker",
@@ -537,6 +560,8 @@ KINDS: Dict[str, Kind] = {
     ),
     "terminal_block": _kind(
         "connector",
+        "~anschlussblock",
+        "~anschlussbloeck",
         "terminal block",
         "terminal block connector",
         "terminal block wire board",
@@ -547,6 +572,8 @@ KINDS: Dict[str, Kind] = {
     ),
     "rf_connector": _kind(
         "connector",
+        "rf ~steck",
+        "rf ~koaxial ~steck",
         "rf connector",
         "coaxial connector",
         "rf coaxial connector",
@@ -596,6 +623,9 @@ KINDS: Dict[str, Kind] = {
     # Everything else
     "sensor": _kind(
         "",
+        "~inertial",
+        "~inkrementalgeber",
+        "~drehgeber",
         "temperature transducer",
         "transducer",
         "sensor",
@@ -610,6 +640,11 @@ KINDS: Dict[str, Kind] = {
     ),
     "optical_sensor": _kind(
         "optoelectronics|sensor",
+        "optisch schalter",
+        "~optisch schalter",
+        "~optisch schalter ~fototransistor",
+        "~fototransistor",
+        "~reflexkoppler",
         "photoelement",
         "photointerrupter",
         "photointerrupter transistor output",
@@ -626,6 +661,11 @@ KINDS: Dict[str, Kind] = {
     ),
     "wireless_module": _kind(
         "module rf",
+        "~bluetooth ~modul",
+        "multiprotokoll ~modul",
+        "ghz ~modul",
+        "~funkmodul",
+        "~wlan ~modul",
         "wireless module",
         "wifi module",
         "lora module",
@@ -646,7 +686,7 @@ KINDS: Dict[str, Kind] = {
         "~kuehlkoerper",
         "~thermisch ~schnittstelle",
     ),
-    "fan": _kind("", "fan", "~luefter"),
+    "fan": _kind("", "dc ~luefter", "fan", "~luefter"),
     "motor": _kind("electromechanical", "motor", "~elektromotor"),
 }
 
@@ -655,6 +695,11 @@ KINDS: Dict[str, Kind] = {
 SAME: List[Tuple[str, str]] = [
     ("a d", "adc"),
     ("d a", "dac"),
+    ("analog to digital", "adc"),
+    ("digital to analog", "dac"),
+    ("analog in digital", "adc"),
+    ("digital in analog", "dac"),
+    ("spannungsversorgungssteckverbinder", "steckverbinder"),
     ("ics", "ic"),
     ("aluminium", "aluminum"),
     ("surface mounted", "smd"),
@@ -666,6 +711,9 @@ SAME: List[Tuple[str, str]] = [
     ("thru hole", "tht"),
     ("leaded", "tht"),
     ("durchsteckmontage", "tht"),
+    ("durchgangsbohrung", "tht"),
+    ("durchgangsloch", "tht"),
+    ("f ram", "fram"),
     ("bedrahtet", "tht"),
     ("wi fi", "wifi"),
     ("rs 485", "rs485"),
