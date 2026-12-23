@@ -9,6 +9,7 @@ Each tool calls a view of the REST API as the user of the request, so roles and
 rules are the same as everywhere else.
 """
 
+import json
 import logging
 
 logger = logging.getLogger("inventree_smart_parts.mcp")
@@ -37,7 +38,9 @@ def register() -> bool:
                 tool,
                 annotations=ToolAnnotations(
                     read_only_hint=tool in READING,
-                    destructive_hint=False,
+                    # These change what is there, the others only add something
+                    destructive_hint=tool
+                    in (smartparts_write_bom, smartparts_set_direct_supplier),
                     idempotent_hint=tool is not smartparts_receive_stock,
                 ),
             )
@@ -263,7 +266,102 @@ async def smartparts_set_direct_supplier(company_id: int, enabled: bool) -> dict
     )
 
 
+async def smartparts_read_bom(
+    assembly_id: int,
+    text: str = "",
+    bom_id: int | None = None,
+    columns: dict[str, str] | None = None,
+    edits: dict[str, dict[str, str]] | None = None,
+) -> dict:
+    """Read a BOM file, for example from Altium, and show each line. Changes nothing.
+
+    Always the first step of a BOM import. Then show the user what was read:
+    - columns: the header that was used for mpn, manufacturer, references
+      (designators), amount and description. Choose others with columns.
+    - rows with clear false are never written. Either the MPN is in doubt, several
+      parts have it, there is none, or the part is from other_manufacturer. Ask the
+      user and correct the line with edits. Do not guess.
+    - status "missing": smartparts_create_bom_parts creates these parts.
+    - in_bom: "" is new, "same" is there already, "changed" is different in the BOM.
+    - not_in_file: parts of the BOM that the file does not have. Nothing removes them.
+
+    Args:
+        assembly_id: ID of the assembly part. It must exist.
+        text: the content of the CSV file, unchanged. For an Excel file, its table
+            as CSV.
+        bom_id: instead of text, to read the same file again with corrections.
+        columns: for example {"mpn": "Value"}, with "" for none.
+        edits: by the numbers in "rows" of a line, for example
+            {"3": {"mpn": "LM358", "manufacturer": "TI"}}. Send all corrections
+            again each time.
+    """
+    from .bom_api import BomRead
+
+    params = {
+        "text": text,
+        "bom": bom_id,
+        "columns": json.dumps(columns or {}),
+        "edits": json.dumps(edits or {}),
+    }
+    params = {key: value for key, value in params.items() if value}
+    return await _call(
+        "BOM reading", BomRead, "GET", f"bom/{assembly_id}/", params, pk=assembly_id
+    )
+
+
+async def smartparts_create_bom_parts(bom_id: int) -> dict:
+    """Create the missing parts of a BOM from the distributors, in the background.
+
+    Only for clear lines with the status "missing". Follow the job with
+    smartparts_get_job, then call smartparts_write_bom.
+
+    Args:
+        bom_id: bom_id from smartparts_read_bom, after the user has agreed.
+    """
+    from .bom_api import BomWrite
+
+    data = {"action": "create"}
+    return await _call(
+        "Creating BOM parts", BomWrite, "POST", f"bom/{bom_id}/", data, pk=bom_id
+    )
+
+
+async def smartparts_get_job(job_id: int) -> dict:
+    """Show the progress of smartparts_create_bom_parts.
+
+    It takes some seconds for each part. "waiting" means that InvenTree's background
+    worker does not run. "errors" names the parts that were not created, and why.
+
+    Args:
+        job_id: job from smartparts_create_bom_parts.
+    """
+    from .bom_api import ImportJob
+
+    return await _call("Job status", ImportJob, "GET", f"job/{job_id}/", pk=job_id)
+
+
+async def smartparts_write_bom(bom_id: int, update: bool = False) -> dict:
+    """Add the new lines of a BOM file to the assembly.
+
+    Only clear lines whose part exists are written. All others are in "left", tell
+    the user about them. What the BOM has already is not added again.
+
+    Args:
+        bom_id: bom_id from smartparts_read_bom, after the user has agreed.
+        update: instead of adding lines, change the amount and designators of those
+            with in_bom "changed" to what the file says.
+    """
+    from .bom_api import BomWrite
+
+    data = {"action": "update" if update else "add"}
+    return await _call(
+        "Writing BOM", BomWrite, "POST", f"bom/{bom_id}/", data, pk=bom_id
+    )
+
+
 READING = (
+    smartparts_read_bom,
+    smartparts_get_job,
     smartparts_find_part,
     smartparts_check_part,
     smartparts_check_bom,
@@ -271,6 +369,8 @@ READING = (
     smartparts_list_direct_suppliers,
 )
 WRITING = (
+    smartparts_create_bom_parts,
+    smartparts_write_bom,
     smartparts_import_part,
     smartparts_receive_stock,
     smartparts_complete_bom,
@@ -284,7 +384,8 @@ async def _call(title: str, view, method: str, path: str, data=None, **kwargs) -
     Call the view as the user of the MCP request.
 
     The views log what they change. What was only read, and what failed or was
-    refused, is logged here, so that every call is in Recent Activity.
+    refused, is logged here, so that every call is in Recent Activity. Only the
+    progress of a job is not, because it is asked for again and again.
     """
     from asgiref.sync import sync_to_async
     from inventree_mcp.proxy import call_view
@@ -295,9 +396,10 @@ async def _call(title: str, view, method: str, path: str, data=None, **kwargs) -
     except Exception as e:
         await sync_to_async(_log)("WARNING", f"{title} failed", str(e))
         raise
-    if method == "GET":
+    if method == "GET" and title != "Job status":
         values = {**(data or {}), **kwargs}
         details = ", ".join(f"{k}={v}" for k, v in values.items() if v)
+        details = details[:200]  # the text of a BOM can be long
         await sync_to_async(_log)("INFO", title, details)
     return answer
 

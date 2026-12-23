@@ -150,6 +150,7 @@ With the plugin [inventree-mcp](https://github.com/inventree/inventree-mcp), a l
 | `smartparts_check_part` | Finds missing parameters, wrong units, duplicates and missing suppliers of a part |
 | `smartparts_receive_stock` | Books new stock at a location |
 | `smartparts_check_bom`, `smartparts_complete_bom` | Which parts of an assembly cannot be ordered, and adds those of direct suppliers |
+| `smartparts_read_bom`, `smartparts_create_bom_parts`, `smartparts_get_job`, `smartparts_write_bom` | Reads a BOM file, creates the missing parts and adds the lines to the assembly. A line in doubt is never written, but named |
 | `smartparts_find_offers`, `smartparts_add_offers` | Searches order numbers for a part and adds the chosen ones |
 | `smartparts_list_direct_suppliers`, `smartparts_set_direct_supplier` | Manufacturers that sell their parts themselves |
 
