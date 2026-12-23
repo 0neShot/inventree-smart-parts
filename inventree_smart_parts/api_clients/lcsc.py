@@ -25,6 +25,17 @@ class LCSCClient(BaseApiClient):
 
     def search_by_mpn(self, mpn: str) -> Optional[PartData]:
         """Search LCSC for a part by MPN or LCSC number, such as C25744."""
+        best = self._find_best_match(self._find_products(mpn), mpn)
+        if best is None:
+            logger.info(f"[LCSC] No results found for MPN: {mpn}")
+            return None
+
+        return self._parse_part(best, mpn)
+
+    def search(self, term: str) -> List[PartData]:
+        return [self._parse_part(raw, term) for raw in self._find_products(term)]
+
+    def _find_products(self, term: str) -> List[Dict]:
         url = f"{self.BASE_URL}/product/query/list"
 
         headers = {
@@ -36,24 +47,17 @@ class LCSCClient(BaseApiClient):
         payload = {
             "currentPage": 1,
             "pageSize": 10,
-            "keyword": mpn,
+            "keyword": term,
         }
 
-        logger.info(f"[LCSC] Searching for MPN: {mpn}")
+        logger.info(f"[LCSC] Searching for: {term}")
 
         data = self._request("POST", url, headers=headers, json_data=payload)
 
         # LCSC reports errors with HTTP status 200
         if data.get("code") != 200:
             raise ApiError(f"lcsc API error: {data.get('msg') or data.get('code')}")
-        products = (data.get("result") or {}).get("dataList") or []
-
-        best = self._find_best_match(products, mpn)
-        if best is None:
-            logger.info(f"[LCSC] No results found for MPN: {mpn}")
-            return None
-
-        return self._parse_part(best, mpn)
+        return (data.get("result") or {}).get("dataList") or []
 
     def _find_best_match(self, products: List[Dict], mpn: str) -> Optional[Dict]:
         """Find product with closest MPN match."""

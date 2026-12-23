@@ -8,7 +8,7 @@ API and the batch all use this, so that they find the same.
 import logging
 from typing import Dict, List, Optional, Tuple, Union
 
-from ..api_clients.base import BaseApiClient, PartData
+from ..api_clients.base import ApiError, BaseApiClient, PartData
 from . import mapping_store
 from .category_mapper import fuzzy_match_category
 from .data_merger import merge_part_data, split_by_part
@@ -16,6 +16,15 @@ from .data_merger import merge_part_data, split_by_part
 logger = logging.getLogger("inventree_smart_parts.services.search")
 
 SOURCES = ("mouser", "digikey", "lcsc", "element14", "tme")
+
+# Settings without which a source cannot be searched
+_KEYS = {
+    "mouser": ("MOUSER_API_KEY",),
+    "digikey": ("DIGIKEY_CLIENT_ID", "DIGIKEY_CLIENT_SECRET"),
+    "lcsc": (),
+    "element14": ("ELEMENT14_API_KEY",),
+    "tme": ("TME_API_TOKEN", "TME_API_SECRET"),
+}
 
 # What each source answered: the part, None if it has none, or an error message
 SourceResults = Dict[str, Union[PartData, None, str]]
@@ -51,6 +60,27 @@ def create_client(plugin, source: str) -> BaseApiClient:
             currency=setting("TME_CURRENCY") or "EUR",
         )
     raise ValueError(f"Unknown provider: {source}")
+
+
+def is_ready(plugin, source: str) -> bool:
+    """True if the source is enabled and its keys are entered."""
+    return bool(plugin.get_setting(f"{source.upper()}_ENABLED")) and all(
+        plugin.get_setting(key) for key in _KEYS[source]
+    )
+
+
+def search_all(plugin, source: str, term: str) -> List[PartData]:
+    """
+    Return all hits of one source, which can be different parts.
+
+    An error is raised without the keys, so that it can be shown to the user.
+    """
+    try:
+        return create_client(plugin, source).search(term)
+    except Exception as e:
+        message = _without_keys(plugin, str(e) or type(e).__name__)
+        logger.warning(f"Search for {term} at {source} failed: {message}")
+        raise ApiError(message) from None
 
 
 def search_sources(plugin, mpn: str) -> SourceResults:

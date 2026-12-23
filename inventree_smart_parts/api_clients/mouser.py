@@ -42,6 +42,17 @@ class MouserClient(BaseApiClient):
         Uses the SearchByPartNumber endpoint which gives the most
         precise results for exact MPN lookups.
         """
+        best_match = self._find_best_match(self._find_products(mpn), mpn)
+        if best_match is None:
+            logger.info(f"[Mouser] No results found for MPN: {mpn}")
+            return None
+
+        return self._parse_part(best_match, mpn)
+
+    def search(self, term: str) -> List[PartData]:
+        return [self._parse_part(raw, term) for raw in self._find_products(term)]
+
+    def _find_products(self, term: str) -> List[Dict]:
         if not self.api_key:
             raise ApiError("Mouser API key is not configured")
 
@@ -50,7 +61,7 @@ class MouserClient(BaseApiClient):
 
         payload = {
             "SearchByPartRequest": {
-                "mouserPartNumber": mpn,
+                "mouserPartNumber": term,
                 "records": 10,
                 "startingRecord": 0,
                 "searchOptions": "None",
@@ -62,7 +73,7 @@ class MouserClient(BaseApiClient):
             "Accept": "application/json",
         }
 
-        logger.info(f"[Mouser] Searching for MPN: {mpn}")
+        logger.info(f"[Mouser] Searching for: {term}")
         data = self._request(
             "POST", url, headers=headers, json_data=payload, params=params
         )
@@ -73,18 +84,8 @@ class MouserClient(BaseApiClient):
             logger.warning(
                 f"[Mouser] Unexpected SearchResults type: {type(search_results).__name__}"
             )
-            return None
-        parts = search_results.get("Parts") or []
-        if not parts:
-            logger.info(f"[Mouser] No results found for MPN: {mpn}")
-            return None
-
-        best_match = self._find_best_match(parts, mpn)
-        if best_match is None:
-            logger.info(f"[Mouser] None of the results matches MPN: {mpn}")
-            return None
-
-        return self._parse_part(best_match, mpn)
+            return []
+        return search_results.get("Parts") or []
 
     def _find_best_match(self, parts: List[Dict], mpn: str) -> Optional[Dict]:
         """Find the part with the closest MPN match."""

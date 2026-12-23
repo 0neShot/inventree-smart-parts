@@ -17,6 +17,8 @@ from plugin.mixins import (
     UserInterfaceMixin,
 )
 
+from .supplier_import import SupplierImportMixin
+
 logger = logging.getLogger("inventree_smart_parts")
 
 
@@ -32,6 +34,7 @@ class SmartPartsPlugin(
     UserInterfaceMixin,
     BarcodeMixin,
     EventMixin,
+    SupplierImportMixin,
     SettingsMixin,
     UrlsMixin,
     InvenTreePlugin,

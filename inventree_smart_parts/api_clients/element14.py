@@ -126,6 +126,17 @@ class Element14Client(BaseApiClient):
         Falls back to a plain keyword search if the exact filter returns nothing,
         which handles cases where the MPN is indexed differently in the catalogue.
         """
+        best = self._find_best_match(self._find_products(mpn), mpn)
+        if best is None:
+            logger.info(f"[element14] No results found for MPN: {mpn}")
+            return None
+
+        return self._parse_part(best, mpn)
+
+    def search(self, term: str) -> List[PartData]:
+        return [self._parse_part(raw, term) for raw in self._find_products(term)]
+
+    def _find_products(self, mpn: str) -> List[Dict]:
         if not self.api_key:
             raise ApiAuthError("element14 API key is not configured")
 
@@ -159,18 +170,9 @@ class Element14Client(BaseApiClient):
                 products = self._extract_products(data)
             except Exception as e:
                 logger.warning(f"[element14] Keyword search also failed: {e}")
-                return None
+                return []
 
-        if not products:
-            logger.info(f"[element14] No results found for MPN: {mpn}")
-            return None
-
-        best = self._find_best_match(products, mpn)
-        if best is None:
-            logger.info(f"[element14] None of the results matches MPN: {mpn}")
-            return None
-
-        return self._parse_part(best, mpn)
+        return products
 
     def test_connection(self) -> Dict[str, Any]:
         """Test element14 API key with a plain keyword search for a common part."""

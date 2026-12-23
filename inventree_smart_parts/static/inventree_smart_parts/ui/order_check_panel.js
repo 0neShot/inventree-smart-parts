@@ -145,9 +145,13 @@ function start(id, showNode) {
         for (const row of rows) {
             const item = element('li');
             item.style.cssText =
-                'display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:4px 24px;' +
+                'display:flex;flex-wrap:wrap;gap:8px 24px;' +
                 'padding:12px 0;border-top:1px solid var(--mantine-color-default-border,#ccc)';
-            item.append(partOf(row), statusOf(row));
+            const part = partOf(row);
+            const status = statusOf(row);
+            part.style.cssText = 'flex:1 1 240px;min-width:0';
+            status.style.cssText = 'flex:1.5 1 460px;min-width:0';
+            item.append(part, status);
             root.append(item);
         }
         return root;
@@ -191,17 +195,29 @@ function start(id, showNode) {
         return root;
     }
 
+    /** Fixed columns, so that order number, stock and button line up in all offers. */
     function offerOf(row, offer) {
         const root = element('div');
-        root.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;margin-bottom:6px';
-        const name = `${offer.supplier} ${offer.sku}`;
-        root.append(/^https?:/.test(offer.url) ? link(name, offer.url) : element('span', name));
-        if (offer.stock != null) root.append(element('span', `${offer.stock} in stock`));
+        root.style.cssText =
+            'display:grid;grid-template-columns:minmax(0,1fr) 7.5em 3.5em;gap:0 12px;align-items:start;margin-bottom:6px';
+
+        const label = `${offer.supplier} ${offer.sku}`;
+        const name = element('div');
+        name.append(/^https?:/.test(offer.url) ? link(label, offer.url) : element('span', label));
         if (!offer.same_manufacturer) {
-            root.append(element('span', `Manufacturer: ${offer.manufacturer || 'unknown'}`));
+            const manufacturer = element('div', `Other manufacturer: ${offer.manufacturer || 'unknown'}`);
+            manufacturer.style.cssText = 'font-size:0.85em;color:var(--mantine-color-dimmed,inherit)';
+            name.append(manufacturer);
+        }
+
+        const stock = element('div', offer.stock == null ? '' : `${offer.stock.toLocaleString()} in stock`);
+        stock.style.cssText = 'text-align:right;font-variant-numeric:tabular-nums';
+        root.append(name, stock);
+
+        if (!offer.same_manufacturer) {
             const addOne = button('Add', false, () => run(() => add([row], [offer.sku])));
-            addOne.style.padding = '2px 10px';
-            addOne.setAttribute('aria-label', `Add ${name}`);
+            addOne.style.padding = '0 10px';
+            addOne.setAttribute('aria-label', `Add ${label}`);
             root.append(addOne);
         }
         return root;
