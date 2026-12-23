@@ -126,7 +126,7 @@ class FindSuppliersRequest(serializers.Serializer):
 
 class FindSuppliers(APIView):
     """
-    POST {}: search the distributors for a part and return their offers.
+    GET, or POST {}: search the distributors for a part and return their offers.
 
     POST {"add": true}: also create supplier parts from the offers of the same
     manufacturer. With "skus" create those of the offers instead.
@@ -136,13 +136,14 @@ class FindSuppliers(APIView):
     permission_classes = [IsAuthenticatedOrReadScope, RolePermission]
     serializer_class = FindSuppliersRequest
 
+    def get(self, request, pk):
+        part = self._part(request, pk)
+        return Response({"part": part.pk, **self._search(part, False), "created": 0})
+
     def post(self, request, pk):
-        part = _visible_part(request, pk)
+        part = self._part(request, pk)
         options = FindSuppliersRequest(data=request.data)
         options.is_valid(raise_exception=True)
-        if not order_check.mpns(part):
-            raise ValidationError("The part has no manufacturer part with an MPN")
-
         options = options.validated_data
         found = self._search(part, options["add"])
         created = []
@@ -159,6 +160,13 @@ class FindSuppliers(APIView):
                 ", ".join(f"{item.supplier.name} {item.SKU}" for item in created),
             )
         return Response({"part": part.pk, **found, "created": len(created)})
+
+    @staticmethod
+    def _part(request, pk):
+        part = _visible_part(request, pk)
+        if not order_check.mpns(part):
+            raise ValidationError("The part has no manufacturer part with an MPN")
+        return part
 
     @staticmethod
     def _choose(offers: list, skus) -> list:
@@ -253,24 +261,39 @@ class BomImport(APIView):
         options = options.validated_data
         file = options.get("file")
         name = file.name if file else "bom.csv"
-        try:
-            bom = bom_file.read(
-                name,
-                file.read() if file else options["text"].encode(),
-                options.get("columns"),
-                options.get("edits"),
-            )
-        except ValueError as e:
-            raise ValidationError({"detail": str(e)}) from None
+        bom, matches = self.read(
+            assembly,
+            name,
+            file.read() if file else options["text"].encode(),
+            options.get("columns"),
+            options.get("edits"),
+        )
         # To check, the columns are enough: the user may have to choose others
         if not bom.lines and options["action"] != "check":
             raise ValidationError({"detail": "The file has no components"})
 
-        matches = bom_import.match(assembly, bom.lines)
-        answer = {
+        answer = self.describe(assembly, bom, matches)
+        if options["action"] == "create":
+            answer["job"] = self.create_parts(request, matches, name)
+        elif options["action"] != "check":
+            answer["session"] = self._start(request, assembly, matches, options)
+            _log(request, f"BOM import opened: {assembly.name}", name)
+        return Response(answer)
+
+    @staticmethod
+    def read(assembly, name, content, columns, edits):
+        try:
+            bom = bom_file.read(name, content, columns, edits)
+        except ValueError as e:
+            raise ValidationError({"detail": str(e)}) from None
+        return bom, bom_import.match(assembly, bom.lines)
+
+    @classmethod
+    def describe(cls, assembly, bom, matches) -> dict:
+        return {
             "headers": bom.headers,
             "columns": bom.columns,
-            "rows": [self._row(item) for item in matches],
+            "rows": [cls._row(item) for item in matches],
             "skipped": bom.skipped,
             "not_in_file": [
                 {
@@ -282,12 +305,6 @@ class BomImport(APIView):
                 for item in bom_import.not_in_file(assembly, matches)
             ],
         }
-        if options["action"] == "create":
-            answer["job"] = self._create(request, matches, name)
-        elif options["action"] != "check":
-            answer["session"] = self._start(request, assembly, matches, options)
-            _log(request, f"BOM import opened: {assembly.name}", name)
-        return Response(answer)
 
     @staticmethod
     def _start(request, assembly, matches, options):
@@ -302,7 +319,7 @@ class BomImport(APIView):
             raise ValidationError({"detail": str(e)}) from None
 
     @staticmethod
-    def _create(request, matches, name):
+    def create_parts(request, matches, name):
         from .batch import jobs
 
         if not check_user_role(request.user, "part", "add"):
@@ -338,8 +355,8 @@ class BomImport(APIView):
         }
 
 
-def _log(request, message: str, details: str) -> None:
-    log_activity("INFO", message, details, request.user, source_of(request))
+def _log(request, message: str, details: str, level: str = "INFO") -> None:
+    log_activity(level, message, details, request.user, source_of(request))
 
 
 def _visible_part(request, pk, **filters):

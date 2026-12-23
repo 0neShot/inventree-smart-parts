@@ -204,6 +204,32 @@ def start_update(assembly, matches: list, user):
     return _start(assembly, rows, user, update=True)
 
 
+def is_clear(entry: Match) -> bool:
+    """Whether nobody has to look at the line before it is used."""
+    return not (
+        entry.line.doubt
+        or entry.other_manufacturer
+        or entry.status in (NO_MPN, AMBIGUOUS)
+        or entry.in_bom == SEVERAL
+    )
+
+
+@transaction.atomic
+def write(assembly, matches: list, user, update: bool) -> int:
+    """
+    Write the lines to the BOM without a user who accepts them in InvenTree. They must
+    be clear and have a part. All or nothing, a ValueError says why.
+    """
+    session = (start_update if update else start_session)(assembly, matches, user)
+    rows = list(session.rows.order_by("row_index"))
+    for row in rows:
+        if not row.validate(commit=True):
+            raise ValueError(f"InvenTree refuses {row.data}: {row.errors}")
+    session.refresh_from_db()
+    session.check_complete()
+    return len(rows)
+
+
 @transaction.atomic
 def _start(assembly, rows: list, user, update: bool):
     from importer.models import DataImportSession

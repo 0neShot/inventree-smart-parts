@@ -18,10 +18,7 @@ class LCSCClient(BaseApiClient):
 
     SOURCE_NAME = "lcsc"
     BASE_URL = "https://wmsc.lcsc.com/ftps/wm"
-
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
-        self._min_request_interval = 1.0  # Be respectful – LCSC has no official API
+    RATE_LIMIT = (1, 1)  # Be respectful – LCSC has no official API
 
     def search_by_mpn(self, mpn: str) -> Optional[PartData]:
         """Search LCSC for a part by MPN or LCSC number, such as C25744."""

@@ -5,11 +5,12 @@ Abstract base class for all distributor API clients.
 Defines the standardized PartData structure and retry logic.
 """
 
-import time
 import logging
+import threading
+import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, Tuple
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -116,6 +117,24 @@ class PartData:
 # ═══════════════════════════════════════════════════════════════════
 
 
+class RateLimit:
+    """Lets some requests through at once and then one every few seconds."""
+
+    def __init__(self, seconds: float, burst: int = 1):
+        self._seconds = seconds
+        self._ahead = seconds * (burst - 1)
+        self._turn = 0.0  # when the next request may start, without a burst
+        self._lock = threading.Lock()
+
+    def wait(self) -> None:
+        with self._lock:
+            now = time.monotonic()
+            turn = max(self._turn, now - self._ahead)
+            self._turn = turn + self._seconds
+        if turn > now:
+            time.sleep(turn - now)
+
+
 class BaseApiClient(ABC):
     """
     Abstract base class for distributor API clients.
@@ -125,41 +144,29 @@ class BaseApiClient(ABC):
     - Configurable timeouts
     - Request rate-limiting
     - Standardized error handling
+
+    A client can be used by several threads. They share its login, its connections
+    and its rate limit.
     """
 
     # Subclasses must set these
     SOURCE_NAME: str = ""
     BASE_URL: str = ""
+    # Seconds between two requests, and how many may come at once after a pause
+    RATE_LIMIT: Tuple[float, int] = (0.5, 1)
 
     def __init__(self, timeout: int = 15, max_retries: int = 3):
         self.timeout = timeout
-        self.max_retries = max_retries
-        self._session: Optional[requests.Session] = None
-        self._last_request_time: float = 0
-        self._min_request_interval: float = 0.5  # seconds between requests
-
-    @property
-    def session(self) -> requests.Session:
-        """Lazy-initialized requests session with retry adapter."""
-        if self._session is None:
-            self._session = requests.Session()
-            retry_strategy = Retry(
-                total=self.max_retries,
-                backoff_factor=1,
-                status_forcelist=[429, 500, 502, 503, 504],
-                allowed_methods=["GET", "POST"],
-            )
-            adapter = HTTPAdapter(max_retries=retry_strategy)
-            self._session.mount("https://", adapter)
-            self._session.mount("http://", adapter)
-        return self._session
-
-    def _rate_limit(self):
-        """Enforce minimum interval between requests."""
-        elapsed = time.time() - self._last_request_time
-        if elapsed < self._min_request_interval:
-            time.sleep(self._min_request_interval - elapsed)
-        self._last_request_time = time.time()
+        self.session = requests.Session()
+        retry_strategy = Retry(
+            total=max_retries,
+            backoff_factor=1,
+            status_forcelist=[429, 500, 502, 503, 504],
+            allowed_methods=["GET", "POST"],
+        )
+        self.session.mount("https://", HTTPAdapter(max_retries=retry_strategy))
+        self._rate_limit = RateLimit(*self.RATE_LIMIT)
+        self._login_lock = threading.Lock()
 
     def _request(
         self,
@@ -174,7 +181,7 @@ class BaseApiClient(ABC):
 
         Returns parsed JSON response or raises an exception.
         """
-        self._rate_limit()
+        self._rate_limit.wait()
 
         try:
             response = self.session.request(

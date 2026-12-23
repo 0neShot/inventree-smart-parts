@@ -17,6 +17,7 @@ from .base import (
     PartParameter,
     ApiError,
     ApiAuthError,
+    ApiHttpError,
 )
 
 logger = logging.getLogger("inventree_smart_parts.api.digikey")
@@ -76,6 +77,10 @@ class DigiKeyClient(BaseApiClient):
         self._token_expiry: float = 0
 
     def _authenticate(self):
+        with self._login_lock:
+            self._log_in()
+
+    def _log_in(self):
         """
         Obtain an OAuth2 access token using Client Credentials grant.
         Tokens are cached until expiry.
@@ -158,9 +163,14 @@ class DigiKeyClient(BaseApiClient):
         }
 
         logger.info(f"[DigiKey] Searching for: {term}")
-        data = self._request(
-            "POST", self.SEARCH_URL, headers=headers, json_data=payload
-        )
+        try:
+            data = self._request(
+                "POST", self.SEARCH_URL, headers=headers, json_data=payload
+            )
+        except ApiHttpError as e:
+            if e.status_code == 401:
+                self._access_token = None  # the next search logs in again
+            raise
 
         products = (data.get("ExactMatches") or []) + (data.get("Products") or [])
         used = (data.get("SearchLocaleUsed") or {}).get("Currency") or self.currency

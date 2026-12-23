@@ -1786,10 +1786,15 @@ def api_v1_import(request):
 
     # ── Serialize merged result ──────────────────────────────────────
     merged_dict = _part_data_to_dict(merged) if merged else None
-    if merged_dict and merged_dict.get("parameters"):
-        from .services.parameter_normalizer import normalize_parameter_list
+    dropped_parameters = []
+    if merged_dict:
+        from .services.part_preview import choose_parameters
 
-        merged_dict["parameters"] = normalize_parameter_list(merged_dict["parameters"])
+        merged_dict["parameters"], dropped_parameters = choose_parameters(
+            plugin,
+            merged_dict["parameters"],
+            category_match["id"] if category_match else None,
+        )
 
     # ── Determine which sources actually returned data ────────────────
     def _is_found(v):
@@ -1855,8 +1860,6 @@ def api_v1_import(request):
         response["part_name"] = creation_result.part_name
         response["message"] = creation_result.message
         response["errors"] = [] if skipped else creation_result.errors
-        # Stash for the dropped_parameters block below
-        response["_dropped_parameters"] = creation_result.dropped_parameters
 
         _log_activity(
             request,
@@ -1864,40 +1867,6 @@ def api_v1_import(request):
             f"Part {creation_result.action}: {creation_result.part_name or mpn}",
             creation_result.message,
         )
-
-    # ── Build dropped_parameters for dry-run preview or full_response ──────────
-    # Populated from the creation pipeline if a part was actually created,
-    # or computed inline for dry-run / full_response inspection passes.
-    dropped_parameters: list = response.pop("_dropped_parameters", [])
-
-    if (dry_run or full_response) and merged is not None and merged_dict is not None:
-        try:
-            limit_setting = plugin.get_setting("LIMIT_PARAMETERS_TO_CATEGORY")
-            limit_to_category = True if limit_setting is None else bool(limit_setting)
-
-            cat_id = category_match["id"] if category_match else None
-            if limit_to_category and cat_id is not None:
-                from part.models import PartCategory
-                from .services.parameter_normalizer import filter_parameters_by_category
-                from .core import get_resolved_category_templates
-
-                try:
-                    category = PartCategory.objects.get(pk=cat_id)
-                    resolved = get_resolved_category_templates(category)
-                    params = merged_dict.get("parameters", []) or []
-                    fr = filter_parameters_by_category(params, resolved)
-                    dropped_parameters = fr.dropped_parameters
-                    # For dry-run/full_response, narrow the visible parameters list
-                    # to the accepted subset so the caller sees exactly what would persist.
-                    merged_dict["parameters"] = fr.accepted_parameters
-                except Exception as _flt_exc:
-                    logger.debug(
-                        "[API v1] dry-run category filter failed: %s", _flt_exc
-                    )
-        except Exception as _plug_exc:
-            logger.debug(
-                "[API v1] Could not read LIMIT_PARAMETERS_TO_CATEGORY: %s", _plug_exc
-            )
 
     if dry_run or full_response:
         response["dropped_parameters"] = dropped_parameters

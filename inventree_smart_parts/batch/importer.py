@@ -8,6 +8,7 @@ jobs.py runs the rows in the background.
 import csv
 import io
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, List, Optional
 from dataclasses import dataclass
 
@@ -183,14 +184,64 @@ def _normalize_header(header: str) -> str:
     return mappings.get(h, h)
 
 
+class SearchAhead:
+    """
+    Searches the next rows while a row is saved.
+
+    Only the searches run at the same time. The parts are created one after the other,
+    so that a part which is in the file twice is still found the second time.
+    """
+
+    ROWS = 5
+
+    def __init__(self, plugin):
+        from ..services.part_search import SOURCES
+
+        self._plugin = plugin
+        self._pool = ThreadPoolExecutor(self.ROWS * len(SOURCES))
+        self._started = {}  # by the index of the row
+        self._next = 0  # the first row that was not looked at
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        self._pool.shutdown(cancel_futures=True)
+
+    def start(self, rows: List[Dict[str, str]], index: int) -> None:
+        """Start the search for this row and the next ones, where one is needed."""
+        from ..services.duplicate_checker import check_duplicate
+        from ..services.part_search import start_search
+
+        update_existing = self._plugin.get_setting("DUPLICATE_ACTION") == "update"
+        mpns = [str(row.get("mpn") or "").strip() for row in rows]
+        first, self._next = max(self._next, index), index + self.ROWS
+        for number in range(first, min(self._next, len(rows))):
+            mpn, manufacturer = mpns[number], rows[number].get("manufacturer") or ""
+            if not mpn or mpn.lower() in [m.lower() for m in mpns[:number]]:
+                continue  # the second time it exists
+            if update_existing or not check_duplicate(mpn, manufacturer).is_duplicate:
+                self._started[number] = start_search(self._plugin, mpn, self._pool)
+
+    def is_started(self, index: int) -> bool:
+        return index in self._started
+
+    def take(self, index: int):
+        """Return the search for the row, or None if it was not started."""
+        return self._started.pop(index, None)
+
+
 def _process_single_row(
     row: Dict[str, str],
     row_number: int,
     plugin_instance,
     user=None,
+    started=None,
 ) -> BatchRowResult:
     """
     Process a single batch row: search APIs → merge → check dups → create.
+
+    With `started`, the search is already running, see SearchAhead.
     """
     from ..services.duplicate_checker import check_duplicate
     from ..services.part_creator import create_part_from_data
@@ -220,7 +271,7 @@ def _process_single_row(
         return result
 
     # ── Step 2: Search the distributors ──
-    merged, sources, similar = find_part(plugin_instance, mpn)
+    merged, sources, similar = find_part(plugin_instance, mpn, started=started)
     if not merged:
         # One that is not set up says nothing about the part
         ready = {k: v for k, v in sources.items() if is_ready(plugin_instance, k)}
