@@ -85,6 +85,7 @@ def create_assembly_with_bom(
 
     # ── Phase 2: Create assembly Part ────────────────────────────────────────
     try:
+        from django.db import transaction
         from django.db.models import Q
 
         same_revision = Q(revision=revision.strip())
@@ -119,7 +120,9 @@ def create_assembly_with_bom(
                     f"Category {category_id} not found, creating without category"
                 )
 
-        assembly = Part.objects.create(**assembly_kwargs)
+        # In its own savepoint, as the caller may have opened a transaction
+        with transaction.atomic():
+            assembly = Part.objects.create(**assembly_kwargs)
         add_creation_note(assembly, user)
         result.assembly_part_id = assembly.pk
         result.assembly_part_name = assembly.name
@@ -155,14 +158,16 @@ def create_assembly_with_bom(
             if existing:
                 # Merge quantities if the same part appears on multiple CSV rows
                 existing.quantity += max(spec.quantity, 1)
-                existing.save()
+                with transaction.atomic():
+                    existing.save()
                 result.bom_items_created += 1
                 logger.debug(
                     f"[Assembly] Merged BomItem: {sub_part.name} "
                     f"(qty now {existing.quantity})"
                 )
             else:
-                BomItem.objects.create(**bom_kwargs)
+                with transaction.atomic():
+                    BomItem.objects.create(**bom_kwargs)
                 result.bom_items_created += 1
                 logger.debug(f"[Assembly] BomItem: {sub_part.name} × {spec.quantity}")
 

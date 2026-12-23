@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from django.contrib.contenttypes.models import ContentType
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django_q.models import OrmQ
 
 from common.models import Attachment, Note
 from company.models import Company
@@ -61,26 +62,39 @@ class CreateTestCase(SmartPartsTestCase):
         return self.post("create/", body).json()
 
     def batch(self, *mpns, assembly_name=""):
-        """Run a batch without its thread, which has its own database connection."""
-        with (
-            patch("inventree_smart_parts.api_clients.LCSCClient") as client,
-            patch.object(importer.threading, "Thread") as thread,
-        ):
+        """Import the MPNs and return the finished job as the batch page sees it."""
+        with patch("inventree_smart_parts.api_clients.LCSCClient") as client:
             client.return_value.search_by_mpn.side_effect = lambda mpn: found(
                 mpn, ("Channels", "2")
             )
-            self.client.post(
-                f"{URL}batch/upload/",
-                {
-                    "file": SimpleUploadedFile("mpn.csv", b"mpn"),
-                    "reviewed_rows": json.dumps([{"mpn": mpn} for mpn in mpns]),
-                    "create_assembly": "true" if assembly_name else "",
-                    "assembly_name": assembly_name,
-                },
-            )
-            call = thread.call_args.kwargs
-            call["target"](*call["args"])
-        return call["args"][1]
+            job_id = self.upload(*mpns, assembly_name=assembly_name)
+            self.run_worker()
+        return self.job(job_id)
+
+    def upload(self, *mpns, assembly_name=""):
+        answer = self.client.post(
+            f"{URL}batch/upload/",
+            {
+                "file": SimpleUploadedFile("mpn.csv", b"mpn"),
+                "reviewed_rows": json.dumps([{"mpn": mpn} for mpn in mpns]),
+                "create_assembly": "true" if assembly_name else "",
+                "assembly_name": assembly_name,
+            },
+        )
+        return answer.json()["job_id"]
+
+    def run_worker(self, steps=100):
+        """Do what InvenTree's background worker does with the queued steps."""
+        for _ in range(steps):
+            tasks = [t for t in OrmQ.objects.order_by("pk") if t.group() == "inventree"]
+            tasks = [t for t in tasks if "run_batch_step" in t.args()]
+            if not tasks:
+                return
+            registry.call_plugin_function(*tasks[0].args())
+            tasks[0].delete()
+
+    def job(self, job_id):
+        return self.client.get(f"{URL}batch/status/{job_id}/").json()
 
 
 class CreatorTest(CreateTestCase):
@@ -139,7 +153,7 @@ class CreatorTest(CreateTestCase):
         if AuditLogEntry:
             entries = AuditLogEntry.objects.get_for_object(part)
             self.assertEqual({entry.actor for entry in entries}, {self.user})
-        self.assertCreator(Part.objects.get(pk=job.assembly_part_id))
+        self.assertCreator(Part.objects.get(pk=job["assembly"]["part_id"]))
 
 
 class LocationTest(CreateTestCase):
@@ -244,7 +258,7 @@ class CreateOnceTest(CreateTestCase):
         self.batch("LM358", assembly_name="Board")
         job = self.batch("LM358", assembly_name="board")
 
-        self.assertIn("already exists", job.assembly_errors[0])
+        self.assertIn("already exists", job["assembly"]["errors"][0])
         self.assertEqual(Part.objects.filter(assembly=True).count(), 1)
 
 
