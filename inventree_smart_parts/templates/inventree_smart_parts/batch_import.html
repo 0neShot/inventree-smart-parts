@@ -62,7 +62,36 @@ table.sp-grid tbody tr:hover td{background:rgba(99,102,241,.02)}
 <div class="sp-wrap">
     <div class="sp-header">
         <h1><i class="fas fa-file-excel"></i> Batch Import</h1>
-        <p>Upload an Excel (.xlsx) or CSV file with MPNs for bulk part creation. Errors are collected – the batch never aborts.</p>
+        <p>Upload an Excel (.xlsx) or CSV file with MPNs for bulk part creation. The import runs on the server, so you can close this page.</p>
+    </div>
+
+    <!-- Progress -->
+    <div class="sp-card" id="progressCard" style="display:none">
+        <h3><i class="fas fa-spinner fa-spin" style="color:var(--sp-primary)"></i> Processing...</h3>
+        <div class="sp-progress-bar"><div class="sp-progress-fill" id="progressFill"></div></div>
+        <p id="progressText" style="font-size:.85rem;color:var(--sp-text-muted)">0 / 0 parts processed</p>
+        <div class="sp-stats">
+            <div class="sp-stat-mini success"><div class="val" id="statCreated">0</div><div class="lbl">Created</div></div>
+            <div class="sp-stat-mini updated"><div class="val" id="statUpdated">0</div><div class="lbl">Updated</div></div>
+            <div class="sp-stat-mini skipped"><div class="val" id="statSkipped">0</div><div class="lbl">Skipped</div></div>
+            <div class="sp-stat-mini failed"><div class="val" id="statFailed">0</div><div class="lbl">Failed</div></div>
+        </div>
+        <div id="phase2Banner" style="display:none;margin-top:.75rem;padding:.6rem 1rem;background:rgba(99,102,241,.08);border-radius:8px;font-size:.85rem;color:var(--sp-primary)">
+            <i class="fas fa-sitemap fa-spin"></i> <strong>Phase 2:</strong> Creating assembly and linking BOM items&hellip;
+        </div>
+    </div>
+
+    <!-- Results -->
+    <div class="sp-card" id="resultsCard" style="display:none">
+        <h3><i class="fas fa-clipboard-check" style="color:var(--sp-success)"></i> Import Complete</h3>
+        <div id="errorsList"></div>
+        <!-- Assembly result injected here by showResults() -->
+        <div id="assemblyResult"></div>
+        <div style="margin-top:1rem">
+            <a id="downloadReport" class="sp-btn sp-btn-outline" style="display:none"><i class="fas fa-download"></i> Download Full Report (CSV)</a>
+            <a href="./" class="sp-btn sp-btn-outline" style="margin-left:.5rem"><i class="fas fa-upload"></i> Import Another File</a>
+            <a href="../" class="sp-btn sp-btn-primary" style="margin-left:.5rem"><i class="fas fa-arrow-left"></i> Back to Dashboard</a>
+        </div>
     </div>
 
     <!-- Upload Zone -->
@@ -155,38 +184,18 @@ table.sp-grid tbody tr:hover td{background:rgba(99,102,241,.02)}
         </div>
     </div>
 
-    <!-- Progress -->
-    <div class="sp-card" id="progressCard" style="display:none">
-        <h3><i class="fas fa-spinner fa-spin" style="color:var(--sp-primary)"></i> Processing...</h3>
-        <div class="sp-progress-bar"><div class="sp-progress-fill" id="progressFill"></div></div>
-        <p id="progressText" style="font-size:.85rem;color:var(--sp-text-muted)">0 / 0 parts processed</p>
-        <div class="sp-stats">
-            <div class="sp-stat-mini success"><div class="val" id="statCreated">0</div><div class="lbl">Created</div></div>
-            <div class="sp-stat-mini updated"><div class="val" id="statUpdated">0</div><div class="lbl">Updated</div></div>
-            <div class="sp-stat-mini skipped"><div class="val" id="statSkipped">0</div><div class="lbl">Skipped</div></div>
-            <div class="sp-stat-mini failed"><div class="val" id="statFailed">0</div><div class="lbl">Failed</div></div>
-        </div>
-        <div id="phase2Banner" style="display:none;margin-top:.75rem;padding:.6rem 1rem;background:rgba(99,102,241,.08);border-radius:8px;font-size:.85rem;color:var(--sp-primary)">
-            <i class="fas fa-sitemap fa-spin"></i> <strong>Phase 2:</strong> Creating assembly and linking BOM items&hellip;
-        </div>
-    </div>
-
-    <!-- Results -->
-    <div class="sp-card" id="resultsCard" style="display:none">
-        <h3><i class="fas fa-clipboard-check" style="color:var(--sp-success)"></i> Import Complete</h3>
-        <div id="errorsList"></div>
-        <!-- Assembly result injected here by showResults() -->
-        <div id="assemblyResult"></div>
-        <div style="margin-top:1rem">
-            <a id="downloadReport" class="sp-btn sp-btn-outline" style="display:none"><i class="fas fa-download"></i> Download Full Report (CSV)</a>
-            <a href="../" class="sp-btn sp-btn-primary" style="margin-left:.5rem"><i class="fas fa-arrow-left"></i> Back to Dashboard</a>
-        </div>
+    <!-- Filled by showRecentJobs() -->
+    <div class="sp-card" id="recentCard" style="display:none">
+        <h3><i class="fas fa-history" style="color:var(--sp-primary)"></i> Recent Imports</h3>
+        <table class="sp-table">
+            <thead><tr><th>File</th><th>Started</th><th>Status</th></tr></thead>
+            <tbody id="recentJobs"></tbody>
+        </table>
     </div>
 </div>
 
 <script>
 let selectedFile = null;
-let currentJobId = null;
 
 const dropzone = document.getElementById('dropzone');
 dropzone.addEventListener('dragover', e => { e.preventDefault(); dropzone.classList.add('dragover'); });
@@ -570,8 +579,7 @@ function startUpload() {
             if (btn) btn.disabled = false;
             return;
         }
-        currentJobId = data.job_id;
-        pollStatus();
+        showJob(data.job_id);
     })
     .catch(err => {
         alert('Upload failed: ' + err.message);
@@ -581,80 +589,86 @@ function startUpload() {
     });
 }
 
-let _pollRetryCount = 0;
+const batchProgress = import('/static/plugins/smartparts/inventree_smart_parts/ui/batch_progress.js');
+let stopFollowing = () => {};
 
-function pollStatus() {
-    if (!currentJobId) return;
-    fetch('status/' + currentJobId + '/')
-    .then(r => {
-        const ct = r.headers.get('content-type') || '';
-        // Guard: must be JSON AND a success status
-        if (!r.ok || !ct.includes('application/json')) {
-            return r.text().then(text => {
-                throw new Error('HTTP ' + r.status);
-            });
-        }
-        return r.json();
-    })
-    .then(job => {
-        _pollRetryCount = 0;
-
-        // If the server returned an error payload (e.g. job not found), stop polling
-        if (job.error) {
-            showError('Job status error: ' + job.error);
-            return;
-        }
-
-        // Safe reads with defaults to avoid undefined display values
-        const processed  = job.processed_rows  ?? 0;
-        const total      = job.total_rows       ?? 0;
-        const pct        = job.progress_percent ?? 0;
-        const status     = job.status           ?? 'pending';
-
-        // Update progress bar
-        document.getElementById('progressFill').style.width = pct + '%';
-
-        // Status label
-        const h3 = document.getElementById('progressCard').querySelector('h3');
-        const p2Banner = document.getElementById('phase2Banner');
-        if (status === 'pending') {
-            h3.innerHTML = '<i class="fas fa-clock" style="color:var(--sp-primary)"></i> Waiting to start\u2026';
-            document.getElementById('progressText').textContent = 'Queued \u2013 starting shortly\u2026';
-            p2Banner.style.display = 'none';
-        } else if (status === 'phase2') {
-            h3.innerHTML = '<i class="fas fa-sitemap fa-spin" style="color:var(--sp-primary)"></i> Building Assembly BOM\u2026';
-            document.getElementById('progressText').textContent = 'All parts processed \u2013 creating assembly\u2026';
-            p2Banner.style.display = 'block';
-        } else {
-            h3.innerHTML = '<i class="fas fa-spinner fa-spin" style="color:var(--sp-primary)"></i> Processing\u2026';
+/** Show the progress of a job, and its result once it is complete. */
+async function showJob(jobId) {
+    const { followJob } = await batchProgress;
+    stopFollowing();
+    // The address names the job, so that it is shown again after a reload
+    history.replaceState(null, '', '?job=' + encodeURIComponent(jobId));
+    document.getElementById('progressCard').style.display = 'block';
+    document.getElementById('resultsCard').style.display = 'none';
+    stopFollowing = followJob('status/' + encodeURIComponent(jobId) + '/', {
+        onProgress(job) {
+            showProgress(job);
+            if (job.status === 'completed') {
+                showResults(job);
+                showRecentJobs();
+            }
+        },
+        onInterrupted() {
             document.getElementById('progressText').textContent =
-                `${processed} / ${total} parts processed (${pct}%)`;
-            p2Banner.style.display = 'none';
-        }
-
-        // Live counters
-        document.getElementById('statCreated').textContent = job.created  ?? 0;
-        document.getElementById('statUpdated').textContent = job.updated  ?? 0;
-        document.getElementById('statSkipped').textContent = job.skipped  ?? 0;
-        document.getElementById('statFailed').textContent  = job.failed   ?? 0;
-
-        if (status === 'completed' || status === 'failed') {
-            showResults(job);
-        } else {
-            // Poll frequently while running so the bar moves smoothly
-            const interval = status === 'pending' ? 800 : 500;
-            setTimeout(pollStatus, interval);
-        }
-    })
-    .catch(err => {
-        _pollRetryCount++;
-        if (_pollRetryCount < 10) {
-            setTimeout(pollStatus, 2000);
-        } else {
-            showError('Connection lost after ' + _pollRetryCount + ' retries: ' + err.message);
-        }
+                'No connection to InvenTree. Trying again\u2026 The import goes on by itself.';
+        },
+        onError: showError,
     });
+    showRecentJobs();
 }
+
+function showProgress(job) {
+    document.getElementById('progressFill').style.width = job.progress_percent + '%';
+
+    const h3 = document.getElementById('progressCard').querySelector('h3');
+    const text = document.getElementById('progressText');
+    document.getElementById('phase2Banner').style.display = job.status === 'phase2' ? 'block' : 'none';
+    text.textContent = `${job.processed_rows} / ${job.total_rows} parts processed (${job.progress_percent}%)`;
+    if (job.waiting) {
+        h3.innerHTML = '<i class="fas fa-clock" style="color:var(--sp-warning)"></i> Waiting\u2026';
+        text.textContent += '. Waiting for InvenTree\u2019s background worker. After a restart of InvenTree this takes up to 5 minutes. If it takes longer, check that the worker is running.';
+    } else if (job.status === 'pending') {
+        h3.innerHTML = '<i class="fas fa-clock" style="color:var(--sp-primary)"></i> Waiting to start\u2026';
+    } else if (job.status === 'phase2') {
+        h3.innerHTML = '<i class="fas fa-sitemap fa-spin" style="color:var(--sp-primary)"></i> Building Assembly BOM\u2026';
+    } else {
+        h3.innerHTML = '<i class="fas fa-spinner fa-spin" style="color:var(--sp-primary)"></i> Processing\u2026';
+    }
+
+    document.getElementById('statCreated').textContent = job.created;
+    document.getElementById('statUpdated').textContent = job.updated;
+    document.getElementById('statSkipped').textContent = job.skipped;
+    document.getElementById('statFailed').textContent  = job.failed;
+}
+
+/** List the last imports. Returns them, newest first. */
+async function showRecentJobs() {
+    const { getJobs, describeJob } = await batchProgress;
+    const jobs = await getJobs('jobs/');
+    document.getElementById('recentCard').style.display = jobs.length ? 'block' : 'none';
+    document.getElementById('recentJobs').replaceChildren(...jobs.map(job => {
+        const link = document.createElement('a');
+        link.href = '?job=' + encodeURIComponent(job.job_id);
+        link.textContent = job.file_name || 'Import ' + job.job_id;
+        const row = document.createElement('tr');
+        for (const content of [link, new Date(job.started_at).toLocaleString(), describeJob(job)]) {
+            const cell = document.createElement('td');
+            cell.append(content);
+            row.append(cell);
+        }
+        return row;
+    }));
+    return jobs;
+}
+
+/** After a reload, show the job from the address, otherwise one that is still running. */
+async function showLastJob() {
+    const jobId = new URLSearchParams(location.search).get('job');
+    if (jobId) return showJob(jobId);
+    const running = (await showRecentJobs()).find(job => job.status !== 'completed');
+    if (running) await showJob(running.job_id);
+}
+showLastJob().catch(err => console.error('Could not load the imports:', err));
 
 function showError(msg) {
     document.getElementById('progressCard').querySelector('h3').innerHTML =
@@ -704,7 +718,7 @@ function showResults(job) {
     }
 
     const dl = document.getElementById('downloadReport');
-    dl.href = 'report/' + currentJobId + '/';
+    dl.href = 'report/' + encodeURIComponent(job.job_id) + '/';
     dl.style.display = 'inline-flex';
 }
 </script>
