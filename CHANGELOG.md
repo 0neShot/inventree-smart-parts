@@ -5,6 +5,8 @@ All notable changes to SmartParts are documented in this file.
 ## [Unreleased]
 
 ### Added
+- "All distributors" in InvenTree's import dialog searches every distributor at once and creates the supplier parts of all that have the part. (#57)
+- InvenTree's import dialog shows the category that SmartParts found on each hit, before anything is imported. Pick the default category (`DEFAULT_CATEGORY`) to use it, with its parameters. Any other choice is kept and learned for the next parts. The mapping is also learned when an imported part is moved to another category in InvenTree; that needs "Enable event integration". (#58)
 - InvenTree's own dialog "Import from Supplier" searches the distributors that are enabled and have their keys, and shows all hits instead of only the best one. It creates a new part, or adds manufacturer and supplier part to an existing one from its supplier tab. (#42)
 - Order Check on the page of an assembly lists the parts of the BOM and its sub-assemblies that cannot be ordered yet, and why. Parts of direct suppliers are added with one click. For the others SmartParts searches the distributors and adds supplier parts with their real order numbers. Also as `api/v1/bom-check/` and `api/v1/find-suppliers/`. (#41)
 - Recent Activity and the activity log show who did something and how: in the browser, with an API token, in a batch or through inventree-mcp. The log can be filtered by user, and also has the parts of a batch, stock and labels from the API, supplier parts from direct suppliers and the Order Check, and changed mapping lists. (#43)
@@ -26,6 +28,7 @@ All notable changes to SmartParts are documented in this file.
 - Distributor keys are hidden in InvenTree's settings API.
 
 ### Fixed
+- New and renamed categories are found without a restart. (#58)
 - "Print on receive" prints a label without any label settings: with the first stock item template, on the printer you used last. Without a printer, the PDF can be opened from the result. If no label can be printed, the reason is shown. (#46)
 - A batch also asks element14 and TME, and says which distributor failed if nothing was found. Dashboard, API, batch and connection test now use the same search. (#49)
 - Stock always goes to the chosen location, otherwise to the default of the part or its category. If there is none, or the location does not exist, SmartParts asks for one before anything is created. Scripts that book stock without a location get an error in this case. (#38)
