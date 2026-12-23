@@ -55,8 +55,8 @@ class ActivityTest(CreateTestCase):
     def test_api_token(self):
         token = self.client.get("/api/user/token/", {"name": "script"}).json()["token"]
         with patch(
-            "inventree_smart_parts.views._run_all_api_searches",
-            return_value=([found()], {"lcsc": {}}),
+            "inventree_smart_parts.services.part_search.search_sources",
+            return_value={"lcsc": found()},
         ):
             Client().post(
                 "/plugin/smartparts/api/v1/import/",

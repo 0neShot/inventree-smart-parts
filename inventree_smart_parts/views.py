@@ -320,134 +320,27 @@ def purescan_command_sheet(request):
 # ═══════════════════════════════════════════════════════════════════
 
 
-def _run_all_api_searches(plugin, mpn: str):
-    """
-    Query all enabled distributor APIs for the given MPN.
-
-    Returns a tuple:
-        (api_results: list[PartData], results_dict: dict)
-
-    - api_results:  list of PartData objects (one per source that returned a hit)
-    - results_dict: mapping of source name → serialized dict, None (not found),
-                    or {"error": "..."} (exception during search)
-
-    Enabled sources are driven entirely by plugin settings so no code change is
-    needed here when new distributors are added to core.py.
-    """
-    from common.currency import currency_code_default
-
-    from .api_clients import MouserClient, DigiKeyClient, LCSCClient
-
-    results: dict = {}
-    api_results: list = []
-
-    # ── Mouser ──────────────────────────────────────────────────────
-    if plugin.get_setting("MOUSER_ENABLED"):
-        try:
-            client = MouserClient(api_key=plugin.get_setting("MOUSER_API_KEY"))
-            r = client.search_by_mpn(mpn)
-            if r:
-                api_results.append(r)
-                results["mouser"] = _part_data_to_dict(r)
-            else:
-                results["mouser"] = None
-        except Exception as e:
-            results["mouser"] = {"error": str(e)}
-            logger.warning(f"Mouser search error: {e}")
-
-    # ── DigiKey ─────────────────────────────────────────────────────
-    if plugin.get_setting("DIGIKEY_ENABLED"):
-        try:
-            client = DigiKeyClient(
-                client_id=plugin.get_setting("DIGIKEY_CLIENT_ID"),
-                client_secret=plugin.get_setting("DIGIKEY_CLIENT_SECRET"),
-                currency=currency_code_default(),
-            )
-            r = client.search_by_mpn(mpn)
-            if r:
-                api_results.append(r)
-                results["digikey"] = _part_data_to_dict(r)
-            else:
-                results["digikey"] = None
-        except Exception as e:
-            results["digikey"] = {"error": str(e)}
-            logger.warning(f"DigiKey search error: {e}")
-
-    # ── LCSC ────────────────────────────────────────────────────────
-    if plugin.get_setting("LCSC_ENABLED"):
-        try:
-            client = LCSCClient()
-            r = client.search_by_mpn(mpn)
-            if r:
-                api_results.append(r)
-                results["lcsc"] = _part_data_to_dict(r)
-            else:
-                results["lcsc"] = None
-        except Exception as e:
-            results["lcsc"] = {"error": str(e)}
-            logger.warning(f"LCSC search error: {e}")
-
-    # ── element14 / Farnell ─────────────────────────────────────────
-    if plugin.get_setting("ELEMENT14_ENABLED"):
-        try:
-            from .api_clients import Element14Client
-
-            client = Element14Client(
-                api_key=plugin.get_setting("ELEMENT14_API_KEY"),
-                store_name=plugin.get_setting("ELEMENT14_STORE") or "uk.farnell.com",
-            )
-            r = client.search_by_mpn(mpn)
-            if r:
-                api_results.append(r)
-                results["element14"] = _part_data_to_dict(r)
-            else:
-                results["element14"] = None
-        except Exception as e:
-            results["element14"] = {"error": str(e)}
-            logger.warning(f"element14 search error: {e}")
-
-    # ── TME ─────────────────────────────────────────────────────────
-    if plugin.get_setting("TME_ENABLED"):
-        try:
-            from .api_clients import TMEClient
-
-            client = TMEClient(
-                token=plugin.get_setting("TME_API_TOKEN"),
-                secret=plugin.get_setting("TME_API_SECRET"),
-                country=plugin.get_setting("TME_COUNTRY") or "DE",
-                currency=plugin.get_setting("TME_CURRENCY") or "EUR",
-            )
-            r = client.search_by_mpn(mpn)
-            if r:
-                api_results.append(r)
-                results["tme"] = _part_data_to_dict(r)
-            else:
-                results["tme"] = None
-        except Exception as e:
-            results["tme"] = {"error": str(e)}
-            logger.warning(f"TME search error: {e}")
-
-    return api_results, results
+def _results_to_dict(results: dict) -> dict:
+    """Convert the answers of the sources, see part_search, to JSON."""
+    return {
+        source: (
+            {"error": result}
+            if isinstance(result, str)
+            else _part_data_to_dict(result) or None
+        )
+        for source, result in results.items()
+    }
 
 
-def _merge_results(plugin, mpn: str, api_results: list, results: dict):
-    """
-    Merge the results for one part.
-
-    Sources that found another part are left out. In ``results`` they get an error
-    instead of the data, so nothing of the other part is shown or saved.
-    """
-    from .services.data_merger import merge_part_data, split_by_part
-
-    priority_str = (
-        plugin.get_setting("API_PRIORITY") or "mouser,digikey,element14,tme,lcsc"
-    )
-    priority_order = [p.strip() for p in priority_str.split(",") if p.strip()]
-    same, others = split_by_part(api_results, mpn, priority_order)
-    for other in others:
-        results[other.source] = {"error": f"found another part: {other.mpn}"}
-    api_results[:] = same
-    return merge_part_data(same, priority_order)
+def _duplicate_to_dict(duplicate) -> dict:
+    return {
+        "is_duplicate": True,
+        "part_id": duplicate.existing_part_id,
+        "part_name": duplicate.existing_part_name,
+        "existing_mpn": duplicate.existing_mpn,
+        "match_type": duplicate.match_type,
+        "confidence": duplicate.confidence,
+    }
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -483,54 +376,26 @@ def api_search(request):
     _log_activity(request, "INFO", f"Searching for MPN: {mpn}")
 
     from .services.duplicate_checker import check_duplicate
-    from .services.category_mapper import (
-        fuzzy_match_category,
-        get_all_categories_for_ui,
-    )
+    from .services.category_mapper import get_all_categories_for_ui
+    from .services.part_search import find_part, match_category
 
-    api_results, results = _run_all_api_searches(plugin, mpn)
-
-    # Merge
-    merged = _merge_results(plugin, mpn, api_results, results)
+    merged, found = find_part(plugin, mpn)
+    results = _results_to_dict(found)
+    hits = sum(1 for result in results.values() if result and "error" not in result)
 
     logger.debug(
-        f"Search '{mpn}': {len(api_results)} API result(s), "
+        f"Search '{mpn}': {hits} API result(s), "
         f"merged {len(merged.raw_data.get('supplier_data', [])) if merged else 0} supplier(s)"
     )
 
-    # Category mapping
-    category_match = None
-    if merged and merged.category:
-        threshold = plugin.get_setting("FUZZY_THRESHOLD") or 65
-        default_cat = plugin.get_setting("DEFAULT_CATEGORY") or ""
-        cat_id, cat_path, score = fuzzy_match_category(
-            merged.category,
-            threshold,
-            default_cat,
-            user_synonyms=mapping_store.load(mapping_store.CATEGORY_SYNONYMS),
-            learned_mappings=mapping_store.load(mapping_store.LEARNED_CATEGORIES),
-        )
-        category_match = {
-            "id": cat_id,
-            "path": cat_path,
-            "score": score,
-            # Pass through so the editor can send it back on save for learning
-            "distributor_category": merged.category,
-        }
+    category_match = match_category(plugin, merged.category) if merged else None
 
     # Duplicate check
     dup_info = None
     if merged:
         dup = check_duplicate(merged.mpn, merged.manufacturer)
         if dup.is_duplicate:
-            dup_info = {
-                "is_duplicate": True,
-                "part_id": dup.existing_part_id,
-                "part_name": dup.existing_part_name,
-                "existing_mpn": dup.existing_mpn,
-                "match_type": dup.match_type,
-                "confidence": dup.confidence,
-            }
+            dup_info = _duplicate_to_dict(dup)
 
     # All categories for manual selection
     all_categories = get_all_categories_for_ui()
@@ -609,7 +474,7 @@ def api_search(request):
         request,
         "INFO",
         f"Search complete for {mpn}",
-        f"{len(api_results)} source(s) returned data",
+        f"{hits} source(s) returned data",
     )
 
     return JsonResponse(response)
@@ -1163,40 +1028,12 @@ def test_connection(request, provider: str):
     if not plugin:
         return JsonResponse({"error": "Plugin not loaded"}, status=500)
 
-    from common.currency import currency_code_default
+    from .services.part_search import create_client
 
-    from .api_clients import (
-        MouserClient,
-        DigiKeyClient,
-        LCSCClient,
-        Element14Client,
-        TMEClient,
-    )
-
-    if provider == "mouser":
-        client = MouserClient(api_key=plugin.get_setting("MOUSER_API_KEY"))
-    elif provider == "digikey":
-        client = DigiKeyClient(
-            client_id=plugin.get_setting("DIGIKEY_CLIENT_ID"),
-            client_secret=plugin.get_setting("DIGIKEY_CLIENT_SECRET"),
-            currency=currency_code_default(),
-        )
-    elif provider == "lcsc":
-        client = LCSCClient()
-    elif provider == "element14":
-        client = Element14Client(
-            api_key=plugin.get_setting("ELEMENT14_API_KEY"),
-            store_name=plugin.get_setting("ELEMENT14_STORE") or "uk.farnell.com",
-        )
-    elif provider == "tme":
-        client = TMEClient(
-            token=plugin.get_setting("TME_API_TOKEN"),
-            secret=plugin.get_setting("TME_API_SECRET"),
-            country=plugin.get_setting("TME_COUNTRY") or "DE",
-            currency=plugin.get_setting("TME_CURRENCY") or "EUR",
-        )
-    else:
-        return JsonResponse({"error": f"Unknown provider: {provider}"}, status=400)
+    try:
+        client = create_client(plugin, provider)
+    except ValueError as e:
+        return JsonResponse({"error": str(e)}, status=400)
 
     result = client.test_connection()
 
@@ -1859,31 +1696,11 @@ def api_v1_import(request):
         "INFO",
         f"MPN lookup: {mpn} (auto_create={auto_create}, dry_run={dry_run})",
     )
-    api_results, results_dict = _run_all_api_searches(plugin, mpn)
+    from .services.part_search import find_part, match_category
 
-    # ── Merge ───────────────────────────────────────────────────────
-    merged = _merge_results(plugin, mpn, api_results, results_dict)
-
-    # ── Category mapping ────────────────────────────────────────────
-    category_match = None
-    if merged and merged.category:
-        from .services.category_mapper import fuzzy_match_category
-
-        threshold = plugin.get_setting("FUZZY_THRESHOLD") or 65
-        default_cat = plugin.get_setting("DEFAULT_CATEGORY") or ""
-        cat_id, cat_path, score = fuzzy_match_category(
-            merged.category,
-            threshold,
-            default_cat,
-            user_synonyms=mapping_store.load(mapping_store.CATEGORY_SYNONYMS),
-            learned_mappings=mapping_store.load(mapping_store.LEARNED_CATEGORIES),
-        )
-        category_match = {
-            "id": cat_id,
-            "path": cat_path,
-            "score": score,
-            "distributor_category": merged.category,
-        }
+    merged, found = find_part(plugin, mpn)
+    results_dict = _results_to_dict(found)
+    category_match = match_category(plugin, merged.category) if merged else None
 
     # ── Duplicate check ─────────────────────────────────────────────
     dup_info = None
@@ -1892,14 +1709,7 @@ def api_v1_import(request):
 
         dup = check_duplicate(merged.mpn, merged.manufacturer)
         if dup.is_duplicate:
-            dup_info = {
-                "is_duplicate": True,
-                "part_id": dup.existing_part_id,
-                "part_name": dup.existing_part_name,
-                "existing_mpn": dup.existing_mpn,
-                "match_type": dup.match_type,
-                "confidence": dup.confidence,
-            }
+            dup_info = _duplicate_to_dict(dup)
         else:
             dup_info = {"is_duplicate": False}
 
@@ -2089,15 +1899,12 @@ def api_v1_raw_lookup(request):
 
     # ── Query all enabled distributors ───────────────────────────────
     _log_activity(request, "INFO", f"Raw lookup: {mpn}")
-    _api_results, results_dict = _run_all_api_searches(plugin, mpn)
+    from .services.part_search import SOURCES, search_sources
 
-    # ── Ensure all 5 known sources are present in the response ───────
-    # Sources not queried (disabled) get {"error": "disabled"} so the caller
-    # can distinguish "disabled" from "enabled but no result" (null).
-    all_known_sources = ["mouser", "digikey", "lcsc", "element14", "tme"]
-    for source in all_known_sources:
-        if source not in results_dict:
-            results_dict[source] = {"error": "disabled"}
+    # Disabled sources get an error, so that the caller can distinguish them from
+    # sources without a result (null)
+    results_dict = {source: {"error": "disabled"} for source in SOURCES}
+    results_dict.update(_results_to_dict(search_sources(plugin, mpn)))
 
     return JsonResponse(
         {
