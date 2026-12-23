@@ -78,14 +78,72 @@ class MoveTest(MoveMixin, CreateTestCase):
 
     def test_existing_parameters_are_kept(self):
         part = self.create_part(self.resistors)
-        Parameter.objects.filter(template__name="Resistance").update(data="12 kΩ")
-        other = add_category("Special", Resistance="", Color="")
+        self.set_value("Resistance", "12 kΩ")
+        other = add_category("Special", Resistance="", Tolerance="", Color="")
 
         self.save(part, category=other)
 
         self.assertEqual(
             parameters(part),
             {"Resistance": "12 kΩ", "Tolerance": "1 %", "Color": "red"},
+        )
+
+    def set_value(self, name, value):
+        Parameter.objects.filter(template__name=name).update(data=value)
+
+    def move_from_the_wrong_category(self):
+        """Move a part from "Resistors", where it also got the defaults."""
+        part = self.create_part()
+        self.save(part, category=self.resistors)
+        self.set_value("Tolerance", "2 %")
+        self.leds = add_category("LEDs", Color="", Mounting="THT")
+        return self.save(part, category=self.leds)
+
+    def test_parameters_of_the_wrong_category_are_removed(self):
+        part = self.move_from_the_wrong_category()
+
+        # The user changed the tolerance, so it stays
+        self.assertEqual(
+            parameters(part),
+            {"Tolerance": "2 %", "Color": "red", "Mounting": "THT"},
+        )
+        logs = self.client.get("/plugin/smartparts/api/logs/").json()["logs"]
+        log = next(log for log in logs if log["message"] == "Parameters removed: R1")
+        self.assertIn("Resistance", str(log))
+        self.assertNotIn("Tolerance", str(log))
+
+    def test_removed_values_return_with_the_category(self):
+        part = self.move_from_the_wrong_category()
+
+        self.save(part, category=self.resistors)
+
+        self.assertEqual(
+            parameters(part),
+            {"Resistance": "10 kΩ", "Tolerance": "2 %", "Mounting": "SMD"},
+        )
+
+    def test_parameters_from_the_user_are_kept(self):
+        part = self.create_part(self.resistors)
+        Parameter.objects.create(
+            content_object=part,
+            template=ParameterTemplate.objects.create(name="Shelf life"),
+            data="2 years",
+        )
+
+        self.save(part, category=self.default)
+
+        self.assertEqual(parameters(part), {"Shelf life": "2 years"})
+
+    def test_without_the_limit_only_defaults_are_removed(self):
+        self.plugin.set_setting("LIMIT_PARAMETERS_TO_CATEGORY", False)
+        part = self.create_part()
+        self.save(part, category=self.resistors)
+
+        self.save(part, category=self.default)
+
+        self.assertEqual(
+            parameters(part),
+            {"Resistance": "10 kΩ", "Tolerance": "1 %", "Color": "red"},
         )
 
     def test_a_deleted_parameter_does_not_come_back(self):
