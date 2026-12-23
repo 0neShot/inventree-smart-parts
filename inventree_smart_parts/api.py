@@ -17,7 +17,7 @@ from InvenTree.permissions import IsAuthenticatedOrReadScope, RolePermission
 from part.models import Part
 from users.permissions import check_user_role
 
-from .services import direct_suppliers, order_check
+from .services import bom_file, bom_import, direct_suppliers, order_check
 from .services.activity_logger import log_activity, source_of
 
 PURCHASING = "purchase_order"
@@ -199,6 +199,143 @@ class FindSuppliers(APIView):
         from plugin import registry
 
         return registry.get_plugin("smartparts")
+
+
+def _texts():
+    return serializers.DictField(child=serializers.CharField(allow_blank=True))
+
+
+class BomImportRequest(serializers.Serializer):
+    action = serializers.ChoiceField(
+        ["check", "create", "open", "update"], default="check"
+    )
+    file = serializers.FileField(required=False)
+    text = serializers.CharField(required=False)
+    columns = serializers.JSONField(required=False)
+    edits = serializers.JSONField(required=False)
+
+    def validate_columns(self, value):
+        return _texts().run_validation(value)
+
+    def validate_edits(self, value):
+        return serializers.DictField(child=_texts()).run_validation(value)
+
+    def validate(self, data):
+        if ("file" in data) == ("text" in data):
+            raise serializers.ValidationError("Send either a file or text")
+        return data
+
+
+class BomImport(APIView):
+    """
+    POST a BOM file, or its CSV content as "text", for an assembly.
+
+    "action": "check" finds the parts and changes nothing. "create" lets a batch
+    create the missing ones, see batch/status/<job>/. "open" starts a session of
+    InvenTree's importer, in which the user checks and imports the lines that the BOM
+    does not have yet. "update" does the same for the lines that are different there,
+    see "in_bom". Nothing removes the parts in "not_in_file".
+
+    The answer says which columns were used. "columns" chooses others, for example
+    {"mpn": "Value"}, with "" for none. "edits" corrects lines by the numbers in their
+    "rows", for example {"3": {"mpn": "LM358", "manufacturer": "TI"}}. A line with a
+    "doubt" should be checked. Send both again with every action.
+    """
+
+    role_required = "bom"
+    permission_classes = [IsAuthenticatedOrReadScope, RolePermission]
+    serializer_class = BomImportRequest
+
+    def post(self, request, pk):
+        assembly = _visible_part(request, pk, assembly=True)
+        options = BomImportRequest(data=request.data)
+        options.is_valid(raise_exception=True)
+        options = options.validated_data
+        file = options.get("file")
+        name = file.name if file else "bom.csv"
+        try:
+            bom = bom_file.read(
+                name,
+                file.read() if file else options["text"].encode(),
+                options.get("columns"),
+                options.get("edits"),
+            )
+        except ValueError as e:
+            raise ValidationError({"detail": str(e)}) from None
+        # To check, the columns are enough: the user may have to choose others
+        if not bom.lines and options["action"] != "check":
+            raise ValidationError({"detail": "The file has no components"})
+
+        matches = bom_import.match(assembly, bom.lines)
+        answer = {
+            "headers": bom.headers,
+            "columns": bom.columns,
+            "rows": [self._row(item) for item in matches],
+            "skipped": bom.skipped,
+            "not_in_file": [
+                {
+                    "part": item.sub_part_id,
+                    "part_name": item.sub_part.full_name,
+                    "amount": item.raw_amount or str(item.quantity.normalize()),
+                    "reference": item.reference,
+                }
+                for item in bom_import.not_in_file(assembly, matches)
+            ],
+        }
+        if options["action"] == "create":
+            answer["job"] = self._create(request, matches, name)
+        elif options["action"] != "check":
+            answer["session"] = self._start(request, assembly, matches, options)
+            _log(request, f"BOM import opened: {assembly.name}", name)
+        return Response(answer)
+
+    @staticmethod
+    def _start(request, assembly, matches, options):
+        start = bom_import.start_session
+        if options["action"] == "update":
+            if not check_user_role(request.user, "bom", "change"):
+                raise PermissionDenied()
+            start = bom_import.start_update
+        try:
+            return start(assembly, matches, request.user).pk
+        except ValueError as e:
+            raise ValidationError({"detail": str(e)}) from None
+
+    @staticmethod
+    def _create(request, matches, name):
+        from .batch import jobs
+
+        if not check_user_role(request.user, "part", "add"):
+            raise PermissionDenied()
+        mpns = {
+            item.line.mpn.lower(): item.line.mpn
+            for item in matches
+            if item.status == bom_import.MISSING
+        }
+        if not mpns:
+            raise ValidationError({"detail": "No parts are missing"})
+        return jobs.start(
+            [{"mpn": mpn} for mpn in mpns.values()], request.user, file_name=name
+        )
+
+    @staticmethod
+    def _row(item) -> dict:
+        return {
+            "mpn": item.line.mpn,
+            "manufacturer": item.line.manufacturer,
+            "description": item.line.description,
+            "amount": item.line.amount,
+            "references": item.line.references,
+            "rows": item.line.rows,
+            "doubt": item.line.doubt,
+            "status": item.status,
+            "part": item.part.pk if item.part else None,
+            "part_name": item.part.full_name if item.part else "",
+            "other_manufacturer": item.other_manufacturer,
+            "in_bom": item.in_bom,
+            "bom_amount": item.item.raw_amount if item.item else "",
+            "bom_reference": item.item.reference if item.item else "",
+        }
 
 
 def _log(request, message: str, details: str) -> None:

@@ -73,6 +73,7 @@ class PartSearchTest(SearchTestCase):
         self.assertEqual(sources["tme"], {"error": "disabled"})
 
     def test_batch_says_why_nothing_was_found(self):
+        self.plugin.set_setting("MOUSER_API_KEY", "wrong")
         self.answer("mouser", ValueError("Wrong key"))
         row = self.run_batch()
         self.assertEqual(row.status, "error")
