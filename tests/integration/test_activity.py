@@ -133,8 +133,8 @@ class ActivityTest(CreateTestCase):
         offer = found()
         offer.supplier_name, offer.supplier_sku = "LCSC", "C7950"
         with patch(
-            "inventree_smart_parts.views._run_all_api_searches",
-            return_value=([offer], {"lcsc": {}}),
+            "inventree_smart_parts.services.part_search.search_sources",
+            return_value={"lcsc": offer},
         ):
             self.post(
                 f"api/v1/find-suppliers/{amplifier.pk}/",

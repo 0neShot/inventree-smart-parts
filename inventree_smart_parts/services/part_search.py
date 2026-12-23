@@ -6,7 +6,7 @@ API and the batch all use this, so that they find the same.
 """
 
 import logging
-from typing import Dict, Optional, Tuple, Union
+from typing import Dict, List, Optional, Tuple, Union
 
 from ..api_clients.base import BaseApiClient, PartData
 from . import mapping_store
@@ -67,6 +67,19 @@ def search_sources(plugin, mpn: str) -> SourceResults:
     return results
 
 
+def get_priority(plugin) -> List[str]:
+    """Return the sources, the one whose data is preferred first."""
+    priority = plugin.get_setting("API_PRIORITY") or "mouser,digikey,element14,tme,lcsc"
+    return [source.strip() for source in priority.split(",")]
+
+
+def found_parts(results: SourceResults) -> List[PartData]:
+    """Return the parts among the answers of the sources."""
+    return [
+        result for result in results.values() if result and not isinstance(result, str)
+    ]
+
+
 def find_part(plugin, mpn: str) -> Tuple[Optional[PartData], SourceResults]:
     """
     Search the MPN and merge what the sources found.
@@ -75,13 +88,8 @@ def find_part(plugin, mpn: str) -> Tuple[Optional[PartData], SourceResults]:
     data, so that nothing of the other part is shown or saved.
     """
     results = search_sources(plugin, mpn)
-    priority = plugin.get_setting("API_PRIORITY") or "mouser,digikey,element14,tme,lcsc"
-    priority_order = [source.strip() for source in priority.split(",")]
-
-    found = [
-        result for result in results.values() if result and not isinstance(result, str)
-    ]
-    same, others = split_by_part(found, mpn, priority_order)
+    priority_order = get_priority(plugin)
+    same, others = split_by_part(found_parts(results), mpn, priority_order)
     for other in others:
         results[other.source] = f"found another part: {other.mpn}"
     return merge_part_data(same, priority_order), results
