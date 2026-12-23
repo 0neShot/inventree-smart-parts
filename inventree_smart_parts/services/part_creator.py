@@ -12,6 +12,7 @@ from typing import Optional, Dict, Any, List, Tuple
 from dataclasses import dataclass, field
 
 from ..api_clients.base import PartData
+from . import direct_suppliers
 from .creator import add_creation_note
 from .duplicate_checker import check_duplicate
 
@@ -187,6 +188,7 @@ def create_part_from_data(
             result.part_name = part.name
 
             # ── Step 2: ManufacturerPart ──
+            mfr_part = None
             if part_data.manufacturer and part_data.mpn:
                 mfr_part, mfr_created = _create_manufacturer_part(
                     part, part_data, auto_create_companies
@@ -227,6 +229,12 @@ def create_part_from_data(
                     result.errors.append(
                         f"Supplier link failed ({entry.get('name', '?')}): {e}"
                     )
+
+            # A manufacturer that sells its parts itself is also their supplier
+            if mfr_part:
+                sup_part = direct_suppliers.complete(mfr_part, user)
+                if sup_part:
+                    result.supplier_parts_created.append(sup_part.pk)
 
             # ── Step 4: Add Parameters ──
             if part_data.parameters:
