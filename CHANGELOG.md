@@ -17,6 +17,7 @@ All notable changes to SmartParts are documented in this file.
 - Local InvenTree for development, unit and integration tests, and CI against several InvenTree versions.
 
 ### Changed
+- Searches are faster: all distributors are asked at the same time, and a batch already searches the next rows while a row is saved. SmartParts keeps to the limits of the distributors. Mouser allows 30 requests per minute, so with Mouser a long batch takes about 3 seconds per new part. (#65)
 - Batch imports need InvenTree's background worker. Without it they wait, and the page says so. (#54)
 - Only an exact MPN or order number is used directly. A search for `TFCR` took the first part that contains the text, such as S29GL256P90TFCR10. Now the dashboard and the panel list the similar parts to choose from, the import API returns them as `candidates` and creates nothing, and a batch marks the row as failed and names them. (#53)
 - The default stock label template and the label printer plugin are chosen from a list in the settings instead of entered as an ID and a slug. (#46)
@@ -29,6 +30,7 @@ All notable changes to SmartParts are documented in this file.
 - Distributor keys are hidden in InvenTree's settings API.
 
 ### Fixed
+- An error at element14, such as a wrong key, is shown instead of "no result". (#65)
 - "Auto-create Suppliers" also decides about the suppliers of an imported part. Until now "Auto-create Manufacturers" decided about both. If a company is missing, the result says which one. (#52)
 - New and renamed categories are found without a restart. (#58)
 - "Print on receive" prints a label without any label settings: with the first stock item template, on the printer you used last. Without a printer, the PDF can be opened from the result. If no label can be printed, the reason is shown. (#46)

@@ -33,7 +33,7 @@ logger = logging.getLogger("inventree_smart_parts.batch")
 OUTPUT_TYPE = "smartparts-batch"
 
 # InvenTree stops a task after 90 seconds by default, and other tasks wait meanwhile.
-# So a step starts no further row after this time.
+# So a step searches no further row after this time.
 STEP_SECONDS = 15
 
 # A row during which the worker is stopped this often is given up.
@@ -161,31 +161,40 @@ def run_step(plugin, job_id: int) -> None:
 def _import_rows(plugin, job) -> bool:
     """Import rows until the time is up. False if the job was deleted meanwhile."""
     state = job.errors
+    rows = state["rows"]
     end = time.monotonic() + STEP_SECONDS
-    while True:
-        number = job.progress + 1
-        row = state["rows"][job.progress]
-        if state["attempts"] > MAX_ATTEMPTS:
-            result = _failed(row, number, "Stopped, because this row took too long")
-        else:
-            result = _import_row(plugin, row, number, job.user)
-        _log_row(result, job.user)
+    with importer.SearchAhead(plugin) as searches:
+        while True:
+            index, number = job.progress, job.progress + 1
+            if time.monotonic() < end:
+                searches.start(rows, index)
+            if state["attempts"] > MAX_ATTEMPTS:
+                error = "Stopped, because this row took too long"
+                result = _failed(rows[index], number, error)
+            else:
+                started = searches.take(index)
+                result = _import_row(plugin, rows[index], number, job.user, started)
+            _log_row(result, job.user)
 
-        state["results"].append(asdict(result))
-        job.progress = number
-        go_on = number < job.total and time.monotonic() < end
-        state["attempts"] = 1 if go_on else 0
-        if not go_on:
-            state["busy_until"] = None
-        if not _save(job):
-            return False
-        if not go_on:
-            return True
+            state["results"].append(asdict(result))
+            job.progress = number
+            go_on = number < job.total and (
+                # What was searched already is not thrown away
+                searches.is_started(number)
+                or time.monotonic() < end
+            )
+            state["attempts"] = 1 if go_on else 0
+            if not go_on:
+                state["busy_until"] = None
+            if not _save(job):
+                return False
+            if not go_on:
+                return True
 
 
-def _import_row(plugin, row, number, user):
+def _import_row(plugin, row, number, user, started=None):
     try:
-        return importer._process_single_row(row, number, plugin, user)
+        return importer._process_single_row(row, number, plugin, user, started)
     except Exception as e:
         logger.error(f"Batch row {number} failed: {e}", exc_info=True)
         return _failed(row, number, str(e) or type(e).__name__)

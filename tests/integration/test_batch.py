@@ -9,6 +9,8 @@ from django.utils import timezone
 from common.models import DataOutput
 from part.models import BomItem, Part
 
+from inventree_smart_parts.batch import importer
+
 from .test_create import URL, CreateTestCase
 from .test_import import add_part, found
 
@@ -93,13 +95,13 @@ class BatchTest(CreateTestCase):
     def test_deleted_job_stays_deleted(self):
         self.upload("LM358", "NE555")
 
-        def delete_job(mpn):
+        def delete_job(*args):
             DataOutput.objects.all().delete()
-            return found(mpn)
+            return importer.BatchRowResult()
 
-        self.search.side_effect = delete_job
-        self.run_worker()
-        self.assertEqual(Part.objects.count(), 1)
+        with patch(ROW, side_effect=delete_job) as row:
+            self.run_worker()
+        row.assert_called_once()
         self.assertFalse(DataOutput.objects.exists())
 
     def test_one_error_does_not_stop_the_batch(self):
