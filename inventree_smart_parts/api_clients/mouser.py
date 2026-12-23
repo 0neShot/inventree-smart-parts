@@ -30,6 +30,8 @@ class MouserClient(BaseApiClient):
 
     SOURCE_NAME = "mouser"
     BASE_URL = "https://api.mouser.com/api/v2"
+    # Mouser allows 30 requests per minute: https://www.mouser.com/api-search/
+    RATE_LIMIT = (3, 10)
 
     def __init__(self, api_key: str, **kwargs):
         super().__init__(**kwargs)

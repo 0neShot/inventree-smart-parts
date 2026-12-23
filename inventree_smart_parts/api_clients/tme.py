@@ -12,6 +12,7 @@ API docs:
 """
 
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from typing import Optional, Dict, Any, List
 
 from .base import (
@@ -45,6 +46,8 @@ class TMEClient(BaseApiClient):
 
     SOURCE_NAME = "tme"
     BASE_URL = _BASE_URL
+    # TME allows 10 requests per second. A search takes up to four.
+    RATE_LIMIT = (0.5, 4)
 
     def __init__(
         self,
@@ -73,9 +76,6 @@ class TMEClient(BaseApiClient):
         self.language = language.strip().upper() if language else "EN"
         self.currency = currency.strip().upper() if currency else "EUR"
 
-        # TME rate-limit: max 10 req/s; played safe at ~2 req/s
-        self._min_request_interval = 0.5
-
         # OAuth cache properties
         self._access_token = None
         self._token_expires_at = 0
@@ -100,16 +100,17 @@ class TMEClient(BaseApiClient):
         if not products:
             return []
         symbols = [product.get("symbol", "") for product in products]
-        prices_data = self._get_prices(symbols)
-        files_data = self._get_files(symbols)
-        params_data = self._get_parameters(symbols)
+        with ThreadPoolExecutor(3) as pool:
+            prices = pool.submit(self._get_prices, symbols)
+            files = pool.submit(self._get_files, symbols)
+            parameters = pool.submit(self._get_parameters, symbols)
         return [
             self._build_part_data(
                 symbol=product,
                 mpn=term,
-                prices_data=prices_data,
-                files_data=files_data,
-                params_data=params_data,
+                prices_data=prices.result(),
+                files_data=files.result(),
+                params_data=parameters.result(),
             )
             for product in products
         ]
@@ -240,10 +241,12 @@ class TMEClient(BaseApiClient):
         import time
 
         # Refresh token if not set or within 10 seconds of expiry
-        if not self._access_token or time.time() > self._token_expires_at - 10:
-            self._authenticate()
+        with self._login_lock:
+            if not self._access_token or time.time() > self._token_expires_at - 10:
+                self._authenticate()
+            token = self._access_token
         return {
-            "Authorization": f"Bearer {self._access_token}",
+            "Authorization": f"Bearer {token}",
             "Accept": "application/json",
         }
 
@@ -282,7 +285,7 @@ class TMEClient(BaseApiClient):
         url = f"{_BASE_URL}{endpoint}"
         headers = self._get_headers()
 
-        self._rate_limit()
+        self._rate_limit.wait()
 
         try:
             if method.upper() == "GET":
@@ -294,6 +297,8 @@ class TMEClient(BaseApiClient):
                     url, headers=headers, json=params, timeout=self.timeout
                 )
 
+            if response.status_code == 401:
+                self._access_token = None  # the next request logs in again
             response.raise_for_status()
 
             data = response.json()

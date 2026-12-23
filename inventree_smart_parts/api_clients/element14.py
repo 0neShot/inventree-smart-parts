@@ -30,21 +30,7 @@ from .base import (
 logger = logging.getLogger("inventree_smart_parts.api.element14")
 
 # element14 REST endpoint template – store_name is injected at runtime
-# element14 REST endpoint — manuPartNum exact search (primary)
 _SEARCH_URL_TEMPLATE = (
-    "https://api.element14.com/catalog/products"
-    "?term=manuPartNum%3A{mpn}"
-    "&storeInfo.id={store}"
-    "&resultsSettings.offset=0"
-    "&resultsSettings.numberOfResults=10"
-    "&resultsSettings.responseGroup=large"
-    "&callInfo.omitXmlSchema=false"
-    "&callInfo.responseDataFormat=json"
-    "&callInfo.apiKey={api_key}"
-)
-
-# Keyword / fallback search (prefixed with manuPartNum for compatibility)
-_KEYWORD_URL_TEMPLATE = (
     "https://api.element14.com/catalog/products"
     "?term=manuPartNum%3A{mpn}"
     "&storeInfo.id={store}"
@@ -108,23 +94,18 @@ class Element14Client(BaseApiClient):
     # Base URL used for rate-limiting tracking only; actual calls use the full
     # template above.
     BASE_URL = "https://api.element14.com"
+    RATE_LIMIT = (1, 1)  # element14 recommend ≤ 1 req/s for free tier keys
 
     def __init__(self, api_key: str, store_name: str = "uk.farnell.com", **kwargs):
         super().__init__(**kwargs)
         self.api_key = api_key.strip() if api_key else ""
         self.store_name = (store_name or "uk.farnell.com").strip().lower()
-        # element14 recommend ≤ 1 req/s for free tier keys
-        self._min_request_interval = 1.0
 
     # ── Public interface ──────────────────────────────────────────────────────
 
     def search_by_mpn(self, mpn: str) -> Optional[PartData]:
         """
         Search element14 for a part by Manufacturer Part Number.
-
-        Tries an exact ``manuPartNum`` filter first (high precision).
-        Falls back to a plain keyword search if the exact filter returns nothing,
-        which handles cases where the MPN is indexed differently in the catalogue.
         """
         best = self._find_best_match(self._find_products(mpn), mpn)
         if best is None:
@@ -142,52 +123,25 @@ class Element14Client(BaseApiClient):
 
         logger.info(f"[element14] Searching for MPN: {mpn} on {self.store_name}")
 
-        # --- Pass 1: exact manufacturer part number filter ---
         url = _SEARCH_URL_TEMPLATE.format(
             mpn=_url_encode(mpn),
             store=self.store_name,
             api_key=self.api_key,
         )
-        try:
-            data = self._request("GET", url)
-            products = self._extract_products(data)
-        except Exception as e:
-            logger.warning(f"[element14] MPN filter search failed: {e}")
-            products = []
-
-        # --- Pass 2: keyword fallback ---
-        if not products:
-            logger.info(
-                f"[element14] MPN filter returned nothing, trying keyword search for: {mpn}"
-            )
-            kw_url = _KEYWORD_URL_TEMPLATE.format(
-                mpn=_url_encode(mpn),
-                store=self.store_name,
-                api_key=self.api_key,
-            )
-            try:
-                data = self._request("GET", kw_url)
-                products = self._extract_products(data)
-            except Exception as e:
-                logger.warning(f"[element14] Keyword search also failed: {e}")
-                return []
-
-        return products
+        return self._extract_products(self._request("GET", url))
 
     def test_connection(self) -> Dict[str, Any]:
-        """Test element14 API key with a plain keyword search for a common part."""
+        """Test element14 API key with a search for a common part."""
         try:
             if not self.api_key:
                 return {"success": False, "message": "API key is not configured"}
 
-            # Use a plain keyword search so results are returned regardless of
-            # whether the test part is currently in stock.
-            kw_url = _KEYWORD_URL_TEMPLATE.format(
+            url = _SEARCH_URL_TEMPLATE.format(
                 mpn=_url_encode("LM7805"),
                 store=self.store_name,
                 api_key=self.api_key,
             )
-            data = self._request("GET", kw_url)
+            data = self._request("GET", url)
             products = self._extract_products(data)
 
             if products:
