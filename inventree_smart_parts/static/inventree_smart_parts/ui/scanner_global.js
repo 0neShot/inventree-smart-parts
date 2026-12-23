@@ -125,13 +125,17 @@ import './barcode_parser.js';
     }
   }
 
-  const { parse: parseBarcode, keyToChar, fixLayout, isScan, shieldKey } = window.SmartPartsBarcodeParser;
+  const { parse: parseBarcode, keyToChar, fixLayout, isLabel, isScan, shieldKey, LONG_CODE } = window.SmartPartsBarcodeParser;
   const ANSI_HEADER_RE = /(?:\x05\x06)?\[\)?>(?:\x1e)?(?:05|06)(?:\x1d)?/;
 
   // ── Input Protection & Keystroke Wedge Listener ───────────────────────────
   const MIN_SCAN_LENGTH  = 4;
   const IDLE_RESET_MS    = 600;
 
+  // Some scanners send no Enter after a long label. Then a pause ends the scan.
+  const NO_ENTER_MS = 300;
+
+  let _timer = null;
   let _buffer = '';
   let _times = [];
   let _lastTime = 0;
@@ -686,6 +690,38 @@ import './barcode_parser.js';
 
 
   // ── Global Keydown Listener ───────────────────────────────────────────────
+  /** Handle the buffer if it holds a scan. Returns whether it did. */
+  function finishScan() {
+    clearTimeout(_timer);
+    const captured = _buffer;
+    const times = _times;
+    const inputBefore = _activeInputElem;
+    const valueBefore = _initialInputValue;
+    _buffer = '';
+    _times = [];
+    _initialInputValue = null;
+    _activeInputElem = null;
+
+    if (captured.length < MIN_SCAN_LENGTH || !isScan(captured, times)) return false;
+
+    // Restore corrupted active text input
+    const ae = document.activeElement;
+    if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) {
+      if (inputBefore === ae && valueBefore !== null) {
+        ae.value = valueBefore;
+      } else {
+        const val = ae.value || '';
+        const typed = captured.replace(/[\x00-\x1f]/g, '');  // never lands in an input
+        if (val.includes(typed.slice(0, 8)) || val.endsWith(typed.slice(-4))) {
+          ae.value = '';
+        }
+      }
+    }
+
+    handleBarcodeScan(fixLayout(captured));
+    return true;
+  }
+
   function onKeydown(e) {
     // PureScan exclusion check
     if (typeof window !== 'undefined' && window.location.pathname && window.location.pathname.includes('/purescan')) {
@@ -707,43 +743,9 @@ import './barcode_parser.js';
     _lastTime = now;
 
     if (e.key === 'Enter') {
-      const captured = _buffer;
-      const capturedTimes = _times.slice();
-      _buffer = '';
-      _times = [];
-
-      if (captured.length < MIN_SCAN_LENGTH) {
-        _initialInputValue = null;
-        _activeInputElem = null;
-        return;
-      }
-
-      if (isScan(captured, capturedTimes)) {
-        // Barcode scan burst confirmed
+      if (finishScan()) {
         e.preventDefault();
         e.stopPropagation();
-
-        // Restore corrupted active text input
-        const ae = document.activeElement;
-        if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) {
-          if (_activeInputElem === ae && _initialInputValue !== null) {
-            ae.value = _initialInputValue;
-          } else {
-            const val = ae.value || '';
-            const typed = captured.replace(/[\x00-\x1f]/g, '');  // never lands in an input
-            if (val.includes(typed.slice(0, 8)) || val.endsWith(typed.slice(-4))) {
-              ae.value = '';
-            }
-          }
-        }
-
-        _initialInputValue = null;
-        _activeInputElem = null;
-
-        handleBarcodeScan(fixLayout(captured));
-      } else {
-        _initialInputValue = null;
-        _activeInputElem = null;
       }
       return;
     }
@@ -773,6 +775,12 @@ import './barcode_parser.js';
     shieldKey(e, _buffer);
     _buffer += char;
     _times.push(now);
+
+    // In an input, a long text without label header may be meant for that input
+    clearTimeout(_timer);
+    if (isLabel(_buffer) || (_buffer.length >= LONG_CODE && !_activeInputElem)) {
+      _timer = setTimeout(finishScan, NO_ENTER_MS);
+    }
   }
 
   if (typeof document !== 'undefined') {

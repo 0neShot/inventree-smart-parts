@@ -36,7 +36,7 @@ const CONTROL_KEYS = {
   '\x04': { key: 'd', code: 'KeyD' },
 };
 
-function scan(listener, text, controlKeys = CONTROL_KEYS) {
+function scan(listener, text, controlKeys = CONTROL_KEYS, enter = true) {
   for (const char of text) {
     const control = controlKeys[char];
     if (control) {
@@ -46,7 +46,7 @@ function scan(listener, text, controlKeys = CONTROL_KEYS) {
       press(listener, char);
     }
   }
-  press(listener, 'Enter');
+  if (enter) press(listener, 'Enter');
 }
 
 describe('browser', () => {
@@ -108,6 +108,39 @@ describe('browser', () => {
       assert.strictEqual(Boolean(scanned), expected);
     });
   }
+
+  // Seen with a NETUM L8BL Pro: no Enter after a long label
+  const withoutEnter = [
+    ['a label', '{)°06±P0498030.H±1P0498030.H±K±Q10±11ZPICK±20Z0000', true],
+    ['a long code', samples.find(({ name }) => name.startsWith('Vishay')).text, true],
+    ['a short code', 'INV-SI722', false],
+  ];
+
+  for (const [name, text, expected] of withoutEnter) {
+    it(`${expected ? 'finishes' : 'does not finish'} ${name} without Enter`, async () => {
+      const scanned = [];
+      scanner.init((_text, parsed) => scanned.push(parsed));
+      scan(listeners.at(-1), text, CONTROL_KEYS, false);
+      await new Promise(resolve => setTimeout(resolve, 400));
+      press(listeners.at(-1), 'Escape');
+      scanner.destroy();
+
+      assert.strictEqual(scanned.length, expected ? 1 : 0);
+    });
+  }
+
+  it('finishes a label without Enter on any InvenTree page', async () => {
+    const sent = [];
+    globalThis.fetch = (_url, options) => {
+      sent.push(JSON.parse(options.body).mpn);
+      return new Promise(() => {});
+    };
+    clock += 1000;
+    scan(listeners[0], withoutEnter[0][1], CONTROL_KEYS, false);
+    await new Promise(resolve => setTimeout(resolve, 400));
+
+    assert.deepStrictEqual(sent, ['0498030.H']);
+  });
 
   it('keeps Firefox from opening its quick find during a scan', () => {
     const kept = [];

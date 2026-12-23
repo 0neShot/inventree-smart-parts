@@ -14,6 +14,7 @@
  * Exported as SmartPartsBarcodeParser:
  *   .parse(text)      { mpn, quantity, batch, supplierSku, poNumber, raw, source }
  *   .keyToChar(event) the character that a key press of the scanner stands for
+ *   .isLabel(text)    whether the text starts like a distributor label
  *   .isScan(text, times) whether a scanner typed the text
  *   .shieldKey(event, buffer) keeps browser shortcuts out of a scan
  *   .fixLayout(text)  the text without wrong characters from a layout mismatch
@@ -489,7 +490,55 @@
     const target = e.target || {};
     const editable = /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable;
     const opensQuickFind = (e.key === '/' || e.key === "'") && !editable;
-    const controlInLabel = e.ctrlKey && fixLayout(buffer).startsWith('[)>');
+    const controlInLabel = e.ctrlKey && isLabel(buffer);
+    if (opensQuickFind || controlInLabel) e.preventDefault();
+  }
+
+  /** Undo wrong characters from a German scanner on a German Mac. */
+  function fixLayout(text) {
+    if (!text.trimStart().startsWith(GERMAN_MAC_HEADER)) return text;
+    return text.replace(/[{\u00b0\u00b1]/g, char => GERMAN_MAC_CHARS[char]);
+  }
+
+
+  // ────────────────────────────────────────────────────────────────────────────
+  //  Public: isScan()
+  // ────────────────────────────────────────────────────────────────────────────
+
+  const LONG_CODE = 30;
+
+  /** Whether the text starts like a distributor label. */
+  function isLabel(text) {
+    return /^\s*\[\)>/.test(fixLayout(text));
+  }
+
+  /**
+   * Tell a scan from text typed by hand, by content and speed. Bluetooth
+   * scanners slow down on long codes, so those get more time per character.
+   *
+   * @param {string}   text   the typed characters
+   * @param {number[]} times  when each of them was typed, in milliseconds
+   */
+  function isScan(text, times) {
+    if (isLabel(text)) return true;  // nobody types a label header
+
+    const gaps = times.slice(1).map((time, i) => time - times[i]);
+    const count = Math.max(gaps.length, 1);
+    const fast = gaps.filter(gap => gap < 50).length / count;
+    const average = gaps.reduce((sum, gap) => sum + gap, 0) / count;
+    return fast >= 0.8 || (text.length >= LONG_CODE && average <= 70);
+  }
+
+  /**
+   * Keep the browser from acting on a key in the middle of a scan. In Firefox
+   * / and ' open the quick find, which then swallows the rest of the code.
+   */
+  function shieldKey(e, buffer) {
+    if (!buffer) return;
+    const target = e.target || {};
+    const editable = /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable;
+    const opensQuickFind = (e.key === '/' || e.key === "'") && !editable;
+    const controlInLabel = e.ctrlKey && isLabel(buffer);
     if (opensQuickFind || controlInLabel) e.preventDefault();
   }
 
@@ -512,7 +561,7 @@
    * @param {number[]} times  when each of them was typed, in milliseconds
    */
   function isScan(text, times) {
-    if (/^\s*\[\)>/.test(fixLayout(text))) return true;  // nobody types a label header
+    if (isLabel(text)) return true;  // nobody types a label header
 
     const gaps = times.slice(1).map((time, i) => time - times[i]);
     const count = Math.max(gaps.length, 1);
@@ -530,6 +579,6 @@
   }
 
 
-  global.SmartPartsBarcodeParser = { parse, keyToChar, fixLayout, isScan, shieldKey };
+  global.SmartPartsBarcodeParser = { parse, keyToChar, fixLayout, isLabel, isScan, shieldKey, LONG_CODE };
 
 })(typeof window !== 'undefined' ? window : globalThis);

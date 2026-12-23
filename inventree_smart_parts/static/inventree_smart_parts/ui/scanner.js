@@ -15,7 +15,7 @@
 (function (global) {
   'use strict';
 
-  const { parse, keyToChar, fixLayout, isScan, shieldKey } = global.SmartPartsBarcodeParser;
+  const { parse, keyToChar, fixLayout, isLabel, isScan, shieldKey, LONG_CODE } = global.SmartPartsBarcodeParser;
 
   // ── Native InvenTree Model Route Registry ─────────────────────────────────
   function normalizeModelKey(key) {
@@ -112,10 +112,14 @@
   const MIN_SCAN_LENGTH  = 4;    // lowered from 6 – short MPNs (e.g. "LM35") still qualify
   const IDLE_RESET_MS    = 600;  // reset buffer after idle
 
+  // Some scanners send no Enter after a long label. Then a pause ends the scan.
+  const NO_ENTER_MS      = 300;
+
   let _buffer   = '';
   let _times    = [];
   let _lastTime = 0;
   let _callback = null;
+  let _timer    = null;
 
   function isSmartPartsActive() {
     if (typeof window === 'undefined') return false;
@@ -173,6 +177,36 @@
     return false;
   }
 
+  /** Handle the buffer if it holds a scan. Returns whether it did. */
+  function _finishScan() {
+    clearTimeout(_timer);
+    const captured = _buffer;
+    const times    = _times;
+    _buffer = '';
+    _times  = [];
+
+    if (captured.length < MIN_SCAN_LENGTH || !isScan(captured, times)) return false;
+
+    // Clear any scan chars that landed in the focused input before interception
+    const ae = document.activeElement;
+    if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) {
+      const val = ae.value || '';
+      const typed = captured.replace(/[\x00-\x1f]/g, '');  // never lands in an input
+      if (val.includes(typed.slice(0, 8)) || val.endsWith(typed.slice(-4))) {
+        ae.value = '';
+      }
+    }
+
+    // Native InvenTree codes open their page
+    const classification = classifyBarcode(fixLayout(captured));
+    if (classification.url) {
+      navigateToRoute(classification.url, classification.label, classification.id);
+    } else if (_callback) {
+      _callback(captured, parse(captured));
+    }
+    return true;
+  }
+
   function _onKey(e) {
     if (typeof window !== 'undefined' && window.location.pathname && window.location.pathname.includes('/purescan')) {
       return;
@@ -186,38 +220,10 @@
     const delta = now - _lastTime;
     _lastTime   = now;
 
-    // ── Enter = end of scan attempt ─────────────────────────────────────────
     if (e.key === 'Enter') {
-      const captured      = _buffer;
-      const capturedTimes = _times.slice();
-      _buffer = '';
-      _times  = [];
-
-      if (captured.length < MIN_SCAN_LENGTH) return; // too short
-
-      if (isScan(captured, capturedTimes)) {
-        // ✅ Barcode scan detected
+      if (_finishScan()) {
         e.preventDefault();
         e.stopPropagation();
-
-        // Clear any scan chars that landed in the focused input before interception
-        const ae = document.activeElement;
-        if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) {
-          const val = ae.value || '';
-          const typed = captured.replace(/[\x00-\x1f]/g, '');  // never lands in an input
-          if (val.includes(typed.slice(0, 8)) || val.endsWith(typed.slice(-4))) {
-            ae.value = '';
-          }
-        }
-
-        // ── 1. Check for native InvenTree internal routes ──
-        const classification = classifyBarcode(fixLayout(captured));
-        if (classification.url) {
-          navigateToRoute(classification.url, classification.label, classification.id);
-          return;
-        }
-
-        if (_callback) _callback(captured, parse(captured));
       }
       return;
     }
@@ -234,6 +240,11 @@
     shieldKey(e, _buffer);
     _buffer += char;
     _times.push(now);
+
+    clearTimeout(_timer);
+    if (_buffer.length >= LONG_CODE || isLabel(_buffer)) {
+      _timer = setTimeout(_finishScan, NO_ENTER_MS);
+    }
   }
 
   function escapeHtml(str) {
@@ -405,6 +416,7 @@
 
   function destroy() {
     document.removeEventListener('keydown', _onKey, { capture: true });
+    clearTimeout(_timer);
     _callback = null;
     _buffer   = '';
     _times    = [];

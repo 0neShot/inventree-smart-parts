@@ -17,6 +17,7 @@ All notable changes to SmartParts are documented in this file.
 - Scanners that type control characters as Ctrl+] are understood, also with a German keyboard layout. (#12)
 - Labels scanned with a scanner set to German on a German Mac are read correctly. (#12)
 - Long labels are recognised as a scan when the scanner types slowly, for example over Bluetooth. (#12)
+- A long label is also read when the scanner sends no Enter after it. (#12)
 - In Firefox, a `/` in a label no longer opens the quick find, which swallowed the rest of the scan. (#12)
 - The SmartParts pages open again in InvenTree's development version, which no longer has `plugin.registry`.
 
