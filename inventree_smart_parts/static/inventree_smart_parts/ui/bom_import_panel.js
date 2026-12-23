@@ -32,23 +32,29 @@ function start(context, showNode) {
     let editing = null; // number of the first row of the line, and what was typed
     let file = null;
     let state = null;
-    let message = '';
+    let status = null; // { text, kind: 'busy', 'done' or 'error', done, total }
     let busy = false;
+    // To find an import again that went on without this page
+    const jobKey = `smartparts-bom-import-${context.id}`;
 
     /** Run one action at a time and show its result or error. */
-    async function run(action) {
+    async function run(action, text = 'Reading the file\u2026') {
         if (busy) return;
         busy = true;
-        message = '';
-        show();
+        report(text);
         try {
-            await action();
+            status = (await action()) || null;
         } catch (error) {
-            message = `SmartParts: ${error.message}`;
+            status = { text: `SmartParts: ${error.message}`, kind: 'error' };
         } finally {
             busy = false;
             show();
         }
+    }
+
+    function report(text, done, total) {
+        status = { text, kind: 'busy', done, total };
+        show();
     }
 
     // The server keeps nothing, so every step sends the file
@@ -93,37 +99,68 @@ function start(context, showNode) {
     async function create() {
         failed.clear();
         const { job } = await send('create');
+        sessionStorage.setItem(jobKey, job);
         const result = await finished(job);
         for (const { mpn, error } of result.errors) failed.set(mpn.toLowerCase(), error);
         if (!result.failed) return open('open');
         await send('check');
-        message = `${count(result.failed, 'part')} could not be created. The reasons are below.`;
+        return summary(result, 'The reasons are below.');
     }
 
-    function finished(job) {
-        return new Promise((resolve, reject) => {
-            followJob(`${PLUGIN}/batch/status/${job}/`, {
-                onProgress(progress) {
-                    message = `Creating parts: ${describeJob(progress)}`;
-                    if (progress.waiting) message += '. Is InvenTree\u2019s background worker running?';
-                    show();
-                    if (progress.status === 'completed') resolve(progress);
-                },
-                onInterrupted() {
-                    message = 'InvenTree does not answer at the moment. The import goes on.';
-                    show();
-                },
-                onError: (reason) => reject(new Error(reason)),
+    /** Show an import that was started before the page was left or loaded again. */
+    async function resume(job) {
+        const result = await finished(job);
+        return summary(result, 'Choose the file again to go on.');
+    }
+
+    function summary(result, next) {
+        return {
+            text: `The parts are done: ${describeJob(result)}. ${next}`,
+            kind: result.failed ? 'error' : 'done',
+        };
+    }
+
+    async function finished(job) {
+        try {
+            return await new Promise((resolve, reject) => {
+                followJob(`${PLUGIN}/batch/status/${job}/`, {
+                    onProgress(progress) {
+                        const { processed_rows: done, total_rows: total } = progress;
+                        if (progress.status === 'completed') resolve(progress);
+                        else if (progress.waiting) {
+                            report('The import has started and waits for InvenTree\u2019s background worker.', done, total);
+                        } else {
+                            report(`The import is running: ${done} of ${count(total, 'part')} done. It goes on if you leave this page.`, done, total);
+                        }
+                    },
+                    onInterrupted: () => report('InvenTree does not answer at the moment. The import goes on.'),
+                    onError: (reason) => reject(new Error(reason)),
+                });
             });
-        });
+        } finally {
+            sessionStorage.removeItem(jobKey);
+        }
     }
 
     /** Open InvenTree's importer to add new lines ("open") or to "update" others. */
     async function open(action) {
-        const { session } = await send(action);
-        message = 'The rows are open in InvenTree\u2019s importer. Check and import them there.';
+        const { session, rows } = await send(action);
+        const before = inBom(rows);
         // What is in the BOM changes there
-        context.importer.open(session, { onClose: () => run(() => send('check')) });
+        context.importer.open(session, { onClose: () => run(() => closed(before), 'Comparing with the BOM\u2026') });
+        return { text: 'The rows are open in InvenTree\u2019s importer. Check and import them there.', kind: 'done' };
+    }
+
+    async function closed(before) {
+        const { rows } = await send('check');
+        const changed = inBom(rows) - before;
+        return changed > 0
+            ? { text: `Import finished: ${count(changed, 'line')} of the BOM added or updated.`, kind: 'done' }
+            : { text: 'InvenTree\u2019s importer was closed. The BOM has not changed.', kind: 'error' };
+    }
+
+    function inBom(rows) {
+        return rows.filter((row) => row.in_bom === 'same').length;
     }
 
     function show() {
@@ -133,16 +170,42 @@ function start(context, showNode) {
             element('p', 'Choose a BOM from Altium or another program (.csv or .xlsx). You can check and correct what was read before anything is created.'),
             fileField()
         );
-        const status = message || (busy ? 'Reading the file\u2026' : '');
-        if (status) {
-            const line = element('p', status);
-            line.setAttribute('role', 'status');
-            line.style.fontWeight = '600';
-            root.append(line);
-        }
         if (state) showState(root);
-        if (busy) for (const item of root.querySelectorAll('button, select, input')) item.disabled = true;
+        // Next to the buttons, where the user has just clicked
+        const buttons = root.querySelector('[data-actions]');
+        if (status && buttons) buttons.before(statusBox());
+        else if (status) root.append(statusBox());
+        if (busy) {
+            for (const item of root.querySelectorAll('button, select, input')) {
+                item.disabled = true;
+                item.style.opacity = '0.5';
+                item.style.cursor = 'not-allowed';
+            }
+        }
         showNode(root);
+    }
+
+    function statusBox() {
+        const root = element('div');
+        root.setAttribute('role', 'status');
+        const color = { busy: 'blue', done: 'green', error: 'orange' }[status.kind];
+        root.style.cssText =
+            `padding:12px 16px;margin-bottom:12px;border-radius:4px;border-left:4px solid var(--mantine-color-${color}-6,${color});` +
+            `background:var(--mantine-color-${color}-light,transparent)`;
+        const text = element('div', status.text);
+        text.style.fontWeight = '600';
+        root.append(text);
+        if (status.kind === 'busy') {
+            // Without a value the bar only moves
+            const bar = element('progress');
+            bar.style.cssText = 'display:block;width:100%;margin-top:8px';
+            if (status.done) {
+                bar.max = status.total;
+                bar.value = status.done;
+            }
+            root.append(bar);
+        }
+        return root;
     }
 
     function fileField() {
@@ -177,20 +240,21 @@ function start(context, showNode) {
         }
 
         const buttons = element('div');
+        buttons.dataset.actions = '';
         buttons.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px';
         // Creating is the way to go until it was tried for all of them
         const retry = missing.every((row) => failed.has(row.mpn.toLowerCase()));
         if (fresh.length) {
             const label = missing.length && !retry ? 'Open the import without them' : `Import ${count(fresh.length, 'new line')}`;
-            buttons.append(button(label, retry, () => run(() => open('open'))));
+            buttons.append(button(label, retry, () => run(() => open('open'), 'Opening InvenTree\u2019s importer\u2026')));
         }
         if (changed) {
-            buttons.append(button(`Update ${count(changed, 'line')}`, !fresh.length, () => run(() => open('update'))));
+            buttons.append(button(`Update ${count(changed, 'line')}`, !fresh.length, () => run(() => open('update'), 'Opening InvenTree\u2019s importer\u2026')));
         }
         if (missing.length) {
             const parts = count(new Set(missing.map((row) => row.mpn.toLowerCase())).size, 'part');
             const label = retry ? `Try to create ${parts} again` : `Create ${parts} and open the import`;
-            buttons[retry ? 'append' : 'prepend'](button(label, !retry, () => run(create)));
+            buttons[retry ? 'append' : 'prepend'](button(label, !retry, () => run(create, 'Starting the import\u2026')));
         }
         root.append(buttons);
 
@@ -362,6 +426,8 @@ function start(context, showNode) {
         return root;
     }
 
-    show();
+    const job = sessionStorage.getItem(jobKey);
+    if (job) run(() => resume(job), 'Looking for the import that is running\u2026');
+    else show();
     return show;
 }
