@@ -200,7 +200,7 @@ function handleFile(file) {
     selectedFile = file;
     const info = document.getElementById('fileInfo');
     info.style.display = 'flex';
-    document.getElementById('fileName').innerHTML = '<i class="fas fa-file"></i> ' + file.name + ' (' + (file.size/1024).toFixed(1) + ' KB)';
+    document.getElementById('fileName').innerHTML = '<i class="fas fa-file"></i> ' + esc(file.name) + ' (' + (file.size/1024).toFixed(1) + ' KB)';
     // Clear preview
     document.getElementById('previewWrap').style.display = 'none';
     document.getElementById('formatBadge').style.display = 'none';
@@ -358,7 +358,7 @@ function parseCsvLine(line) {
 }
 
 function esc(s) {
-    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
 
 function toggleAssemblyPanel(checked) {
@@ -671,7 +671,7 @@ function showResults(job) {
     if (job.errors && job.errors.length > 0) {
         let html = '<h4 style="color:var(--sp-danger);margin-bottom:.5rem"><i class="fas fa-exclamation-circle"></i> ' + job.errors.length + ' Error(s)</h4>';
         html += '<table class="sp-table"><thead><tr><th>Row</th><th>MPN</th><th>Error</th></tr></thead><tbody>';
-        job.errors.forEach(e => { html += '<tr><td>' + e.row + '</td><td><code>' + e.mpn + '</code></td><td>' + e.error + '</td></tr>'; });
+        job.errors.forEach(e => { html += '<tr><td>' + e.row + '</td><td><code>' + esc(e.mpn) + '</code></td><td>' + esc(e.error) + '</td></tr>'; });
         html += '</tbody></table>';
         document.getElementById('errorsList').innerHTML = html;
     } else {

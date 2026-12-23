@@ -79,6 +79,15 @@ export function renderSmartPartsPanel(target, context) {
         return '';
     }
 
+    /** Distributor data is text, never HTML. */
+    function esc(value) {
+        return String(value ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
+
     function showStatus(msg, type) {
         const el = document.getElementById('sp-status');
         if (!el) return;
@@ -90,7 +99,7 @@ export function renderSmartPartsPanel(target, context) {
     }
 
     function doSearch(mpn) {
-        showStatus('⏳ Searching for <strong>' + mpn + '</strong> across all sources...', 'info');
+        showStatus('⏳ Searching for <strong>' + esc(mpn) + '</strong> across all sources...', 'info');
         const resultsEl = document.getElementById('sp-results');
         if (resultsEl) resultsEl.style.display = 'none';
 
@@ -117,7 +126,7 @@ export function renderSmartPartsPanel(target, context) {
             return r.json();
         })
         .then(data => renderResults(data))
-        .catch(err => showStatus('❌ Search failed: ' + err.message, 'error'))
+        .catch(err => showStatus('❌ Search failed: ' + esc(err.message), 'error'))
         .finally(() => { if (btn) btn.disabled = false; });
     }
 
@@ -146,7 +155,7 @@ export function renderSmartPartsPanel(target, context) {
         container.style.display = 'block';
 
         if (!data.merged) {
-            showStatus('⚠️ No results found for <strong>' + (data.mpn || '') + '</strong>', 'error');
+            showStatus('⚠️ No results found for <strong>' + esc(data.mpn) + '</strong>', 'error');
             container.innerHTML = '';
             return;
         }
@@ -166,7 +175,7 @@ export function renderSmartPartsPanel(target, context) {
             paramsHtml = '<div style="margin-top:12px;"><strong style="font-size:.85rem;">Parameters</strong>';
             paramsHtml += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 16px;margin-top:6px;font-size:.8rem;">';
             m.parameters.slice(0, 12).forEach(p => {
-                paramsHtml += '<div style="display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid #f3f4f6;"><span style="color:#6b7280;">' + p.name + '</span><span><strong>' + p.value + '</strong> ' + (p.unit || '') + '</span></div>';
+                paramsHtml += '<div style="display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid #f3f4f6;"><span style="color:#6b7280;">' + esc(p.name) + '</span><span><strong>' + esc(p.value) + '</strong> ' + esc(p.unit) + '</span></div>';
             });
             paramsHtml += '</div>';
             if (m.parameters.length > 12) paramsHtml += '<span style="font-size:.75rem;color:#9ca3af;">+ ' + (m.parameters.length - 12) + ' more</span>';
@@ -177,15 +186,15 @@ export function renderSmartPartsPanel(target, context) {
             '<div style="border:1px solid #e5e7eb;border-radius:10px;padding:16px;background:#fff;">' +
                 '<div style="display:flex;justify-content:space-between;align-items:start;margin-bottom:12px;">' +
                     '<div>' +
-                        '<div style="font-size:1.1rem;font-weight:700;">' + (m.name || m.mpn) + '</div>' +
-                        '<div style="font-size:.85rem;color:#6b7280;">' + (m.manufacturer || '') + ' · ' + (m.mpn || '') + '</div>' +
+                        '<div style="font-size:1.1rem;font-weight:700;">' + esc(m.name || m.mpn) + '</div>' +
+                        '<div style="font-size:.85rem;color:#6b7280;">' + esc(m.manufacturer) + ' · ' + esc(m.mpn) + '</div>' +
                     '</div>' +
                     '<div>' + sourceBadges + '</div>' +
                 '</div>' +
-                '<div style="font-size:.9rem;color:#374151;margin-bottom:8px;">' + (m.description || '') + '</div>' +
+                '<div style="font-size:.9rem;color:#374151;margin-bottom:8px;">' + esc(m.description) + '</div>' +
                 '<div style="display:flex;gap:16px;font-size:.85rem;color:#6b7280;flex-wrap:wrap;">' +
-                    (m.package ? '<span>📦 ' + m.package + '</span>' : '') +
-                    (m.datasheet_url ? '<a href="' + m.datasheet_url + '" target="_blank" style="color:#6366f1;text-decoration:none;">📄 Datasheet</a>' : '') +
+                    (m.package ? '<span>📦 ' + esc(m.package) + '</span>' : '') +
+                    (/^https?:/i.test(m.datasheet_url || '') ? '<a href="' + esc(m.datasheet_url) + '" target="_blank" style="color:#6366f1;text-decoration:none;">📄 Datasheet</a>' : '') +
                 '</div>' +
                 paramsHtml +
                 '<div style="margin-top:16px;display:flex;gap:8px;">' +

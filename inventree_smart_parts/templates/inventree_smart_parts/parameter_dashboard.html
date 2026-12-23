@@ -433,7 +433,7 @@
         syncParamMappingsRowsToJson();
         const json = document.getElementById('paramMappingsJson').value;
         try { JSON.parse(json); } catch (e) {
-            showParamMappingsStatus('error', 'Invalid JSON structure: ' + e.message);
+            showParamMappingsStatus('error', 'Invalid JSON structure: ' + esc(e.message));
             return;
         }
         const btn = document.getElementById('saveParamMappingsBtn');
@@ -454,7 +454,7 @@
                 if (typeof callback === 'function') callback();
             })
             .catch(err => {
-                showParamMappingsStatus('error', '<i class="fas fa-times-circle"></i> Save failed: ' + err);
+                showParamMappingsStatus('error', '<i class="fas fa-times-circle"></i> Save failed: ' + esc(err));
             })
             .finally(() => {
                 btn.disabled = false;
@@ -481,18 +481,18 @@
         
         row.innerHTML = `
         <div style="font-family:monospace;font-size:.82rem;font-weight:600;display:flex;align-items:center;gap:.5rem">
-            <span class="sp-badge sp-badge-warn" style="font-style:normal">${count}x</span>
+            <span class="sp-badge sp-badge-warn" style="font-style:normal">${esc(count)}x</span>
             <span>${esc(name)}</span>
         </div>
         <span style="color:var(--sp-text-muted);font-size:.85rem">&rarr; Map to:</span>
         <input type="text" list="canonicalNames" placeholder="Pick or type canonical value..." 
             style="padding:.35rem .55rem;border:1px solid var(--sp-border);border-radius:6px;font-size:.82rem;flex:1">
             
-        <button class="sp-btn sp-btn-primary sp-btn-sm" onclick="mapUnknownParam('${esc(name)}', this)" style="padding:.35rem .75rem">
+        <button class="sp-btn sp-btn-primary sp-btn-sm" onclick="mapUnknownParam(this.dataset.name, this)" data-name="${esc(name)}" style="padding:.35rem .75rem">
             <i class="fas fa-check-circle"></i> Save Mapping
         </button>
         
-        <button class="sp-btn sp-btn-danger sp-btn-sm" onclick="ignoreUnknownParam('${esc(name)}', this)" style="padding:.35rem .75rem" title="Silently drop during future imports">
+        <button class="sp-btn sp-btn-danger sp-btn-sm" onclick="ignoreUnknownParam(this.dataset.name, this)" data-name="${esc(name)}" style="padding:.35rem .75rem" title="Silently drop during future imports">
             <i class="fas fa-exclamation-triangle"></i> Ignore
         </button>`;
         container.appendChild(row);

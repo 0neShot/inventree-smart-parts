@@ -502,10 +502,10 @@
                 el.style.display = 'block';
                 if (data.success) {
                     el.className = 'sp-test-result success';
-                    el.innerHTML = '<i class="fas fa-check-circle"></i> ' + data.message;
+                    el.innerHTML = '<i class="fas fa-check-circle"></i> ' + esc(data.message);
                 } else {
                     el.className = 'sp-test-result error';
-                    el.innerHTML = '<i class="fas fa-times-circle"></i> ' + data.message;
+                    el.innerHTML = '<i class="fas fa-times-circle"></i> ' + esc(data.message);
                 }
             })
             .catch(err => {
@@ -513,7 +513,7 @@
                 btn.innerHTML = '<i class="fas fa-bolt"></i> Test';
                 el.style.display = 'block';
                 el.className = 'sp-test-result error';
-                el.innerHTML = '<i class="fas fa-times-circle"></i> Request failed: ' + err.message;
+                el.innerHTML = '<i class="fas fa-times-circle"></i> Request failed: ' + esc(err.message);
             });
     }
 
@@ -574,7 +574,7 @@
         syncLearnedRowsToJson();
         const json = document.getElementById('learnedJson').value;
         try { JSON.parse(json); } catch (e) {
-            showLearnedStatus('error', 'Invalid JSON: ' + e.message);
+            showLearnedStatus('error', 'Invalid JSON: ' + esc(e.message));
             return;
         }
         const btn = document.getElementById('saveLearnedBtn');
@@ -594,7 +594,7 @@
                 showLearnedStatus('success', '<i class="fas fa-check-circle"></i> Learned mappings saved successfully');
             })
             .catch(err => {
-                showLearnedStatus('error', '<i class="fas fa-times-circle"></i> Save failed: ' + err);
+                showLearnedStatus('error', '<i class="fas fa-times-circle"></i> Save failed: ' + esc(err));
             })
             .finally(() => {
                 btn.disabled = false;
@@ -684,7 +684,7 @@
         syncRowsToJson();
         const json = document.getElementById('synonymJson').value;
         try { JSON.parse(json); } catch (e) {
-            showSynonymStatus('error', 'Invalid JSON: ' + e.message);
+            showSynonymStatus('error', 'Invalid JSON: ' + esc(e.message));
             return;
         }
         const btn = document.getElementById('saveSynonymsBtn');
@@ -704,7 +704,7 @@
                 showSynonymStatus('success', '<i class="fas fa-check-circle"></i> Synonyms saved successfully');
             })
             .catch(err => {
-                showSynonymStatus('error', '<i class="fas fa-times-circle"></i> Save failed: ' + err);
+                showSynonymStatus('error', '<i class="fas fa-times-circle"></i> Save failed: ' + esc(err));
             })
             .finally(() => {
                 btn.disabled = false;

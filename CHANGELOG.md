@@ -7,6 +7,7 @@ All notable changes to SmartParts are documented in this file.
 ### Added
 - LCSC and TME QR codes and MAT labels (VDA 4992, for example from WIMA) are read. (#13)
 - When a code contains no MPN, SmartParts asks for it and keeps the quantity and batch. Vishay reel labels are read this way. (#20)
+- Everything SmartParts creates records the current user, also from a batch or the API: parts, assemblies, parameters, datasheets and stock. New parts get a note "Created with SmartParts by <name>". (#37)
 - Local InvenTree for development, unit and integration tests, and CI against several InvenTree versions.
 
 ### Changed
@@ -14,8 +15,16 @@ All notable changes to SmartParts are documented in this file.
 - Category synonyms, learned mappings and unknown parameters are no longer plugin settings, so the settings page stays short. Edit them on the SmartParts pages. Existing entries are kept. (#25)
 - SmartParts now requires InvenTree 1.6 and Python 3.12.
 - The import API no longer creates a part that already exists. Without `update_existing` it answers with the action `skipped` and the existing part. (#29)
+- Reading data through SmartParts needs the same roles as in InvenTree, for example "part view". Updating a part needs "part change" and booking stock "stock add". Media files need a login. Other websites cannot send requests for a user who is logged in; scripts use an API token as before.
+- Distributor keys are hidden in InvenTree's settings API.
 
 ### Fixed
+- Stock always goes to the chosen location, otherwise to the default of the part or its category. If there is none, or the location does not exist, SmartParts asks for one before anything is created. Scripts that book stock without a location get an error in this case. (#38)
+- A part is never created twice. The server checks before every creation, no matter what the user may see, and names the existing part. The same goes for an assembly with the same name and revision. (#39)
+- The editor keeps its content when saving fails.
+- API tokens work with `api/v1/`. (#35)
+- Barcodes that are linked in InvenTree are found by PureScan, and InvenTree's own scan finds parts through SmartParts. (#35)
+- Texts from distributors and log entries are never run as HTML.
 - Mouser, element14 and TME give no result instead of a different part when nothing matches the search. Results are only merged if the sources found the same part; a source that found another one is marked in the dashboard. (#32)
 - Mouser prices such as 1.234,56 € are read correctly. (#33)
 - Parameters keep their unit. 100 nF became 100 F when the parameter template is in F. Parts that were imported before are not corrected. (#28)

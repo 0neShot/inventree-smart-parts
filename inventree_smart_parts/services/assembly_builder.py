@@ -13,6 +13,8 @@ import logging
 from dataclasses import dataclass, field
 from typing import List, Optional
 
+from .creator import add_creation_note
+
 logger = logging.getLogger("inventree_smart_parts.assembly")
 
 
@@ -46,6 +48,7 @@ def create_assembly_with_bom(
     category_id: Optional[int] = None,
     description: str = "",
     revision: str = "",
+    user=None,
 ) -> AssemblyResult:
     """
     Create an assembly Part and its BomItem children.
@@ -56,6 +59,7 @@ def create_assembly_with_bom(
         category_id:   Optional InvenTree PartCategory pk.
         description:   Optional description for the assembly Part.
         revision:      Optional revision string.
+        user:          Who creates the assembly.
 
     Returns:
         AssemblyResult with details of what was created.
@@ -81,6 +85,21 @@ def create_assembly_with_bom(
 
     # ── Phase 2: Create assembly Part ────────────────────────────────────────
     try:
+        from django.db.models import Q
+
+        same_revision = Q(revision=revision.strip())
+        if not revision.strip():
+            same_revision |= Q(revision=None)
+        existing = Part.objects.filter(
+            same_revision, name__iexact=assembly_name.strip()
+        ).first()
+        if existing:
+            result.errors.append(
+                f"'{existing.full_name}' (ID {existing.pk}) already exists, so no "
+                f"second assembly was created. Choose another name or revision."
+            )
+            return result
+
         assembly_kwargs = {
             "name": assembly_name.strip(),
             "description": description or f"Assembly created by Smart Parts BOM import",
@@ -88,6 +107,7 @@ def create_assembly_with_bom(
             "component": False,  # Assembly parts are not usually used as components
             "active": True,
             "purchaseable": False,
+            "creation_user": user,
         }
         if revision:
             assembly_kwargs["revision"] = revision.strip()
@@ -100,6 +120,7 @@ def create_assembly_with_bom(
                 )
 
         assembly = Part.objects.create(**assembly_kwargs)
+        add_creation_note(assembly, user)
         result.assembly_part_id = assembly.pk
         result.assembly_part_name = assembly.name
 

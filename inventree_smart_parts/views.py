@@ -8,10 +8,15 @@ All views are served under /plugin/smartparts/.
 import json
 import logging
 from datetime import datetime, timezone
+from functools import wraps
 
 from django.http import JsonResponse, HttpResponse
 from django.shortcuts import render
-from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.csrf import (
+    csrf_exempt,
+    csrf_protect,
+    ensure_csrf_cookie,
+)
 
 logger = logging.getLogger("inventree_smart_parts.views")
 
@@ -64,49 +69,37 @@ def _check_perm(request, perm: str):
     return None
 
 
-def _resolve_user(request):
+def requires(perm: str):
+    """Answer with 401 or 403 unless the user has the permission."""
+
+    def decorator(view):
+        @wraps(view)
+        def wrapper(request, *args, **kwargs):
+            return _check_perm(request, perm) or view(request, *args, **kwargs)
+
+        return wrapper
+
+    return decorator
+
+
+def browser_or_token(view):
     """
-    Resolve the authenticated user from either:
-    - 'Authorization: Token <key>' header  (InvenTree API token)
-    - Active Django session                (existing browser auth)
+    Check the CSRF token of requests from a browser.
 
-    Returns (user, error_response).
-    If auth succeeds, error_response is None.
-    If auth fails, user is None and error_response is a JsonResponse(status=401).
+    A script that sends an API token has no CSRF token and needs none: another
+    website cannot make the browser send an Authorization header. InvenTree has
+    already checked the API token and set request.user.
     """
-    auth_header = request.META.get("HTTP_AUTHORIZATION", "")
-    if auth_header.startswith("Token "):
-        token_key = auth_header.split(" ", 1)[1].strip()
-        # Try InvenTree native API tokens (users.models.ApiToken)
-        try:
-            from users.models import ApiToken
+    protected = csrf_protect(view)
 
-            token = ApiToken.objects.select_related("user").get(key=token_key)
-            active = getattr(token, "active", True)
-            expired = getattr(token, "expired", False)
-            revoked = getattr(token, "revoked", False)
-            if active and not expired and not revoked:
-                return token.user, None
-        except Exception:
-            pass
+    @csrf_exempt
+    @wraps(view)
+    def wrapper(request, *args, **kwargs):
+        if request.headers.get("Authorization"):
+            return view(request, *args, **kwargs)
+        return protected(request, *args, **kwargs)
 
-        # Try standard Django REST Framework token (rest_framework.authtoken.models.Token)
-        try:
-            from rest_framework.authtoken.models import Token
-
-            token = Token.objects.select_related("user").get(key=token_key)
-            return token.user, None
-        except Exception:
-            pass
-
-        return None, JsonResponse({"error": "Invalid or expired token"}, status=401)
-
-    # Fall back to session auth
-    user = getattr(request, "user", None)
-    if user is not None and user.is_authenticated:
-        return user, None
-
-    return None, JsonResponse({"error": "Authentication required"}, status=401)
+    return wrapper
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -119,7 +112,9 @@ def dashboard(request):
     plugin = _get_plugin()
     context = {
         "plugin": plugin,
-        "recent_logs": get_recent(10),
+        "recent_logs": (
+            get_recent(10) if request.user.has_perm("part.view_part") else []
+        ),
         "mouser_enabled": plugin.get_setting("MOUSER_ENABLED") if plugin else False,
         "digikey_enabled": plugin.get_setting("DIGIKEY_ENABLED") if plugin else False,
         "lcsc_enabled": plugin.get_setting("LCSC_ENABLED") if plugin else False,
@@ -459,7 +454,8 @@ def search(request):
     return render(request, "inventree_smart_parts/search_results.html", {})
 
 
-@csrf_exempt
+@browser_or_token
+@requires("part.view_part")
 def api_search(request):
     """AJAX endpoint: search for a part by MPN across all enabled APIs."""
     if request.method != "POST":
@@ -617,20 +613,39 @@ def api_search(request):
 # ═══════════════════════════════════════════════════════════════════
 
 
-@csrf_exempt
+def _location_problem(location_id, part_id, category_id) -> str:
+    """Return why stock of the part cannot be booked there, or an empty text."""
+    from part.models import Part, PartCategory
+
+    from .services.stock_manager import resolve_location
+
+    part = Part.objects.filter(pk=part_id).first() or Part()
+    if not part.category and category_id:
+        part.category = PartCategory.objects.filter(pk=category_id).first()
+    try:
+        resolve_location(part, location_id)
+    except ValueError as e:
+        return str(e)
+    return ""
+
+
+@browser_or_token
 def create_part(request):
     """Create a part from confirmed search results."""
     if request.method != "POST":
         return JsonResponse({"error": "POST required"}, status=405)
 
-    denied = _check_perm(request, "part.add_part")
-    if denied:
-        return denied
-
     try:
         body = json.loads(request.body)
     except json.JSONDecodeError:
         return JsonResponse({"error": "Invalid JSON"}, status=400)
+
+    updates = body.get("update_existing") and body.get("existing_part_id")
+    denied = _check_perm(request, "part.change_part" if updates else "part.add_part")
+    if not denied and float(body.get("stock_quantity") or 0) > 0:
+        denied = _check_perm(request, "stock.add_stockitem")
+    if denied:
+        return denied
 
     plugin = _get_plugin()
     if not plugin:
@@ -695,6 +710,19 @@ def create_part(request):
         "suggested_category_id"
     )  # what the fuzzy matcher suggested
 
+    stock_qty = float(body.get("stock_quantity", 0) or 0)
+    if stock_qty > 0:
+        # A wrong location must not leave a part without its stock behind
+        problem = _location_problem(
+            body.get("stock_location_id"),
+            existing_part_id if updates else None,
+            category_id,
+        )
+        if problem:
+            return JsonResponse(
+                {"success": False, "message": problem, "errors": [problem]}
+            )
+
     result = create_part_from_data(
         part_data=part_data,
         category_id=category_id,
@@ -702,12 +730,13 @@ def create_part(request):
         existing_part_id=existing_part_id,
         auto_create_companies=plugin.get_setting("AUTO_CREATE_MANUFACTURERS"),
         overwrite_parameters=True,  # the user has reviewed them in the editor
+        user=request.user,
     )
 
     _log_activity(
         "INFO" if result.success else "ERROR",
         (
-            f'Part {"created" if result.action == "created" else "updated"}: {result.part_name}'
+            f"Part {result.action} by {request.user}: {result.part_name}"
             if result.success
             else f"Part creation failed for {part_data.mpn}"
         ),
@@ -753,7 +782,6 @@ def create_part(request):
 
     # ── Step B: Receive Stock (optional) ──
     stock_result = None
-    stock_qty = float(body.get("stock_quantity", 0) or 0)
     if stock_qty > 0:
         from .services.stock_manager import create_stock_item
 
@@ -767,7 +795,7 @@ def create_part(request):
         )
         _log_activity(
             "INFO" if stock_result["success"] else "WARNING",
-            f"Stock receive: {stock_qty} x {result.part_name}",
+            f"Stock receive by {request.user}: {stock_qty} x {result.part_name}",
             stock_result["message"],
         )
 
@@ -812,7 +840,8 @@ def create_part(request):
 # ═══════════════════════════════════════════════════════════════════
 
 
-@csrf_exempt
+@browser_or_token
+@requires("part.view_part")
 def api_get_part(request, part_id: int):
     """
     Fetch current InvenTree part data for the Live-Editor comparison view.
@@ -908,18 +937,22 @@ def api_get_part(request, part_id: int):
 # ═══════════════════════════════════════════════════════════════════
 
 
+@ensure_csrf_cookie
 def batch_import(request):
     """Batch import page."""
     return render(request, "inventree_smart_parts/batch_import.html", {})
 
 
-@csrf_exempt
+@browser_or_token
 def batch_upload(request):
     """Handle batch file upload and start processing."""
     if request.method != "POST":
         return JsonResponse({"error": "POST required"}, status=405)
 
     denied = _check_perm(request, "part.add_part")
+    plugin = _get_plugin()
+    if not denied and plugin and plugin.get_setting("DUPLICATE_ACTION") == "update":
+        denied = _check_perm(request, "part.change_part")
     if denied:
         return denied
 
@@ -986,7 +1019,7 @@ def batch_upload(request):
 
         _log_activity(
             "INFO",
-            f"Batch upload: {len(rows)} rows from {uploaded_file.name}"
+            f"Batch upload by {request.user}: {len(rows)} rows from {uploaded_file.name}"
             + (f'; assembly="{assembly_name}"' if assembly_name else "")
             + (" [reviewed]" if reviewed_rows_raw else ""),
         )
@@ -998,6 +1031,7 @@ def batch_upload(request):
             assembly_description=assembly_description,
             assembly_revision=assembly_revision,
             assembly_category_id=assembly_category_id,
+            user=request.user,
         )
 
         return JsonResponse(
@@ -1019,7 +1053,8 @@ def batch_upload(request):
         return JsonResponse({"error": f"Upload failed: {str(e)}"}, status=500)
 
 
-@csrf_exempt
+@browser_or_token
+@requires("part.view_part")
 def batch_status(request, job_id: str):
     """AJAX: Get batch job progress."""
     from .batch.importer import get_job
@@ -1031,7 +1066,8 @@ def batch_status(request, job_id: str):
     return JsonResponse(job.to_dict())
 
 
-@csrf_exempt
+@browser_or_token
+@requires("part.view_part")
 def batch_report(request, job_id: str):
     """Download batch job results as CSV."""
     from .batch.importer import get_job
@@ -1073,6 +1109,7 @@ def batch_report(request, job_id: str):
 # ═══════════════════════════════════════════════════════════════════
 
 
+@ensure_csrf_cookie
 def plugin_settings(request):
     """Plugin settings & API management page."""
     plugin = _get_plugin()
@@ -1108,7 +1145,7 @@ def plugin_settings(request):
     return render(request, "inventree_smart_parts/settings_page.html", context)
 
 
-@csrf_exempt
+@browser_or_token
 def test_connection(request, provider: str):
     """AJAX: Test API connection for a specific provider."""
     plugin = _get_plugin()
@@ -1166,12 +1203,13 @@ def test_connection(request, provider: str):
 # ═══════════════════════════════════════════════════════════════════
 
 
+@ensure_csrf_cookie
 def logs_view(request):
     """Activity log viewer page."""
     return render(request, "inventree_smart_parts/logs.html", {})
 
 
-@csrf_exempt
+@browser_or_token
 def api_category_parameters(request):
     """
     Return the parameter templates defined for a category hierarchy and,
@@ -1281,7 +1319,8 @@ def api_category_parameters(request):
     return JsonResponse(response)
 
 
-@csrf_exempt
+@browser_or_token
+@requires("part.view_part")
 def api_logs(request):
     """AJAX: Return activity logs as JSON."""
     level_filter = request.GET.get("level", "") or None
@@ -1293,7 +1332,7 @@ def api_logs(request):
     return JsonResponse({"logs": logs, "total": total})
 
 
-@csrf_exempt
+@browser_or_token
 def api_logs_clear(request):
     """AJAX: Clear all activity logs (POST only)."""
     if request.method != "POST":
@@ -1384,7 +1423,8 @@ def _mapping_list_api(request, name: str, perm: str):
     return JsonResponse({"error": "Method not allowed"}, status=405)
 
 
-@csrf_exempt
+@browser_or_token
+@requires("part.view_part")
 def api_synonyms(request):
     """Category synonyms, see _mapping_list_api."""
     return _mapping_list_api(
@@ -1392,7 +1432,8 @@ def api_synonyms(request):
     )
 
 
-@csrf_exempt
+@browser_or_token
+@requires("part.view_part")
 def api_learned(request):
     """Learned category mappings, see _mapping_list_api."""
     return _mapping_list_api(
@@ -1400,7 +1441,8 @@ def api_learned(request):
     )
 
 
-@csrf_exempt
+@browser_or_token
+@requires("part.view_part")
 def api_parameter_mappings(request):
     """Learned parameter mappings, see _mapping_list_api."""
     return _mapping_list_api(
@@ -1408,7 +1450,8 @@ def api_parameter_mappings(request):
     )
 
 
-@csrf_exempt
+@browser_or_token
+@requires("part.view_part")
 def api_unknown_parameters(request):
     """Tracked unknown parameters, see _mapping_list_api."""
     return _mapping_list_api(
@@ -1416,6 +1459,7 @@ def api_unknown_parameters(request):
     )
 
 
+@ensure_csrf_cookie
 def parameter_dashboard(request):
     """View to display the Parameter Normalization Dashboard."""
     plugin = _get_plugin()
@@ -1425,6 +1469,7 @@ def parameter_dashboard(request):
     return render(request, "inventree_smart_parts/parameter_dashboard.html", context)
 
 
+@requires("part.view_part")
 def api_canonical_parameters(request):
     """Return a list of all existing canonical parameter names from DB and built-in map."""
     from common.models import ParameterTemplate
@@ -1450,6 +1495,7 @@ def api_canonical_parameters(request):
 # ═══════════════════════════════════════════════════════════════════
 
 
+@requires("stock.view_stocklocation")
 def api_stock_locations(request):
     """Return the full StockLocation tree as a flat JSON list."""
     from .services.stock_manager import get_stock_locations
@@ -1458,6 +1504,7 @@ def api_stock_locations(request):
     return JsonResponse({"locations": locations})
 
 
+@requires("stock.view_stockitem")
 def api_label_templates(request):
     """Return available stock item label templates + the configured default."""
     from .services.stock_manager import get_label_templates
@@ -1468,7 +1515,7 @@ def api_label_templates(request):
     return JsonResponse({"templates": templates, "default_id": default_id})
 
 
-@csrf_exempt
+@browser_or_token
 def api_create_stock(request):
     """
     POST: Create a StockItem for an existing Part.
@@ -1503,11 +1550,10 @@ def api_create_stock(request):
         delete_on_deplete=bool(body.get("delete_on_deplete", True)),
         user=request.user,
     )
-    status_code = 200 if result["success"] else 500
-    return JsonResponse(result, status=status_code)
+    return JsonResponse(result, status=200 if result["success"] else 400)
 
 
-@csrf_exempt
+@browser_or_token
 def api_print_label(request):
     """
     POST: Print a label for an existing StockItem.
@@ -1591,9 +1637,28 @@ def purescan_resolve_barcode(request):
             result["id"] = int(m.group(2))
 
     if not result["type"]:
+        # Short codes, and any barcode that is linked to an object in InvenTree
+        from plugin import registry
+        from rest_framework.exceptions import PermissionDenied
+
+        internal = registry.get_plugin("inventreebarcode")
+        try:
+            match = (internal.scan(raw, user=request.user) if internal else None) or {}
+        except PermissionDenied as e:
+            return JsonResponse({"error": str(e)}, status=403)
+        for key in ("stockitem", "stocklocation", "part"):
+            if key in match:
+                result["type"], result["id"] = key, int(match[key]["pk"])
+                break
+
+    if not result["type"]:
         return JsonResponse(
             {"error": "Unrecognised barcode format", "raw": raw}, status=400
         )
+
+    denied = _check_perm(request, BARCODE_PERMISSIONS[result["type"]])
+    if denied:
+        return denied
 
     # Fetch the name for display
     try:
@@ -1680,7 +1745,7 @@ def purescan_print_label(request):
 # ═══════════════════════════════════════════════════════════════════
 
 
-@csrf_exempt
+@browser_or_token
 def api_v1_import(request):
     """
     Single-shot MPN search + optional part ingestion endpoint.
@@ -1717,15 +1782,11 @@ def api_v1_import(request):
         "parameters": [...],
         "supplier_data": [...]
 
-    Permission: part.add_part (only enforced when auto_create=True)
+    Permission: part.view_part. With auto_create part.add_part, and part.change_part
+    if an existing part is updated.
     """
     if request.method != "POST":
         return JsonResponse({"error": "POST required"}, status=405)
-
-    # ── Authentication ───────────────────────────────────────────────
-    user, auth_error = _resolve_user(request)
-    if auth_error:
-        return auth_error
 
     # ── Parse body ──────────────────────────────────────────────────
     try:
@@ -1748,16 +1809,10 @@ def api_v1_import(request):
     else:
         update_existing_override = bool(update_existing_raw)
 
-    # Permission check – only needed when we will actually write to the DB
-    if auto_create and not dry_run:
-        if not user.has_perm("part.add_part"):
-            logger.warning(
-                f'API v1 import: permission denied for user="{user.username}"'
-            )
-            return JsonResponse(
-                {"error": 'Permission denied – requires "part.add_part"'},
-                status=403,
-            )
+    writes = auto_create and not dry_run
+    denied = _check_perm(request, "part.add_part" if writes else "part.view_part")
+    if denied:
+        return denied
 
     plugin = _get_plugin()
     if not plugin:
@@ -1832,6 +1887,11 @@ def api_v1_import(request):
     else:
         effective_update_existing = plugin.get_setting("DUPLICATE_ACTION") == "update"
 
+    if writes and dup_info and dup_info["is_duplicate"] and effective_update_existing:
+        denied = _check_perm(request, "part.change_part")
+        if denied:
+            return denied
+
     # ── Build base response ─────────────────────────────────────────
     response = {
         "mpn": mpn,
@@ -1871,6 +1931,7 @@ def api_v1_import(request):
                 update_existing=effective_update_existing,
                 existing_part_id=dup_info.get("part_id"),
                 auto_create_companies=plugin.get_setting("AUTO_CREATE_MANUFACTURERS"),
+                user=request.user,
             )
 
         response["created"] = (
@@ -1886,7 +1947,7 @@ def api_v1_import(request):
 
         _log_activity(
             "INFO" if creation_result.success else "ERROR",
-            f"[API v1] Part {'created' if creation_result.action == 'created' else creation_result.action}: {creation_result.part_name or mpn}",
+            f"[API v1] Part {creation_result.action} by {request.user}: {creation_result.part_name or mpn}",
             creation_result.message,
         )
 
@@ -1941,7 +2002,8 @@ def api_v1_import(request):
     return JsonResponse(response)
 
 
-@csrf_exempt
+@browser_or_token
+@requires("part.view_part")
 def api_v1_raw_lookup(request):
     """
     Raw distributor aggregation endpoint for debugging / data inspection.
@@ -1973,17 +2035,6 @@ def api_v1_raw_lookup(request):
     """
     if request.method != "POST":
         return JsonResponse({"error": "POST required"}, status=405)
-
-    # ── Authentication ───────────────────────────────────────────────
-    user, auth_error = _resolve_user(request)
-    if auth_error:
-        return auth_error
-
-    if not user.has_perm("part.view_part"):
-        return JsonResponse(
-            {"error": 'Permission denied – requires "part.view_part"'},
-            status=403,
-        )
 
     # ── Parse body ──────────────────────────────────────────────────
     try:
@@ -2037,8 +2088,34 @@ def api_barcode_parse(request):
     return JsonResponse(parse_barcode(request.GET.get("barcode", "")).to_dict())
 
 
-@csrf_exempt
+# Permission to see what a barcode stands for
+BARCODE_PERMISSIONS = {
+    "part": "part.view_part",
+    "stockitem": "stock.view_stockitem",
+    "stocklocation": "stock.view_stocklocation",
+    "supplierpart": "company.view_supplierpart",
+    "manufacturerpart": "company.view_manufacturerpart",
+    "build": "build.view_build",
+    "buildorder": "build.view_build",
+    "purchaseorder": "order.view_purchaseorder",
+    "salesorder": "order.view_salesorder",
+    "returnorder": "order.view_returnorder",
+}
+
+
+@browser_or_token
 def api_barcode_lookup(request):
+    """Look up a barcode, see _barcode_lookup, and check that the user may see it."""
+    answer = _barcode_lookup(request)
+    kind = answer.get("native_type") or "part"
+    if answer["found"] or answer.get("native_type") in BARCODE_PERMISSIONS:
+        denied = _check_perm(request, BARCODE_PERMISSIONS.get(kind, "part.view_part"))
+        if denied:
+            return denied
+    return JsonResponse(answer)
+
+
+def _barcode_lookup(request) -> dict:
     """
     Lookup a part in InvenTree using a scanned barcode or extracted MPN/SKU.
 
@@ -2121,35 +2198,31 @@ def api_barcode_lookup(request):
                 loc = StockLocation.objects.filter(pk=int(loc_id)).first()
                 if loc:
                     url = f"/web/stock/location/{loc.pk}/"
-                    return JsonResponse(
-                        {
-                            "found": True,
-                            "is_native": True,
-                            "native_type": "stocklocation",
-                            "part_id": None,
-                            "part_name": loc.name,
-                            "part_ipn": "",
-                            "part_url": url,
-                            "mpn": "",
-                            "distributor": None,
-                            "barcode_data": {"type": "stocklocation", "pk": loc.pk},
-                        }
-                    )
+                    return {
+                        "found": True,
+                        "is_native": True,
+                        "native_type": "stocklocation",
+                        "part_id": None,
+                        "part_name": loc.name,
+                        "part_ipn": "",
+                        "part_url": url,
+                        "mpn": "",
+                        "distributor": None,
+                        "barcode_data": {"type": "stocklocation", "pk": loc.pk},
+                    }
                 else:
-                    return JsonResponse(
-                        {
-                            "found": False,
-                            "is_native": True,
-                            "native_type": "stocklocation",
-                            "part_id": None,
-                            "part_name": "",
-                            "part_ipn": "",
-                            "part_url": None,
-                            "mpn": "",
-                            "error": f"Stock location {loc_id} not found in database",
-                            "barcode_data": {"type": "stocklocation", "pk": loc_id},
-                        }
-                    )
+                    return {
+                        "found": False,
+                        "is_native": True,
+                        "native_type": "stocklocation",
+                        "part_id": None,
+                        "part_name": "",
+                        "part_ipn": "",
+                        "part_url": None,
+                        "mpn": "",
+                        "error": f"Stock location {loc_id} not found in database",
+                        "barcode_data": {"type": "stocklocation", "pk": loc_id},
+                    }
             except Exception as e:
                 logger.warning(f"SmartParts: Error resolving stocklocation JSON: {e}")
 
@@ -2167,37 +2240,33 @@ def api_barcode_lookup(request):
                 if si:
                     url = f"/web/stock/item/{si.pk}/"
                     part_obj = si.part
-                    return JsonResponse(
-                        {
-                            "found": True,
-                            "is_native": True,
-                            "native_type": "stockitem",
-                            "part_id": part_obj.pk if part_obj else None,
-                            "part_name": part_obj.name if part_obj else str(si),
-                            "part_ipn": (
-                                getattr(part_obj, "IPN", "") or "" if part_obj else ""
-                            ),
-                            "part_url": url,
-                            "mpn": part_obj.name if part_obj else "",
-                            "distributor": None,
-                            "barcode_data": {"type": "stockitem", "pk": si.pk},
-                        }
-                    )
+                    return {
+                        "found": True,
+                        "is_native": True,
+                        "native_type": "stockitem",
+                        "part_id": part_obj.pk if part_obj else None,
+                        "part_name": part_obj.name if part_obj else str(si),
+                        "part_ipn": (
+                            getattr(part_obj, "IPN", "") or "" if part_obj else ""
+                        ),
+                        "part_url": url,
+                        "mpn": part_obj.name if part_obj else "",
+                        "distributor": None,
+                        "barcode_data": {"type": "stockitem", "pk": si.pk},
+                    }
                 else:
-                    return JsonResponse(
-                        {
-                            "found": False,
-                            "is_native": True,
-                            "native_type": "stockitem",
-                            "part_id": None,
-                            "part_name": "",
-                            "part_ipn": "",
-                            "part_url": None,
-                            "mpn": "",
-                            "error": f"Stock item {item_id} not found in database",
-                            "barcode_data": {"type": "stockitem", "pk": item_id},
-                        }
-                    )
+                    return {
+                        "found": False,
+                        "is_native": True,
+                        "native_type": "stockitem",
+                        "part_id": None,
+                        "part_name": "",
+                        "part_ipn": "",
+                        "part_url": None,
+                        "mpn": "",
+                        "error": f"Stock item {item_id} not found in database",
+                        "barcode_data": {"type": "stockitem", "pk": item_id},
+                    }
             except Exception as e:
                 logger.warning(f"SmartParts: Error resolving stockitem JSON: {e}")
 
@@ -2214,35 +2283,31 @@ def api_barcode_lookup(request):
                         if hasattr(part, "get_absolute_url")
                         else f"/web/part/{part.pk}/"
                     )
-                    return JsonResponse(
-                        {
-                            "found": True,
-                            "is_native": True,
-                            "native_type": "part",
-                            "part_id": part.pk,
-                            "part_name": part.name,
-                            "part_ipn": getattr(part, "IPN", "") or "",
-                            "part_url": url,
-                            "mpn": part.name,
-                            "distributor": None,
-                            "barcode_data": {"type": "part", "pk": part.pk},
-                        }
-                    )
+                    return {
+                        "found": True,
+                        "is_native": True,
+                        "native_type": "part",
+                        "part_id": part.pk,
+                        "part_name": part.name,
+                        "part_ipn": getattr(part, "IPN", "") or "",
+                        "part_url": url,
+                        "mpn": part.name,
+                        "distributor": None,
+                        "barcode_data": {"type": "part", "pk": part.pk},
+                    }
                 else:
-                    return JsonResponse(
-                        {
-                            "found": False,
-                            "is_native": True,
-                            "native_type": "part",
-                            "part_id": None,
-                            "part_name": "",
-                            "part_ipn": "",
-                            "part_url": None,
-                            "mpn": "",
-                            "error": f"Part {part_id} not found in database",
-                            "barcode_data": {"type": "part", "pk": part_id},
-                        }
-                    )
+                    return {
+                        "found": False,
+                        "is_native": True,
+                        "native_type": "part",
+                        "part_id": None,
+                        "part_name": "",
+                        "part_ipn": "",
+                        "part_url": None,
+                        "mpn": "",
+                        "error": f"Part {part_id} not found in database",
+                        "barcode_data": {"type": "part", "pk": part_id},
+                    }
             except Exception as e:
                 logger.warning(f"SmartParts: Error resolving part JSON: {e}")
 
@@ -2349,53 +2414,47 @@ def api_barcode_lookup(request):
                     if obj:
                         url = f"{route_pfx}{obj.pk}/"
                         obj_name = str(getattr(obj, name_attr, "") or obj)
-                        return JsonResponse(
-                            {
-                                "found": True,
-                                "is_native": True,
-                                "native_type": clean_norm,
-                                "part_id": None,
-                                "part_name": obj_name,
-                                "part_ipn": "",
-                                "part_url": url,
-                                "mpn": "",
-                                "distributor": None,
-                                "barcode_data": {"type": clean_norm, "pk": obj.pk},
-                            }
-                        )
+                        return {
+                            "found": True,
+                            "is_native": True,
+                            "native_type": clean_norm,
+                            "part_id": None,
+                            "part_name": obj_name,
+                            "part_ipn": "",
+                            "part_url": url,
+                            "mpn": "",
+                            "distributor": None,
+                            "barcode_data": {"type": clean_norm, "pk": obj.pk},
+                        }
                     else:
-                        return JsonResponse(
-                            {
-                                "found": False,
-                                "is_native": True,
-                                "native_type": clean_norm,
-                                "part_id": None,
-                                "part_name": "",
-                                "part_ipn": "",
-                                "part_url": None,
-                                "mpn": "",
-                                "error": f"{cls_name} {pk_val} not found in database",
-                                "barcode_data": {"type": clean_norm, "pk": pk_val},
-                            }
-                        )
+                        return {
+                            "found": False,
+                            "is_native": True,
+                            "native_type": clean_norm,
+                            "part_id": None,
+                            "part_name": "",
+                            "part_ipn": "",
+                            "part_url": None,
+                            "mpn": "",
+                            "error": f"{cls_name} {pk_val} not found in database",
+                            "barcode_data": {"type": clean_norm, "pk": pk_val},
+                        }
                 except Exception as e:
                     logger.warning(f"SmartParts: Error resolving {cls_name} JSON: {e}")
 
         # 5. Any other JSON object: internal object, never an MPN
-        return JsonResponse(
-            {
-                "found": False,
-                "is_native": True,
-                "native_type": "json_internal",
-                "part_id": None,
-                "part_name": "",
-                "part_ipn": "",
-                "part_url": None,
-                "mpn": "",
-                "error": "Internal InvenTree JSON barcode payload",
-                "barcode_data": j_obj,
-            }
-        )
+        return {
+            "found": False,
+            "is_native": True,
+            "native_type": "json_internal",
+            "part_id": None,
+            "part_name": "",
+            "part_ipn": "",
+            "part_url": None,
+            "mpn": "",
+            "error": "Internal InvenTree JSON barcode payload",
+            "barcode_data": j_obj,
+        }
 
     # InvenTree Short Codes: INV-...
     if clean_raw.startswith("INV-"):
@@ -2405,7 +2464,7 @@ def api_barcode_lookup(request):
             for p in registry.with_mixin(PluginMixinEnum.BARCODE):
                 if getattr(p, "slug", "") == "smartparts":
                     continue
-                res = p.scan(clean_raw)
+                res = p.scan(clean_raw, user=request.user)
                 if res and isinstance(res, dict):
                     MODEL_SHORTCODE_MAP = {
                         "stocklocation": ("/web/stock/location/", "name"),
@@ -2435,37 +2494,33 @@ def api_barcode_lookup(request):
                                 or inst.get("name")
                                 or str(pk)
                             )
-                            return JsonResponse(
-                                {
-                                    "found": True,
-                                    "is_native": True,
-                                    "native_type": model_key,
-                                    "part_id": pk if model_key == "part" else None,
-                                    "part_name": name,
-                                    "part_ipn": "",
-                                    "part_url": url,
-                                    "mpn": name if model_key == "part" else "",
-                                    "distributor": None,
-                                    "barcode_data": res,
-                                }
-                            )
+                            return {
+                                "found": True,
+                                "is_native": True,
+                                "native_type": model_key,
+                                "part_id": pk if model_key == "part" else None,
+                                "part_name": name,
+                                "part_ipn": "",
+                                "part_url": url,
+                                "mpn": name if model_key == "part" else "",
+                                "distributor": None,
+                                "barcode_data": res,
+                            }
         except Exception as e:
             logger.warning(f"SmartParts: Error checking short barcode: {e}")
 
-        return JsonResponse(
-            {
-                "found": False,
-                "is_native": True,
-                "native_type": "short_code",
-                "part_id": None,
-                "part_name": "",
-                "part_ipn": "",
-                "part_url": None,
-                "mpn": "",
-                "error": f"InvenTree short barcode {clean_raw} not found",
-                "barcode_data": {"barcode": clean_raw},
-            }
-        )
+        return {
+            "found": False,
+            "is_native": True,
+            "native_type": "short_code",
+            "part_id": None,
+            "part_name": "",
+            "part_ipn": "",
+            "part_url": None,
+            "mpn": "",
+            "error": f"InvenTree short barcode {clean_raw} not found",
+            "barcode_data": {"barcode": clean_raw},
+        }
 
     part = None
 
@@ -2523,18 +2578,16 @@ def api_barcode_lookup(request):
             if hasattr(part, "get_absolute_url")
             else f"/web/part/{part.pk}"
         )
-        return JsonResponse(
-            {
-                "found": True,
-                "part_id": part.pk,
-                "part_name": part.name,
-                "part_ipn": getattr(part, "IPN", "") or "",
-                "part_url": url,
-                "mpn": mpn or part.name,
-                "distributor": parsed.distributor if parsed else None,
-                "barcode_data": parsed.to_dict() if parsed else None,
-            }
-        )
+        return {
+            "found": True,
+            "part_id": part.pk,
+            "part_name": part.name,
+            "part_ipn": getattr(part, "IPN", "") or "",
+            "part_url": url,
+            "mpn": mpn or part.name,
+            "distributor": parsed.distributor if parsed else None,
+            "barcode_data": parsed.to_dict() if parsed else None,
+        }
 
     # Final safety guard: ensure raw JSON, braces, or internal prefixes NEVER leak as mpn
     if mpn and (
@@ -2542,18 +2595,13 @@ def api_barcode_lookup(request):
     ):
         mpn = ""
 
-    return JsonResponse(
-        {
-            "found": False,
-            "part_id": None,
-            "part_name": "",
-            "part_ipn": "",
-            "part_url": None,
-            "mpn": mpn,
-            "distributor": parsed.distributor if parsed else None,
-            "barcode_data": parsed.to_dict() if parsed else None,
-        }
-    )
-
-
-api_barcode_lookup.auth_exempt = True
+    return {
+        "found": False,
+        "part_id": None,
+        "part_name": "",
+        "part_ipn": "",
+        "part_url": None,
+        "mpn": mpn,
+        "distributor": parsed.distributor if parsed else None,
+        "barcode_data": parsed.to_dict() if parsed else None,
+    }

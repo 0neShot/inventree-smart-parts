@@ -208,7 +208,7 @@ function renderEditor(data, existing) {
       ${buildLabelSection()}
 
       <!-- Actions -->
-      <div style="display:flex;gap:.75rem;justify-content:flex-end;padding-top:1rem;border-top:1px solid var(--sp-border)">
+      <div id="editorActions" style="display:flex;gap:.75rem;justify-content:flex-end;padding-top:1rem;border-top:1px solid var(--sp-border)">
         <button type="button" class="sp-btn sp-btn-outline" onclick="cancelEditor()">
           <i class="fas fa-times"></i> Cancel
         </button>
@@ -446,7 +446,7 @@ function saveFromEditor(updateExisting, existingId) {
         </div>`;
     } else {
       saveBtns.forEach(b => { b.disabled = false; b.innerHTML = '<i class="fas fa-save"></i> Save'; });
-      showError('Saving failed: ' + res.message);
+      showSaveError(res);
     }
   })
   .catch(err => {
@@ -460,6 +460,17 @@ function cancelEditor() {
   document.getElementById('searchResults').style.display = 'none';
   document.getElementById('searchResults').innerHTML = '';
   _searchData = null; _existingData = null; _suppliers = []; _defaultQty = 0;
+}
+
+/* Keeps the form, so that nothing has to be typed again */
+function showSaveError(res) {
+  document.getElementById('saveError')?.remove();
+  const link = res.action === 'skipped' && res.part_id
+    ? ` <a href="/part/${Number(res.part_id)}/" target="_blank">View part</a>`
+    : '';
+  document.getElementById('editorActions').insertAdjacentHTML('beforebegin',
+    `<p id="saveError" style="color:var(--sp-danger)"><i class="fas fa-exclamation-triangle"></i>
+      Saving failed: ${escHtml(res.message || res.error)}${link}</p>`);
 }
 
 function showError(msg) {
@@ -498,7 +509,7 @@ function loadStockLocations() {
   fetch('api/stock/locations/')                            // relative to /plugin/smartparts/
     .then(r => r.ok ? r.json() : Promise.reject(`HTTP ${r.status}`))
     .then(data => {
-      let html = '<option value="">(No specific location)</option>';
+      let html = '<option value="">(Default location of the part or category)</option>';
       (data.locations || []).forEach(loc => {
         const desc = loc.description ? ` — ${loc.description}` : '';
         const label = escHtml(loc.name + desc);

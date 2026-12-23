@@ -9,12 +9,45 @@ at plugin load time without a fully-initialised Django environment.
 import logging
 from typing import Optional
 
+from .creator import created_by
+
 logger = logging.getLogger("inventree_smart_parts.services.stock")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 #  StockItem creation
 # ─────────────────────────────────────────────────────────────────────────────
+
+
+def resolve_location(part, location_id=None):
+    """
+    Return where new stock of the part goes: the given location, otherwise the
+    default of the part or its category.
+
+    Raises a ValueError with a message for the user if there is no such place. Only
+    an InvenTree without any locations gets stock without one.
+    """
+    from stock.models import StockLocation
+
+    if location_id:
+        location = StockLocation.objects.filter(pk=location_id).first()
+        if location is None:
+            raise ValueError(f"The stock location {location_id} does not exist.")
+    else:
+        location = part.get_default_location()
+        if location is None:
+            if not StockLocation.objects.exists():
+                return None
+            raise ValueError(
+                "Choose a stock location. The part and its category have no default."
+            )
+
+    if location.structural:
+        raise ValueError(
+            f"The stock location '{location.pathstring}' is structural and cannot "
+            f"hold stock. Choose another one."
+        )
+    return location
 
 
 def create_stock_item(
@@ -29,92 +62,46 @@ def create_stock_item(
     Create a new StockItem for the given Part.
 
     Args:
-        user: The Django User object to record in the stock tracking history.
-              Pass request.user from the view so the history page shows who
-              booked the stock rather than "No user".
+        location_id: See resolve_location
+        user: The user who books the stock, shown in the stock history
 
     Returns a dict with keys:
         success (bool), stock_id (int|None), message (str)
     """
+    from part.models import Part
+    from stock.models import StockItem
+
     try:
-        from stock.models import StockItem
-        from stock.status_codes import StockHistoryCode
-        from part.models import Part
-
         part = Part.objects.get(pk=part_id)
+        location = resolve_location(part, location_id)
+    except (Part.DoesNotExist, ValueError) as e:
+        return {"success": False, "stock_id": None, "message": str(e)}
 
-        kwargs = {
-            "part": part,
-            "quantity": quantity,
-            "delete_on_deplete": delete_on_deplete,
-        }
-
-        if location_id:
-            from stock.models import StockLocation
-
-            try:
-                kwargs["location"] = StockLocation.objects.get(pk=location_id)
-            except StockLocation.DoesNotExist:
-                logger.warning(
-                    f"StockLocation {location_id} not found – creating without location"
-                )
-
-        if batch:
-            kwargs["batch"] = batch[:100]
-
-        stock_item = StockItem.objects.create(**kwargs)
-
-        # InvenTree's post_save signal fires inside .create() and automatically
-        # inserts a CREATED tracking entry with user=None.  We fix that entry
-        # in-place instead of appending a second one (which caused the duplicate).
-        try:
-            from stock.models import StockItemTracking
-
-            auto_entry = (
-                StockItemTracking.objects.filter(
-                    item=stock_item, tracking_type=StockHistoryCode.CREATED
-                )
-                .order_by("pk")
-                .last()
-            )
-            if auto_entry is not None:
-                auto_entry.user = user
-                auto_entry.notes = "Created via Smart Parts plugin"
-                auto_entry.save(update_fields=["user", "notes"])
-            else:
-                # No auto-entry exists (older InvenTree) – create one manually.
-                deltas: dict = {
-                    "quantity": float(quantity),
-                    "status": stock_item.status,
-                }
-                if kwargs.get("location"):
-                    deltas["location"] = kwargs["location"].pk
-                stock_item.add_tracking_entry(
-                    StockHistoryCode.CREATED,
-                    user,
-                    deltas=deltas,
-                    notes="Created via Smart Parts plugin",
-                )
-        except Exception as te:
-            # Non-fatal – the stock item is created; just log the tracking failure
-            logger.warning(
-                f"Could not update tracking entry for StockItem {stock_item.pk}: {te}"
-            )
-
-        logger.info(
-            f'Created StockItem {stock_item.pk} for Part {part_id} (qty={quantity}, user={getattr(user, "username", "anon")})'
+    try:
+        stock_item = StockItem(
+            part=part,
+            quantity=quantity,
+            location=location,
+            batch=(batch or "")[:100],
+            delete_on_deplete=delete_on_deplete,
         )
-        return {
-            "success": True,
-            "stock_id": stock_item.pk,
-            "message": f"Stock item created (ID {stock_item.pk})",
-        }
-
+        stock_item.save(user=user, notes=created_by(user))
     except Exception as e:
         logger.error(
             f"Failed to create StockItem for Part {part_id}: {e}", exc_info=True
         )
         return {"success": False, "stock_id": None, "message": str(e)}
+
+    place = f" in {location.pathstring}" if location else ""
+    logger.info(
+        f"Created StockItem {stock_item.pk} for Part {part_id} "
+        f"(qty={quantity}{place}, user={user})"
+    )
+    return {
+        "success": True,
+        "stock_id": stock_item.pk,
+        "message": f"Stock item created{place} (ID {stock_item.pk})",
+    }
 
 
 # ─────────────────────────────────────────────────────────────────────────────
