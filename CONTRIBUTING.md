@@ -80,11 +80,11 @@ The quantity on DigiKey labels is read.
 ## Release
 
 1. Change the version in `setup.py` and in `inventree_smart_parts/core.py`.
-2. Run `.venv-dev/bin/towncrier build --version 2.0.0`. It writes the entries to
+2. Run `.venv-dev/bin/towncrier build --version 1.3.0`. It writes the entries to
    `CHANGELOG.md` and deletes their files.
 3. For the first release after 1.2.0 only: move the entries under "Unreleased", which
    are older than `changelog.d/`, to the new version and delete that heading.
-4. After the merge, push the tag `v2.0.0`. This creates the release on GitHub.
+4. After the merge, push the tag `v1.3.0`. This creates the release on GitHub.
 5. Start the workflow "Publish to PyPI" by hand with this tag. A release that a
    workflow creates does not start it.
 
