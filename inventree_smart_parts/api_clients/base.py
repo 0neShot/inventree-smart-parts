@@ -16,6 +16,8 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
+from . import usage
+
 logger = logging.getLogger("inventree_smart_parts.api")
 
 
@@ -117,6 +119,22 @@ class PartData:
 # ═══════════════════════════════════════════════════════════════════
 
 
+# Seconds to wait if there were too many requests and the distributor does not say how
+# long, and the longest time that a search waits
+DEFAULT_PAUSE = 2
+MAX_PAUSE = 10
+
+
+def _describe_wait(seconds: Optional[int]) -> str:
+    if not seconds:
+        return ""
+    if seconds < 90:
+        return f", try again in {seconds} seconds"
+    if seconds < 90 * 60:
+        return f", try again in about {round(seconds / 60)} minutes"
+    return f", try again in about {round(seconds / 3600)} hours"
+
+
 class RateLimit:
     """Lets some requests through at once and then one every few seconds."""
 
@@ -161,12 +179,44 @@ class BaseApiClient(ABC):
         retry_strategy = Retry(
             total=max_retries,
             backoff_factor=1,
-            status_forcelist=[429, 500, 502, 503, 504],
+            status_forcelist=[500, 502, 503, 504],
             allowed_methods=["GET", "POST"],
+            # It can be hours if a daily limit is reached, see _send
+            respect_retry_after_header=False,
+            raise_on_status=False,
         )
         self.session.mount("https://", HTTPAdapter(max_retries=retry_strategy))
         self._rate_limit = RateLimit(*self.RATE_LIMIT)
         self._login_lock = threading.Lock()
+
+    def _send(self, method: str, url: str, **options) -> requests.Response:
+        """
+        Send a request within the rate limit and count it.
+
+        If the distributor says that it were too many, it is tried once more, but only
+        if that is soon. Otherwise the search would hang until the next day.
+        """
+        for is_last in (False, True):
+            self._rate_limit.wait()
+            try:
+                response = self.session.request(
+                    method=method, url=url, timeout=self.timeout, **options
+                )
+            except requests.exceptions.RequestException:
+                usage.count(self.SOURCE_NAME)
+                raise
+            limit = usage.count(self.SOURCE_NAME, response)
+            if not limit:
+                return response
+            seconds = DEFAULT_PAUSE if limit.seconds is None else limit.seconds
+            if is_last or limit.is_daily or seconds > MAX_PAUSE:
+                break
+            time.sleep(seconds)
+
+        reason = "the daily limit is reached" if limit.is_daily else "too many requests"
+        raise ApiLimitError(
+            f"{self.SOURCE_NAME}: {reason}{_describe_wait(limit.seconds)}"
+        )
 
     def _request(
         self,
@@ -181,16 +231,9 @@ class BaseApiClient(ABC):
 
         Returns parsed JSON response or raises an exception.
         """
-        self._rate_limit.wait()
-
         try:
-            response = self.session.request(
-                method=method,
-                url=url,
-                headers=headers or {},
-                json=json_data,
-                params=params,
-                timeout=self.timeout,
+            response = self._send(
+                method, url, headers=headers or {}, json=json_data, params=params
             )
             response.raise_for_status()
 
@@ -305,6 +348,10 @@ class ApiHttpError(ApiError):
         super().__init__(message)
         self.status_code = status_code
         self.response = response
+
+
+class ApiLimitError(ApiError):
+    """The distributor does not accept more requests at the moment."""
 
 
 class ApiAuthError(ApiError):

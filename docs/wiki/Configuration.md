@@ -1,0 +1,77 @@
+# Configuration
+
+The settings are in InvenTree's **Admin Center** under **Plugins**, **SmartParts**. Only the lists that grow are on the pages of SmartParts itself, see [below](#lists-that-smartparts-learns).
+
+Start with the keys of your distributors. The other settings have useful defaults.
+
+## Distributors
+
+A distributor is searched if it is enabled and has its keys. **API Settings** on the SmartParts page shows the state and has a **Test** button for each.
+
+| Distributor | Settings | Where to get the keys |
+| :--- | :--- | :--- |
+| Mouser | `MOUSER_API_KEY` | [Mouser API Hub](https://www.mouser.com/api-search/), "Search API". Mouser allows 30 requests per minute and 1000 per day. |
+| DigiKey | `DIGIKEY_CLIENT_ID`, `DIGIKEY_CLIENT_SECRET` | [DigiKey developer portal](https://developer.digikey.com/): create a **production** app with "Product Information V4". |
+| LCSC | none | LCSC needs no key. |
+| element14, Farnell, Newark | `ELEMENT14_API_KEY`, `ELEMENT14_STORE` | [element14 partner portal](https://partner.element14.com/). The store decides about prices and stock, for example `de.farnell.com`, `uk.farnell.com` or `www.newark.com`. |
+| TME | `TME_API_TOKEN`, `TME_API_SECRET`, `TME_COUNTRY`, `TME_CURRENCY` | [TME developer portal](https://developers.tme.eu/). |
+
+Each has a switch as well: `MOUSER_ENABLED`, `DIGIKEY_ENABLED` and `LCSC_ENABLED` are on by default, `ELEMENT14_ENABLED` and `TME_ENABLED` are off.
+
+`API_PRIORITY` says which distributor counts if they differ, for example in the description or a parameter. The default is `mouser,digikey,element14,tme,lcsc`.
+
+### How many requests are left
+
+The SmartParts page and **API Settings** show it for each distributor. Recent Activity has a warning when less than a tenth is left, and when the limit is reached.
+
+| Setting | Default | Where the number of requests comes from |
+| :--- | :--- | :--- |
+| `DIGIKEY_DAILY_LIMIT` | `0` | DigiKey sends its limit and what is left with each answer. It also knows the requests of your other programs. |
+| `MOUSER_DAILY_LIMIT`, `ELEMENT14_DAILY_LIMIT` | `1000` | SmartParts counts its own requests of the last 24 hours. |
+| `LCSC_DAILY_LIMIT`, `TME_DAILY_LIMIT` | `0` | The same. They publish no limit, so only the number of requests is shown. |
+
+Change a limit if your key allows more, or if you want to leave a part of it to other programs. With `0`, SmartParts uses the limit that the distributor sends, or none. These settings are for the display and the warnings. SmartParts does not stop searching by itself.
+
+If the distributor's limit is reached, searches go on with the other distributors.
+
+## Categories
+
+| Setting | Default | Meaning |
+| :--- | :--- | :--- |
+| `DEFAULT_CATEGORY` | `Uncategorized` | Name of the category for parts whose category is not found or not certain. If it is empty, you have to choose one. |
+| `FUZZY_THRESHOLD` | `45` | From 0 to 100: how similar the names must be if SmartParts does not know the kind of part. |
+
+## Parameters
+
+| Setting | Default | Meaning |
+| :--- | :--- | :--- |
+| `LIMIT_PARAMETERS_TO_CATEGORY` | on | A part only gets the parameters that its category asks for. See [Parameters](Parameter-Engine). |
+
+## Parts and companies
+
+| Setting | Default | Meaning |
+| :--- | :--- | :--- |
+| `DUPLICATE_ACTION` | `ask` | What a batch or a program does with a part that exists: `update` adds what is missing, `skip` and `ask` leave it alone. On the SmartParts page you always decide yourself. |
+| `COMPLETE_NEW_PARTS` | off | Completes parts that were created without SmartParts, see [Creating Parts](Creating-Parts#from-a-file). |
+| `AUTO_CREATE_MANUFACTURERS` | on | Creates the manufacturer if it is missing. |
+| `AUTO_CREATE_SUPPLIERS` | on | Creates the distributor if it is missing. |
+
+## Labels and the log
+
+| Setting | Default | Meaning |
+| :--- | :--- | :--- |
+| `DEFAULT_STOCK_LABEL` | empty | Label template for stock, chosen from a list. If it is empty, the first one is suggested, and PureScan does not print. |
+| `DEFAULT_PRINT_PLUGIN` | automatic | Where labels are printed. Automatic uses the label printer you used last, or creates a PDF. |
+| `LOG_RETENTION_DAYS` | `365` | How long Recent Activity is kept, 0 for ever. |
+
+## Lists that SmartParts learns
+
+| List | Where |
+| :--- | :--- |
+| Learned categories: which category of a distributor belongs to which one of yours | **API Settings** on the SmartParts page |
+| Synonyms: words of a distributor and yours, for example `Ferrite` and `Bead` | **API Settings**, "Advanced: Category Synonym Engine" |
+| Parameters: names of a distributor and yours, and those to ignore | **Parameter Dashboard** on the SmartParts page |
+
+## Roles
+
+SmartParts checks the same roles as InvenTree. Creating a part needs "part add", changing one "part change", and booking stock "stock add". Only administrators can clear the log.

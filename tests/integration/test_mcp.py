@@ -20,6 +20,7 @@ from common.models import ParameterTemplate
 from plugin import registry
 from stock.models import StockItem, StockLocation
 
+from inventree_smart_parts import mcp_tools
 from inventree_smart_parts.services import part_preview
 
 from .test_activity import LogTestCase
@@ -114,7 +115,7 @@ class ServerTest(McpTestCase):
 
     def test_tools_are_there_once_after_a_reload(self):
         names = self.names()
-        self.assertEqual(len(names), 14)
+        self.assertEqual(len(names), len(mcp_tools.READING + mcp_tools.WRITING))
         for collect in (False, True):
             registry.reload_plugins(full_reload=True, collect=collect)
             self.assertEqual(sorted(self.names()), sorted(names))
@@ -133,8 +134,6 @@ class ServerTest(McpTestCase):
         self.assertFalse(Part.objects.exists())
 
     def test_smartparts_works_without_the_server(self):
-        from inventree_smart_parts import mcp_tools
-
         with patch.dict("sys.modules", {"inventree_mcp.mcp_server": None}):
             self.assertFalse(mcp_tools.register())
 

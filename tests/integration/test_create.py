@@ -30,6 +30,9 @@ except ImportError:  # before InvenTree 1.7 the stock has its own history
 
 URL = "/plugin/smartparts/"
 
+# What the plugin lets the background worker do in steps
+STEPS = {"run_batch_step", "run_value_check_step"}
+
 
 def stock_history(stock):
     """Return who booked the stock, with which notes."""
@@ -90,7 +93,7 @@ class CreateTestCase(SmartPartsTestCase):
         """Do what InvenTree's background worker does with the queued steps."""
         for _ in range(steps):
             tasks = [t for t in OrmQ.objects.order_by("pk") if t.group() == "inventree"]
-            tasks = [t for t in tasks if "run_batch_step" in t.args()]
+            tasks = [t for t in tasks if STEPS.intersection(t.args())]
             if not tasks:
                 return
             registry.call_plugin_function(*tasks[0].args())

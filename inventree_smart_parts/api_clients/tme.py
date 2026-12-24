@@ -285,17 +285,11 @@ class TMEClient(BaseApiClient):
         url = f"{_BASE_URL}{endpoint}"
         headers = self._get_headers()
 
-        self._rate_limit.wait()
-
         try:
-            if method.upper() == "GET":
-                response = self.session.get(
-                    url, headers=headers, params=params, timeout=self.timeout
-                )
-            else:
-                response = self.session.post(
-                    url, headers=headers, json=params, timeout=self.timeout
-                )
+            values = "params" if method.upper() == "GET" else "json"
+            response = self._send(
+                method.upper(), url, headers=headers, **{values: params}
+            )
 
             if response.status_code == 401:
                 self._access_token = None  # the next request logs in again

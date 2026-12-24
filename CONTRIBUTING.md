@@ -60,8 +60,46 @@ keys, order numbers and customer data removed.
   `fix: read quantity from DigiKey labels (#12)`.
 - One topic per pull request, with `Closes #12` in the description.
 - Merge to `main` only through a pull request with a green "CI passed" check.
-- Add user-visible changes to `CHANGELOG.md` under "Unreleased". The version
-  only changes when a release is made, not with every pull request.
+- Describe a user-visible change in a new file in `changelog.d/`, not in
+  `CHANGELOG.md`. The version only changes when a release is made, not with every
+  pull request.
+
+### Changelog entries
+
+Each entry has its own file, so that pull requests do not conflict. Its name is the
+issue and the kind of change: `12.added.md`, `12.changed.md` or `12.fixed.md`. A second
+one of the same kind is `12.fixed.1.md`. Write what is different for the user, in one
+paragraph, without a list mark and without the issue number:
+
+```
+The quantity on DigiKey labels is read.
+```
+
+`make changelog` shows the result. `make lint` finds a wrong file name.
+
+## Release
+
+1. Change the version in `setup.py` and in `inventree_smart_parts/core.py`.
+2. Run `.venv-dev/bin/towncrier build --version 1.3.0`. It writes the entries to
+   `CHANGELOG.md` and deletes their files.
+3. For the first release after 1.2.0 only: move the entries under "Unreleased", which
+   are older than `changelog.d/`, to the new version and delete that heading.
+4. After the merge, push the tag `v1.3.0`. This creates the release on GitHub.
+5. Start the workflow "Publish to PyPI" by hand with this tag. A release that a
+   workflow creates does not start it.
+
+## Wiki
+
+The pages are in `docs/wiki/`, so that a pull request can change them together with
+the code. They describe `main`, therefore copy them to the wiki with a release:
+
+```bash
+git clone https://github.com/0neShot/inventree-smart-parts.wiki.git
+rm inventree-smart-parts.wiki/*.md
+cp docs/wiki/*.md inventree-smart-parts.wiki/
+```
+
+Then commit and push there. Links between pages have no `.md`, as the wiki needs it.
 
 ## New InvenTree versions
 

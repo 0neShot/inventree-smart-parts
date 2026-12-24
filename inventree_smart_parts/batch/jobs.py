@@ -317,6 +317,11 @@ def _visible(user):
 
 
 def _queue(job_id: int) -> None:
+    queue("run_batch_step", job_id)
+
+
+def queue(function: str, job_id: int) -> None:
+    """Let the background worker call this function of the plugin with the job."""
     from InvenTree.tasks import offload_task
     from plugin import registry
 
@@ -325,7 +330,7 @@ def _queue(job_id: int) -> None:
     queued = offload_task(
         f"{type(registry).__module__}.call_plugin_function",
         "smartparts",
-        "run_batch_step",
+        function,
         job_id,
         force_async=True,
         # The step that queues the next one still counts as a duplicate of it

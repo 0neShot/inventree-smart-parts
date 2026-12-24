@@ -40,7 +40,11 @@ def register() -> bool:
                     read_only_hint=tool in READING,
                     # These change what is there, the others only add something
                     destructive_hint=tool
-                    in (smartparts_write_bom, smartparts_set_direct_supplier),
+                    in (
+                        smartparts_write_bom,
+                        smartparts_correct_category,
+                        smartparts_set_direct_supplier,
+                    ),
                     idempotent_hint=tool is not smartparts_receive_stock,
                 ),
             )
@@ -63,6 +67,7 @@ async def smartparts_find_part(
     - category.certain is false: there is no code yet. Choose one of
       category.candidates, or find one with list_categories, ask the user if in
       doubt, and call this again with category_id.
+      The next import does not remember that choice, smartparts_correct_category does.
     - parameters are saved, dropped_parameters are not, because the category has no
       template for them.
     - errors: distributors that did not answer. The result can be incomplete.
@@ -127,6 +132,47 @@ async def smartparts_check_part(part_id: int) -> dict:
 
     return await _call(
         "Part check", PartCheck, "GET", f"part-check/{part_id}/", pk=part_id
+    )
+
+
+async def smartparts_start_value_check(after: int = 0) -> dict:
+    """Search all parts for values that were saved without their unit.
+
+    SmartParts 1.2.0 and older saved 100 nF as 100, which InvenTree may read as 100 µF.
+    This compares such numbers with the distributors in the background and changes no
+    part. Follow it with smartparts_get_value_check. A distributor allows only so many
+    searches a day, so ask the user first.
+
+    Args:
+        after: stopped_after of a check that stopped, to go on from there.
+    """
+    from .part_api import ValueCheckStart
+
+    return await _call(
+        "Value check", ValueCheckStart, "POST", "value-check/", {"after": after}
+    )
+
+
+async def smartparts_get_value_check(job_id: int) -> dict:
+    """Show the progress and the result of smartparts_start_value_check.
+
+    - wrong: saved is what InvenTree has, distributor is what it most likely should be.
+      Show this to the user. Do not correct anything without their agreement.
+    - unchecked: parts or values that could not be compared, and why.
+    - stopped_after: not null if the distributors gave no more answers. Start again
+      with this number later, for example the next day.
+
+    Args:
+        job_id: job from smartparts_start_value_check.
+    """
+    from .part_api import ValueCheckResult
+
+    return await _call(
+        "Value check result",
+        ValueCheckResult,
+        "GET",
+        f"value-check/{job_id}/",
+        pk=job_id,
     )
 
 
@@ -359,7 +405,61 @@ async def smartparts_write_bom(bom_id: int, update: bool = False) -> dict:
     )
 
 
+async def smartparts_check_categories(show_all: bool = False) -> dict:
+    """List categories of the distributors that are mapped wrong or not for certain.
+
+    For each distributor_category:
+    - mapped_to: where the next part goes, null if that is not certain. candidates are
+      the ones that fit equally well.
+    - parts_elsewhere: parts in the default category or in another one than mapped_to.
+      examples names them with the category they are in, at most 20.
+    - learned: a user has corrected it before.
+    parameters has the parameters of each category. They help to see what fits: parts
+    get only the parameters of their category.
+
+    Either the mapping is wrong or the part. Suggest a category for each to the user,
+    then use smartparts_correct_category. list_categories shows all categories.
+
+    Args:
+        show_all: also list those that look right.
+    """
+    from .category_api import CategoryMapping
+
+    params = {"all": "true"} if show_all else {}
+    return await _call(
+        "Category check", CategoryMapping, "GET", "category-mapping/", params
+    )
+
+
+async def smartparts_correct_category(
+    distributor_category: str, category_id: int, part_ids: list[int] | None = None
+) -> dict:
+    """Set where parts of a distributor category go from now on, and move parts there.
+
+    Affects every later import, so only after the user has agreed. Moved parts get the
+    parameters of the new category and lose those that only the old one asked for,
+    except values a user has changed. not_moved: parts that stayed, with the reason.
+
+    Args:
+        distributor_category: exactly as in smartparts_check_categories or
+            smartparts_find_part.
+        category_id: ID of the category in InvenTree.
+        part_ids: parts to move there, at most 20. Other parts stay where they are.
+    """
+    from .category_api import CategoryMapping
+
+    data = {
+        "distributor_category": distributor_category,
+        "category": category_id,
+        "parts": part_ids or [],
+    }
+    return await _call(
+        "Category correction", CategoryMapping, "POST", "category-mapping/", data
+    )
+
+
 READING = (
+    smartparts_check_categories,
     smartparts_read_bom,
     smartparts_get_job,
     smartparts_find_part,
@@ -367,8 +467,10 @@ READING = (
     smartparts_check_bom,
     smartparts_find_offers,
     smartparts_list_direct_suppliers,
+    smartparts_get_value_check,
 )
 WRITING = (
+    smartparts_correct_category,
     smartparts_create_bom_parts,
     smartparts_write_bom,
     smartparts_import_part,
@@ -376,6 +478,7 @@ WRITING = (
     smartparts_complete_bom,
     smartparts_add_offers,
     smartparts_set_direct_supplier,
+    smartparts_start_value_check,
 )
 
 
@@ -396,7 +499,7 @@ async def _call(title: str, view, method: str, path: str, data=None, **kwargs) -
     except Exception as e:
         await sync_to_async(_log)("WARNING", f"{title} failed", str(e))
         raise
-    if method == "GET" and title != "Job status":
+    if method == "GET" and title not in ("Job status", "Value check result"):
         values = {**(data or {}), **kwargs}
         details = ", ".join(f"{k}={v}" for k, v in values.items() if v)
         details = details[:200]  # the text of a BOM can be long
