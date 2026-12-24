@@ -130,6 +130,47 @@ async def smartparts_check_part(part_id: int) -> dict:
     )
 
 
+async def smartparts_start_value_check(after: int = 0) -> dict:
+    """Search all parts for values that were saved without their unit.
+
+    SmartParts 1.2.0 and older saved 100 nF as 100, which InvenTree may read as 100 µF.
+    This compares such numbers with the distributors in the background and changes no
+    part. Follow it with smartparts_get_value_check. A distributor allows only so many
+    searches a day, so ask the user first.
+
+    Args:
+        after: stopped_after of a check that stopped, to go on from there.
+    """
+    from .part_api import ValueCheckStart
+
+    return await _call(
+        "Value check", ValueCheckStart, "POST", "value-check/", {"after": after}
+    )
+
+
+async def smartparts_get_value_check(job_id: int) -> dict:
+    """Show the progress and the result of smartparts_start_value_check.
+
+    - wrong: saved is what InvenTree has, distributor is what it most likely should be.
+      Show this to the user. Do not correct anything without their agreement.
+    - unchecked: parts or values that could not be compared, and why.
+    - stopped_after: not null if the distributors gave no more answers. Start again
+      with this number later, for example the next day.
+
+    Args:
+        job_id: job from smartparts_start_value_check.
+    """
+    from .part_api import ValueCheckResult
+
+    return await _call(
+        "Value check result",
+        ValueCheckResult,
+        "GET",
+        f"value-check/{job_id}/",
+        pk=job_id,
+    )
+
+
 async def smartparts_receive_stock(
     part_id: int, quantity: float, location_id: int | None = None, batch: str = ""
 ) -> dict:
@@ -367,6 +408,7 @@ READING = (
     smartparts_check_bom,
     smartparts_find_offers,
     smartparts_list_direct_suppliers,
+    smartparts_get_value_check,
 )
 WRITING = (
     smartparts_create_bom_parts,
@@ -376,6 +418,7 @@ WRITING = (
     smartparts_complete_bom,
     smartparts_add_offers,
     smartparts_set_direct_supplier,
+    smartparts_start_value_check,
 )
 
 
@@ -396,7 +439,7 @@ async def _call(title: str, view, method: str, path: str, data=None, **kwargs) -
     except Exception as e:
         await sync_to_async(_log)("WARNING", f"{title} failed", str(e))
         raise
-    if method == "GET" and title != "Job status":
+    if method == "GET" and title not in ("Job status", "Value check result"):
         values = {**(data or {}), **kwargs}
         details = ", ".join(f"{k}={v}" for k, v in values.items() if v)
         details = details[:200]  # the text of a BOM can be long

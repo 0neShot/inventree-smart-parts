@@ -394,6 +394,12 @@ class SmartPartsPlugin(
 
         jobs.run_step(self, job_id)
 
+    def run_value_check_step(self, job_id):
+        """Continue a check of saved values. Runs in the worker."""
+        from .services import value_check
+
+        value_check.run_step(self, job_id)
+
     # ── BarcodeMixin Handler ─────────────────────────────────────────
     def scan(self, barcode_data, user=None, **kwargs):
         """
@@ -599,6 +605,16 @@ class SmartPartsPlugin(
                 "api/v1/part-check/<int:pk>/",
                 part_api.PartCheck.as_view(),
                 name="api-v1-part-check",
+            ),
+            path(
+                "api/v1/value-check/",
+                part_api.ValueCheckStart.as_view(),
+                name="api-v1-value-check",
+            ),
+            path(
+                "api/v1/value-check/<int:pk>/",
+                part_api.ValueCheckResult.as_view(),
+                name="api-v1-value-check-result",
             ),
             path(
                 "api/v1/receive-stock/<int:pk>/",
