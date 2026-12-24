@@ -3,11 +3,11 @@
  * is missing, and the lists that SmartParts learns. Only for administrators.
  */
 
-import { button, element, openPanel, request } from './panel_helpers.js';
+import { button, element, openPanel, pageOf, request } from './panel_helpers.js';
 
 const URL = '/plugin/smartparts/api/v1/mapping-lists/';
 
-// What is shown of long lists until someone asks for all
+// Entries on one page of a list
 const MAX_ROWS = 15;
 
 const WARNING = 'var(--mantine-color-orange-text,#d9480f)';
@@ -130,7 +130,7 @@ function listView(list, getState, send) {
     choices.id = listId;
     let changing = null; // name of the entry that is being changed
     const opened = new Map(); // key of a group -> whether someone opened or closed it
-    const complete = new Set(); // keys of the groups that show all of their rows
+    const pages = new Map(); // key of a group -> the page of it that is shown
 
     const valueInput = (value) => {
         const field = input(list.value, value);
@@ -197,19 +197,12 @@ function listView(list, getState, send) {
         return line(element('div', entry.name), value, [change, remove]);
     }
 
-    /** The rows, and a button for the others if there are many. */
+    /** One page of the rows. */
     function rowsOf(entries, key) {
-        const shown = complete.has(key) ? entries : entries.slice(0, MAX_ROWS);
-        const nodes = shown.map(row);
-        if (entries.length > shown.length) {
-            nodes.push(
-                button(`Show all ${entries.length}`, false, () => {
-                    complete.add(key);
-                    draw();
-                })
-            );
-        }
-        return nodes;
+        return pageOf(entries, pages.get(key) || 0, MAX_ROWS, row, (page) => {
+            pages.set(key, page);
+            draw();
+        });
     }
 
     /** The entries below their groups. A closed group has no rows yet. */
@@ -259,7 +252,7 @@ function listView(list, getState, send) {
 
     filter.style.cssText += ';margin:8px 0';
     filter.addEventListener('input', () => {
-        complete.delete('search');
+        pages.delete('search');
         draw();
     });
     root.append(choices, filter, rows, group('Add an entry', null, false, () => [addLine]));
@@ -271,10 +264,11 @@ function listView(list, getState, send) {
 function unknownView(getState, send) {
     const { root, about, setCount } = sectionOf(
         'Unknown parameters',
-        'Distributors sent these, and SmartParts does not know them. Choose one of your parameters, or ignore them.'
+        'Distributors sent these, and SmartParts does not know them. Choose one of your parameters, or ignore them. The most frequent ones come first.'
     );
     const rows = element('div');
     root.append(rows);
+    let shown = 0; // the page
 
     function row(entry) {
         const name = element('div', entry.name);
@@ -296,10 +290,11 @@ function unknownView(getState, send) {
         const entries = getState().unknown_parameters;
         root.style.display = entries.length ? '' : 'none';
         setCount(entries.length);
-        rows.replaceChildren(...entries.slice(0, MAX_ROWS).map(row));
-        if (entries.length > MAX_ROWS) {
-            rows.append(element('p', `${entries.length - MAX_ROWS} more, the most frequent ones are shown first.`));
-        }
+        const turn = (page) => {
+            shown = page;
+            draw();
+        };
+        rows.replaceChildren(...pageOf(entries, shown, MAX_ROWS, row, turn));
     }
 
     draw();

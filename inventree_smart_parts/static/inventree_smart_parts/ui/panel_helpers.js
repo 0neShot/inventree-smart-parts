@@ -66,6 +66,44 @@ export function button(label, primary, action) {
     return item;
 }
 
+/**
+ * A line with the buttons to turn pages. The text says what is shown, "16-30 of 40".
+ *
+ * @param last whether there is no page after this one
+ * @param go called with the number of the wanted page, the first one is 0
+ */
+export function pager(text, page, last, go) {
+    const root = element('div');
+    root.style.cssText = 'display:flex;gap:12px;align-items:center;padding:8px 0';
+    const turn = (label, name, wanted, disabled) => {
+        const item = button(label, false, () => go(wanted));
+        item.disabled = disabled;
+        item.setAttribute('aria-label', name);
+        item.style.padding = '4px 12px';
+        if (disabled) item.style.cssText += ';opacity:.4;cursor:default';
+        return item;
+    };
+    root.append(
+        turn('\u2039', 'Previous page', page - 1, page === 0),
+        element('span', text),
+        turn('\u203a', 'Next page', page + 1, last)
+    );
+    return root;
+}
+
+/** The nodes of one page, and a pager if there are more. A page that is gone becomes the last one. */
+export function pageOf(entries, wanted, size, draw, go) {
+    const pages = Math.max(1, Math.ceil(entries.length / size));
+    const page = Math.min(wanted, pages - 1);
+    const start = page * size;
+    const nodes = entries.slice(start, start + size).map(draw);
+    if (pages > 1) {
+        const text = `${start + 1}\u2013${start + nodes.length} of ${entries.length}`;
+        nodes.push(pager(text, page, page === pages - 1, go));
+    }
+    return nodes;
+}
+
 export function count(number, noun) {
     return `${number} ${noun}${number === 1 ? '' : 's'}`;
 }

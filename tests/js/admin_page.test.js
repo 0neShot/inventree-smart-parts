@@ -84,13 +84,32 @@ it('opens one group at a time in a long list', async () => {
   open('Ceramic (40)');
   assert.ok(target.textContent.includes('Capacitors > Ceramic 14'));
   assert.ok(!target.textContent.includes('Capacitors > Ceramic 15'));
-  await click(buttons('Show all 40')[0]);
+  assert.ok(target.textContent.includes('1\u201315 of 40'));
+  assert.ok(buttons('\u2039')[0].disabled);
+  await click(buttons('\u203a')[0]);
+  assert.ok(!target.textContent.includes('Capacitors > Ceramic 14'));
+  await click(buttons('\u203a')[0]);
   assert.ok(target.textContent.includes('Capacitors > Ceramic 39'));
+  assert.ok(target.textContent.includes('31\u201340 of 40'));
+  assert.ok(buttons('\u203a')[0].disabled);
 
   const search = target.all('input').find((input) => input.attributes['aria-label'] === 'Search');
   search.value = 'tantalum 7';
   search.listeners.input();
   assert.ok(target.textContent.includes('Capacitors > Tantalum 7'));
+});
+
+it('goes to the last page if the shown one is gone', async () => {
+  const unknown = (number) => Array.from({ length: number }, (_, i) => ({ name: `P${i}.`, count: 1 }));
+  answer = { ok: true, body: { ...STATE, unknown_parameters: unknown(16) } };
+  await click(buttons('Ignore')[0]);
+  await click(buttons('\u203a')[0]);
+  assert.ok(target.textContent.includes('16\u201316 of 16'));
+
+  answer = { ok: true, body: { ...STATE, unknown_parameters: unknown(15) } };
+  await click(buttons('Ignore')[0]);
+  assert.ok(target.textContent.includes('P14.'));
+  assert.ok(!target.textContent.includes(' of 15'));
 });
 
 it('maps an unknown parameter', async () => {
