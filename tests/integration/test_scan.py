@@ -337,8 +337,52 @@ class BookTest(ScanTestCase):
         self.assertEqual((answer["stock"], answer["location"]), ([item.pk], "Shelf"))
         item.refresh_from_db()
         self.assertEqual(item.quantity, 220)
-        # The bag is not an item of its own, so its label still opens the menu
-        self.assertEqual(self.scan()["type"], "menu")
+        self.assertEqual((self.scan()["type"], self.scan()["id"]), ("open", item.pk))
+        answer = self.book("add", stock=item.pk, status=400)
+        self.assertEqual(answer["code"], "already_booked")
+
+    def test_b2_every_added_bag_is_known(self):
+        """InvenTree links one code to an item, but an item can hold many bags."""
+        part = self.known_part()
+        self.book("new", part=part.pk)
+        item = StockItem.objects.get()
+        item.set_metadata("other", {"plugin": 1})
+        second, third = label(batch="CD34"), label(batch="EF56")
+
+        self.book("add", stock=item.pk, barcode=second)
+        self.book("add", stock=item.pk, barcode=third)
+
+        for code in (label(), second, third):
+            self.assertEqual(self.scan(code)["id"], item.pk)
+            answer = self.book("add", stock=item.pk, barcode=code, status=400)
+            self.assertEqual(answer["code"], "already_booked")
+        self.book("add", stock=item.pk, barcode=second, another=True)
+        item.refresh_from_db()
+        self.assertEqual(item.quantity, 400)
+        self.assertEqual(item.metadata["other"], {"plugin": 1})
+
+        # InvenTree's own scan and its app know the bag too
+        answer = self.client.post(
+            "/api/barcode/", {"barcode": second}, content_type="application/json"
+        ).json()
+        self.assertEqual(answer["stockitem"]["pk"], item.pk)
+        self.order()
+        response = self.client.post(
+            "/api/barcode/po-receive/",
+            {"barcode": second},
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(StockItem.objects.count(), 1)
+
+    def test_b2_a_code_that_is_only_an_mpn_is_not_linked(self):
+        part = self.known_part()
+        item = StockItem.objects.create(part=part, quantity=1, location=self.shelf)
+
+        self.book("add", stock=item.pk, barcode="LM358")
+        self.book("add", stock=item.pk, barcode="LM358")
+
+        self.assertEqual(self.scan("LM358")["type"], "menu")
 
     def test_d3_without_a_location(self):
         part = self.known_part()

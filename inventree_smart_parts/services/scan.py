@@ -22,6 +22,10 @@ from .stock_manager import create_stock_item, resolve_location
 # So many stock items can be chosen in the menu, the newest first
 STOCK_CHOICES = 6
 
+# InvenTree links one code to a stock item. The labels of more bags that were added
+# to it are in the item's metadata, as {hash of the label: True}.
+ADDED_LABELS = "smartparts_labels"
+
 
 class ScanError(ValueError):
     """Something that the user has to change. The browser translates the code."""
@@ -187,14 +191,19 @@ def add_new(user, part, quantity, code="", batch="", location=None):
     )
 
 
-def add_to(user, item, quantity):
+@transaction.atomic
+def add_to(user, item, quantity, code=""):
     """Add the quantity to a stock item that is there and return it."""
+    from stock.models import StockItem
+
     quantity = _positive(quantity)
+    item = StockItem.objects.select_for_update().get(pk=item.pk)
     if not item.is_in_stock() or not item.add_stock(
         quantity, user, notes=created_by(user)
     ):
         raise ScanError("not_added", f"Nothing can be added to stock item {item.pk}.")
     item.refresh_from_db()
+    _link(item, _linkable(code))
     return item
 
 
@@ -213,6 +222,7 @@ def receive_by_label(
     Returns the same as SupplierBarcodeMixin.scan_receive_item, with a line that is
     not received yet if something is missing or "book" is off.
     """
+    check_not_booked(code)
     label = parse_barcode(clean(code))
     filters = {
         name: value
@@ -271,7 +281,7 @@ def check_not_booked(code: str) -> None:
 
     The browser can ask twice, if the answer to the first request got lost.
     """
-    item = _booked_item(clean(code))
+    item = booked_item(clean(code))
     if item:
         raise ScanError("already_booked", f"The bag is stock item {item.pk} already.")
 
@@ -285,6 +295,7 @@ def _known(user, code: str) -> Optional[dict]:
     """Return the object that InvenTree finds by this code."""
     from plugin import registry
     from stock.models import StockLocation
+    from users.permissions import check_user_role
 
     plugin = registry.get_plugin("inventreebarcode")
     match = (plugin.scan(code, user=user) if plugin else None) or {}
@@ -295,6 +306,9 @@ def _known(user, code: str) -> Optional[dict]:
         if model == "stocklocation":
             answer.update(_place(StockLocation.objects.get(pk=value["pk"])))
         return answer
+    item = booked_item(code)
+    if item and check_user_role(user, "stock", "view"):
+        return {"type": "open", "model": "stockitem", "id": item.pk}
     return None
 
 
@@ -410,15 +424,36 @@ def _linkable(code: str) -> str:
     label = parse_barcode(code)
     if not (label.quantity or label.batch or label.po_number):
         return ""
-    return "" if _booked_item(code) else code
+    return "" if booked_item(code) else code
 
 
-def _booked_item(code: str):
+def _link(item, code: str) -> None:
+    """Let the label lead to the stock item, next to the labels that already do."""
+    from InvenTree.helpers import hash_barcode
+
+    if not code:
+        return
+    if not item.barcode_hash:
+        item.assign_barcode(barcode_data=code)
+        return
+    labels = item.get_metadata(ADDED_LABELS) or {}
+    item.set_metadata(ADDED_LABELS, {**labels, hash_barcode(code): True})
+
+
+def booked_item(code: str):
     """Return the stock item that the label is linked to."""
     from InvenTree.helpers import hash_barcode
     from stock.models import StockItem
 
-    return StockItem.lookup_barcode(hash_barcode(code)) if code else None
+    if not code:
+        return None
+    label = hash_barcode(code)
+    # A part of an item that was split off has the same metadata, so take the oldest
+    return StockItem.lookup_barcode(label) or (
+        StockItem.objects.filter(**{f"metadata__{ADDED_LABELS}__has_key": label})
+        .order_by("pk")
+        .first()
+    )
 
 
 def _is_order_of(label: BarcodeData, order) -> bool:

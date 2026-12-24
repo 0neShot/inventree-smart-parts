@@ -404,8 +404,14 @@ class SmartPartsPlugin(
 
         try:
             from .services.barcode_decoder import parse_barcode
+            from .services.scan import booked_item, clean
             from part.models import Part
             from company.models import ManufacturerPart, SupplierPart
+
+            # InvenTree itself finds only the first label of a stock item
+            item = booked_item(clean(barcode_data))
+            if item:
+                return {"stockitem": item.format_matched_response(user=user)}
 
             parsed = parse_barcode(str(barcode_data))
             mpn = (parsed.mpn or "").strip()

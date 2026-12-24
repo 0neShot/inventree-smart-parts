@@ -181,7 +181,9 @@ class ScanBook(APIView):
             elif action == "new":
                 items = [scan.add_new(user, options["part"], quantity, **place)]
             else:
-                items = [scan.add_to(user, options["stock"], quantity)]
+                items = [
+                    scan.add_to(user, options["stock"], quantity, options["barcode"])
+                ]
         except scan.ScanError as e:
             raise ValidationError({"detail": str(e), "code": e.code}) from None
         except ModelError as e:
