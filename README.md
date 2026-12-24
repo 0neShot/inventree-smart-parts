@@ -6,7 +6,8 @@
 
 Scan the label on a bag, enter an MPN or choose a BOM. SmartParts creates the parts in [InvenTree](https://inventree.org/) with category, parameters, datasheet, image and supplier parts from **Mouser, DigiKey, LCSC, element14 / Farnell and TME**.
 
-![Scanning a label, importing a part and importing a BOM](https://raw.githubusercontent.com/0neShot/inventree-smart-parts/main/docs/images/demo.gif)
+![Scanning a label, importing a part and importing a BOM](docs/images/demo.gif)
+
 ⚠️ **The next release, 1.3, has breaking changes.** Much of the code was refactored, the old pages and PureScan are gone, and it needs InvenTree 1.6. Read [what changes](https://github.com/0neShot/inventree-smart-parts/blob/main/CHANGELOG.md#breaking-changes) before you update. This README describes 1.3.
 
 ## What it does
@@ -22,7 +23,8 @@ If something is not certain, you are asked. Nothing is guessed.
 
 ## It learns your categories
 
-![Finding and learning a category, assigning a parameter, status and log](https://raw.githubusercontent.com/0neShot/inventree-smart-parts/main/docs/images/learning.gif)
+![Finding and learning a category, assigning a parameter, status and log](docs/images/learning.gif)
+
 Every distributor sorts its parts differently, and none like you. SmartParts finds your category in this order:
 
 1. **What you corrected before.** Choose another category in the import dialog, or move the part later. The next parts of this kind follow.
