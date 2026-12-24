@@ -49,16 +49,40 @@ def start(user, after: int = 0):
     Two at a time would only use up the daily limit of the distributors, so this
     returns the running one and False, or raises AlreadyRunning if the user may not see it.
     """
-    from common.models import DataOutput
+    from django.db import transaction
+    from plugin.models import PluginConfig
 
-    for job in _all().filter(complete=False).order_by("-pk"):
-        if time.time() - job.errors["active"] < STUCK_SECONDS:
+    with transaction.atomic():
+        # Two requests at the same time would both find no running check
+        PluginConfig.objects.select_for_update().filter(key="smartparts").first()
+        if job := _running():
             if find(job.pk, user):
                 return job, False
             raise AlreadyRunning()
+        job = _create(user, after)
+
+    # After the transaction, so that the worker finds the job
+    if not job.complete:
+        try:
+            _queue(job.pk)
+        except Exception:
+            job.delete()
+            raise
+    return job, True
+
+
+def _running():
+    for job in _all().filter(complete=False).order_by("-pk"):
+        if time.time() - job.errors["active"] < STUCK_SECONDS:
+            return job
+    return None
+
+
+def _create(user, after: int):
+    from common.models import DataOutput
 
     parts = sorted(pk for pk in _bare_numbers() if pk > after)
-    job = DataOutput.objects.create(
+    return DataOutput.objects.create(
         user=user,
         total=len(parts),
         output_type=OUTPUT_TYPE,
@@ -73,13 +97,6 @@ def start(user, after: int = 0):
             "stopped_after": None,  # ID of the last part that was checked
         },
     )
-    if parts:
-        try:
-            _queue(job.pk)
-        except Exception:
-            job.delete()
-            raise
-    return job, True
 
 
 def find(job_id: int, user):
