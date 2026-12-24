@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from django.contrib.contenttypes.models import ContentType
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
 from django_q.models import OrmQ
 
 from common.models import Attachment, Note
@@ -95,6 +96,30 @@ class CreateTestCase(SmartPartsTestCase):
 
     def job(self, job_id):
         return self.client.get(f"{URL}batch/status/{job_id}/").json()
+
+
+class ImageTest(CreateTestCase):
+    def test_the_image_is_loaded_before_others_have_to_wait(self):
+        """The transaction holds the lock that prevents duplicates (#87)."""
+        level = len(connection.savepoint_ids)
+        levels = []
+
+        def download(urls):
+            levels.append(len(connection.savepoint_ids))
+            return b"image", ".png", "lcsc", ""
+
+        data = replace(found(), image_url="https://example.com/a.png")
+        name = "inventree_smart_parts.services.image_handler"
+        with (
+            patch(f"{name}.download_best_image", side_effect=download),
+            patch(f"{name}.attach_image_to_part") as attach,
+        ):
+            create_part_from_data(data)
+            self.assertEqual(attach.call_args.args[1:], (b"image", ".png", "lcsc"))
+            # A part that exists already needs none
+            create_part_from_data(data)
+
+        self.assertEqual(levels, [level])
 
 
 class CreatorTest(CreateTestCase):

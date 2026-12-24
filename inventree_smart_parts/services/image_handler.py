@@ -93,6 +93,7 @@ def _make_session(minimal: bool = False) -> requests.Session:
     session = requests.Session()
     retry = Retry(
         total=MAX_RETRIES,
+        read=0,  # a server that did not answer in time would only do so again
         backoff_factor=0.5,
         status_forcelist=[429, 500, 502, 503, 504],
     )
@@ -451,11 +452,10 @@ def attach_datasheet_to_part(part, datasheet_url: str, user=None) -> bool:
 # ═══════════════════════════════════════════════════════════════════
 
 
-def auto_import_media(
-    part, part_data, search_sources: Optional[dict] = None
-) -> ImageResult:
+def download_part_image(part_data) -> Tuple[Optional[bytes], str, str]:
     """
-    Automatically download and attach the best available image for a part.
+    Download the best available image, for attach_image_to_part. Can take long, so
+    this must not run while other imports wait.
 
     URL priority order:
     1. DigiKey (works server-side without hotlink protection)
@@ -463,12 +463,10 @@ def auto_import_media(
     3. Merged image_url as last resort
 
     Args:
-        part: InvenTree Part model instance
         part_data: PartData instance (has image_url and raw_data)
-        search_sources: Unused, kept for compatibility
 
     Returns:
-        ImageResult with details (failure is non-blocking)
+        (image_bytes, file_extension, source_name), image_bytes is None on failure
     """
     urls = []
     seen = set()
@@ -488,18 +486,7 @@ def auto_import_media(
         )
         seen.add(part_data.image_url)
 
-    if not urls:
-        return ImageResult(success=False, message="No image URLs available")
-
-    logger.info(
-        f"Trying {len(urls)} image URL(s) for Part {part.pk}: "
-        + ", ".join(e["source"] for e in urls)
-    )
-
     data, ext, source, err = download_best_image(urls)
     if not data:
-        # Non-blocking – log at INFO, not ERROR
-        logger.info(f"Image not available for Part {part.pk}: {err}")
-        return ImageResult(success=False, message=err)
-
-    return attach_image_to_part(part, data, ext, source)
+        logger.info(f"Image not available for {part_data.mpn}: {err}")
+    return data, ext, source
