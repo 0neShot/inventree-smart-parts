@@ -3,8 +3,6 @@
 [![PyPI](https://img.shields.io/pypi/v/inventree-smart-parts)](https://pypi.org/project/inventree-smart-parts/)
 [![CI](https://github.com/0neShot/inventree-smart-parts/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/0neShot/inventree-smart-parts/actions/workflows/ci.yml)
 [![InvenTree 1.6 and 1.7](https://img.shields.io/badge/InvenTree-1.6%20%7C%201.7-brightgreen)](#compatibility)
-[![Python 3.12 or newer](https://img.shields.io/badge/python-%E2%89%A5%203.12-blue)](https://www.python.org/)
-[![License: MIT](https://img.shields.io/badge/license-MIT-yellow)](https://github.com/0neShot/inventree-smart-parts/blob/main/LICENSE)
 
 Scan the label on a bag, enter an MPN or choose a BOM. SmartParts creates the parts in [InvenTree](https://inventree.org/) with category, parameters, datasheet, image and supplier parts from **Mouser, DigiKey, LCSC, element14 / Farnell and TME**.
 
@@ -42,7 +40,7 @@ Administrators see and change all of this on one page in the **Admin Center**: l
 
 An AI assistant could look up a part and fill in the fields. SmartParts is deterministic instead, it works with fixed rules, on purpose:
 
-* **Same input, same result.** An inventory is only useful if the same capacitor gets the same category and `100 nF` every time. A value that is wrong once in a while is hard to notice.
+* **Same input, same result.** An inventory is only useful if the same part gets the same category every time.
 * **You can see why.** Each decision comes from a rule or from an entry in a list that you can read and change.
 * **It can be tested.** Real labels and categories of the distributors are checked with every change.
 * **It works without AI.** No account, no cost per part, and no part data sent to an AI provider.
@@ -69,11 +67,10 @@ Every change is tested with InvenTree 1.6.0 and the newest stable version. The d
 
 ## Why I built this
 
-When I started, there was no up-to-date plugin that could import parts from Mouser, DigiKey and others through InvenTree's `SupplierMixin` and that was cleanly integrated into the UI. I also wanted to simply scan the labels (DataMatrix, Aztec, …) with my barcode scanner, and get everything done without clicking, if possible.
+When I started, there was no up-to-date plugin that could import parts from Mouser, DigiKey and others through InvenTree's `SupplierMixin` and that was cleanly integrated into the UI for normal Users. I also wanted to simply scan the labels (DataMatrix, Aztec, …) with my barcode scanner and get everything done without clicking.
 
-And why InvenTree? In my Formula Student team, everything used to run on Excel. I can't recommend it.
-
-My team has been using SmartParts for five months now, and things already work much better. Version 1.3 is the next step: better integrated into InvenTree's UI, and scanning from anywhere.
+And why InvenTree? In my Formula Student team, everything used to run on Excel, can't recommend it.
+My team has been using SmartParts for five months now, and things already work much better. Version 1.3 is the next step: better integrated into InvenTree's UI, and scanning from anywhere. (I used Claude to refactor my codebase, but I tested everything myself and setup a lot of test to optimise it :)
 
 *0neShot, StarkStrom Augsburg e.V.*
 
