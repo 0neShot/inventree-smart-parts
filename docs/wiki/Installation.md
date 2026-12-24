@@ -3,7 +3,7 @@
 ## What you need
 
 * InvenTree 1.6 or newer. Its Docker image has the right Python version (3.12).
-* InvenTree's background worker. It is part of the usual Docker setup. BOM and batch imports wait until it runs.
+* InvenTree's background worker. It is part of the usual Docker setup. The creation of parts for a BOM waits until it runs.
 * An administrator account in InvenTree.
 * Access from the server to the distributors that you use: `api.mouser.com`, `api.digikey.com`, `wmsc.lcsc.com`, `api.element14.com` and `api.tme.eu`.
 
@@ -30,8 +30,8 @@ InvenTree has a switch for each thing that plugins may do. Turn on these in the 
 
 1. Open `https://<your-server>/plugin/smartparts/`. The SmartParts page appears.
 2. Enter the keys of your distributors, see [Configuration](Configuration). LCSC works without one.
-3. Open **API Settings** on the SmartParts page and press **Test** for each distributor.
-4. Search for a part that you know.
+3. Open **Status and Tests** on the SmartParts page and press **Test** for each distributor.
+4. [Import a part](Creating-Parts#one-part) that you know.
 
 ## Update
 

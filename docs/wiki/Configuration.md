@@ -6,7 +6,7 @@ Start with the keys of your distributors. The other settings have useful default
 
 ## Distributors
 
-A distributor is searched if it is enabled and has its keys. **API Settings** on the SmartParts page shows the state and has a **Test** button for each.
+A distributor is searched if it is enabled and has its keys. **Status and Tests** on the SmartParts page shows the state and has a **Test** button for each.
 
 | Distributor | Settings | Where to get the keys |
 | :--- | :--- | :--- |
@@ -22,7 +22,7 @@ Each has a switch as well: `MOUSER_ENABLED`, `DIGIKEY_ENABLED` and `LCSC_ENABLED
 
 ### How many requests are left
 
-The SmartParts page and **API Settings** show it for each distributor. Recent Activity has a warning when less than a tenth is left, and when the limit is reached.
+The SmartParts page and **Status and Tests** show it for each distributor. Recent Activity has a warning when less than a tenth is left, and when the limit is reached.
 
 | Setting | Default | Where the number of requests comes from |
 | :--- | :--- | :--- |
@@ -51,7 +51,7 @@ If the distributor's limit is reached, searches go on with the other distributor
 
 | Setting | Default | Meaning |
 | :--- | :--- | :--- |
-| `DUPLICATE_ACTION` | `ask` | What a batch or a program does with a part that exists: `update` adds what is missing, `skip` and `ask` leave it alone. On the SmartParts page you always decide yourself. |
+| `DUPLICATE_ACTION` | `ask` | What the BOM import or a program does with a part that exists: `update` adds what is missing, `skip` and `ask` leave it alone. |
 | `COMPLETE_NEW_PARTS` | off | Completes parts that were created without SmartParts, see [Creating Parts](Creating-Parts#from-a-file). |
 | `AUTO_CREATE_MANUFACTURERS` | on | Creates the manufacturer if it is missing. |
 | `AUTO_CREATE_SUPPLIERS` | on | Creates the distributor if it is missing. |
