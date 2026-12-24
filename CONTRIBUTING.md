@@ -88,6 +88,19 @@ The quantity on DigiKey labels is read.
 5. Start the workflow "Publish to PyPI" by hand with this tag. A release that a
    workflow creates does not start it.
 
+## Wiki
+
+The pages are in `docs/wiki/`, so that a pull request can change them together with
+the code. They describe `main`, therefore copy them to the wiki with a release:
+
+```bash
+git clone https://github.com/0neShot/inventree-smart-parts.wiki.git
+rm inventree-smart-parts.wiki/*.md
+cp docs/wiki/*.md inventree-smart-parts.wiki/
+```
+
+Then commit and push there. Links between pages have no `.md`, as the wiki needs it.
+
 ## New InvenTree versions
 
 The workflow "New InvenTree release" looks once a day for a new stable version
