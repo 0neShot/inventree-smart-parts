@@ -217,11 +217,13 @@ class SearchAhead:
         mpns = [str(row.get("mpn") or "").strip() for row in rows]
         first, self._next = max(self._next, index), index + self.ROWS
         for number in range(first, min(self._next, len(rows))):
-            mpn, manufacturer = mpns[number], rows[number].get("manufacturer") or ""
+            mpn, manufacturer = mpns[number], _manufacturer(rows[number])
             if not mpn or mpn.lower() in [m.lower() for m in mpns[:number]]:
                 continue  # the second time it exists
             if update_existing or not check_duplicate(mpn, manufacturer).is_duplicate:
-                self._started[number] = start_search(self._plugin, mpn, self._pool)
+                self._started[number] = start_search(
+                    self._plugin, mpn, self._pool, manufacturer
+                )
 
     def is_started(self, index: int) -> bool:
         return index in self._started
@@ -229,6 +231,10 @@ class SearchAhead:
     def take(self, index: int):
         """Return the search for the row, or None if it was not started."""
         return self._started.pop(index, None)
+
+
+def _manufacturer(row: Dict[str, str]) -> str:
+    return str(row.get("manufacturer") or "").strip()
 
 
 def _process_single_row(
@@ -247,6 +253,7 @@ def _process_single_row(
     from ..services.part_creator import create_part_from_data
     from ..services.part_search import (
         describe_choice,
+        describe_similar,
         find_part,
         is_ready,
         match_category,
@@ -262,7 +269,8 @@ def _process_single_row(
 
     # ── Step 1: Check duplicates ──
     update_existing = plugin_instance.get_setting("DUPLICATE_ACTION") == "update"
-    duplicate = check_duplicate(mpn, row.get("manufacturer", ""))
+    manufacturer = _manufacturer(row)
+    duplicate = check_duplicate(mpn, manufacturer)
     if duplicate.is_duplicate and not update_existing:
         # Saves the search
         result.status = "duplicate"
@@ -271,7 +279,7 @@ def _process_single_row(
         return result
 
     # ── Step 2: Search the distributors ──
-    merged, sources, similar = find_part(plugin_instance, mpn, started=started)
+    merged, sources, similar = find_part(plugin_instance, mpn, manufacturer, started)
     if not merged:
         # One that is not set up says nothing about the part
         ready = {k: v for k, v in sources.items() if is_ready(plugin_instance, k)}
@@ -282,16 +290,11 @@ def _process_single_row(
             else "No distributor is set up, see the settings of SmartParts"
         )
         if similar:
-            mpns = list(dict.fromkeys(offers[0].mpn for offers in similar))
-            names = ", ".join(mpns[:5]) + (", ..." if len(mpns) > 5 else "")
-            problem = f"No exact match, please enter the full MPN. Similar: {names}"
+            problem = describe_similar(similar, mpn, manufacturer)
         result.status = "error"
         result.error = "; ".join([problem, *errors])
         return result
 
-    # Override with CSV data if present
-    if row.get("manufacturer"):
-        merged.manufacturer = row["manufacturer"]
     if row.get("description"):
         merged.description = row["description"]
 

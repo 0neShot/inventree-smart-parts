@@ -1,15 +1,18 @@
 """What is recorded and checked when SmartParts creates something."""
 
+import base64
 import json
 from dataclasses import replace
 from unittest.mock import patch
 
 from django.contrib.contenttypes.models import ContentType
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
+from django.db.models.signals import post_save
 from django_q.models import OrmQ
 
 from common.models import Attachment, Note
-from company.models import Company
+from company.models import Company, ManufacturerPart
 from part.models import Part, PartCategory
 from plugin import registry
 from stock.models import StockItem, StockLocation
@@ -26,6 +29,9 @@ except ImportError:  # before InvenTree 1.7 the stock has its own history
     AuditLogEntry = None
 
 URL = "/plugin/smartparts/"
+
+# What the plugin lets the background worker do in steps
+STEPS = {"run_batch_step", "run_value_check_step"}
 
 
 def stock_history(stock):
@@ -87,7 +93,7 @@ class CreateTestCase(SmartPartsTestCase):
         """Do what InvenTree's background worker does with the queued steps."""
         for _ in range(steps):
             tasks = [t for t in OrmQ.objects.order_by("pk") if t.group() == "inventree"]
-            tasks = [t for t in tasks if "run_batch_step" in t.args()]
+            tasks = [t for t in tasks if STEPS.intersection(t.args())]
             if not tasks:
                 return
             registry.call_plugin_function(*tasks[0].args())
@@ -95,6 +101,82 @@ class CreateTestCase(SmartPartsTestCase):
 
     def job(self, job_id):
         return self.client.get(f"{URL}batch/status/{job_id}/").json()
+
+
+class ImageTest(CreateTestCase):
+    # One transparent pixel
+    PNG = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgAAIAAAUAAeImBZsA"
+        "AAAASUVORK5CYII="
+    )
+
+    def test_the_image_is_loaded_before_others_have_to_wait(self):
+        """The transaction holds the lock that prevents duplicates (#87)."""
+        level = len(connection.savepoint_ids)
+        levels = []
+
+        def download(urls):
+            levels.append(len(connection.savepoint_ids))
+            return b"image", ".png", "lcsc", ""
+
+        data = replace(found(), image_url="https://example.com/a.png")
+        name = "inventree_smart_parts.services.image_handler"
+        with (
+            patch(f"{name}.download_best_image", side_effect=download),
+            patch(f"{name}.attach_image_to_part") as attach,
+        ):
+            create_part_from_data(data)
+            self.assertEqual(attach.call_args.args[1:], (b"image", ".png", "lcsc"))
+            # A part that exists already needs none
+            create_part_from_data(data)
+
+        self.assertEqual(levels, [level])
+
+    def update_while_edited(self, mpn, **changes):
+        """Import into a part that another user saves in the middle of it."""
+        part = add_part(mpn)
+
+        def edit(**kwargs):
+            Part.objects.filter(pk=part.pk).update(**changes)
+
+        post_save.connect(edit, sender=ManufacturerPart)
+        self.addCleanup(post_save.disconnect, edit, sender=ManufacturerPart)
+        name = "inventree_smart_parts.services.image_handler.download_best_image"
+        with patch(name, return_value=(self.PNG, ".png", "lcsc", "")):
+            data = replace(found(mpn), image_url="https://example.com/a.png")
+            create_part_from_data(data, update_existing=True)
+        post_save.disconnect(edit, sender=ManufacturerPart)
+        part.refresh_from_db()
+        return part
+
+    def test_changes_made_meanwhile_are_kept(self):
+        part = self.update_while_edited("LM358", keywords="edited")
+        self.assertEqual(part.keywords, "edited")
+        self.assertIn(f"part_{part.pk}", part.image.name)
+
+        part = self.update_while_edited("LM324", image="part_images/own.png")
+        self.assertEqual(part.image.name, "part_images/own.png")
+
+
+class CompanySpellingTest(CreateTestCase):
+    def manufacturer(self, name):
+        create_part_from_data(replace(found(), manufacturer=name))
+        return ManufacturerPart.objects.get(MPN=found().mpn).manufacturer
+
+    def test_another_spelling_uses_the_same_company(self):
+        company = Company.objects.create(name="Würth Elektronik", is_supplier=True)
+        self.assertEqual(self.manufacturer("WURTH ELECTRONICS"), company)
+        company.refresh_from_db()
+        self.assertTrue(company.is_manufacturer)
+
+    def test_it_does_not_guess_between_two_companies(self):
+        for name in ("Würth Elektronik", "Wuerth Elektronik"):
+            Company.objects.create(name=name, is_manufacturer=True)
+        self.assertEqual(self.manufacturer("Wurth Elektronik").name, "Wurth Elektronik")
+
+    def test_a_longer_name_is_another_company(self):
+        Company.objects.create(name="Würth", is_manufacturer=True)
+        self.assertEqual(self.manufacturer("Wurth Elektronik").name, "Wurth Elektronik")
 
 
 class CreatorTest(CreateTestCase):

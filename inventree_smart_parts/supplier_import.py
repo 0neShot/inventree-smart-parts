@@ -18,7 +18,11 @@ from .services.activity_logger import log_activity
 from .services.category_mapper import learn_category_mapping
 from .services.creator import add_creation_note
 from .services.data_merger import merge_part_data
-from .services.parameter_normalizer import normalize_parameter, parameter_text
+from .services.parameter_normalizer import (
+    filter_parameters_by_category,
+    normalize_parameter,
+    parameter_text,
+)
 from .services.part_search import (
     SOURCES,
     default_category_id,
@@ -162,8 +166,8 @@ class SupplierImportMixin(SupplierMixin):
             corrected = category and (not match or match["id"] != category_id)
         elif match:
             category_id = match["id"]
-            # InvenTree only adds the parameters of the category it knows
-            data.raw_data["category_id"] = category_id
+        # For get_parameters. InvenTree only knows the category that was picked.
+        data.raw_data["category_id"] = category_id
 
         result = part_creator.create_part_from_data(
             # The user picks the parameters in the next step of the dialog
@@ -230,14 +234,34 @@ class SupplierImportMixin(SupplierMixin):
         return {pb.quantity: (pb.price, pb.currency) for pb in data.price_breaks}
 
     def get_parameters(self, data: PartData) -> list:
+        from .core import get_resolved_category_templates
+
+        category_id = data.raw_data.get("category_id")
+        given = [
+            parameter
+            for parameter in data.parameters
+            if not part_creator.is_useless_value(parameter.value)
+        ]
+        # The same assignment as in the dashboard: "Package Type" is "Package"
+        wanted = get_resolved_category_templates(category_id) if category_id else {}
+        fitting = {
+            item["position"]: wanted[item["name"]].template
+            for item in filter_parameters_by_category(
+                [
+                    {"name": parameter.name, "position": position}
+                    for position, parameter in enumerate(given)
+                ],
+                wanted,
+            ).accepted_parameters
+        }
         parameters = []
-        for parameter in data.parameters:
-            if part_creator.is_useless_value(parameter.value):
-                continue
+        for position, parameter in enumerate(given):
             normalized = normalize_parameter(
                 parameter.name, parameter.value, parameter.unit
             )
-            template = _template(parameter.name)
+            template = fitting.get(position) or _template(parameter.name)
+            if position not in fitting and template in fitting.values():
+                template = None  # InvenTree allows each template only once
             parameters.append(
                 supplier.ImportParameter(
                     name=parameter.name,
@@ -249,16 +273,12 @@ class SupplierImportMixin(SupplierMixin):
                     parameter_template=template,
                 )
             )
-        return _add_category_parameters(parameters, data.raw_data.get("category_id"))
+        return _add_category_parameters(parameters, wanted)
 
 
-def _add_category_parameters(parameters: list, category_id) -> list:
+def _add_category_parameters(parameters: list, wanted: dict) -> list:
     """Do what InvenTree does for the category that the user picked."""
-    from .core import get_resolved_category_templates
-
-    if not category_id:
-        return parameters
-    for item in get_resolved_category_templates(category_id).values():
+    for item in wanted.values():
         known = [p for p in parameters if p.parameter_template == item.template]
         for parameter in known:
             parameter.on_category = True

@@ -160,6 +160,9 @@ def create_part_from_data(
                 )
                 category_id = None
 
+        # Others wait during the transaction, so everything slow comes before it
+        image = _download_image(part_data, update_existing, existing_part_id)
+
         with transaction.atomic():
             # ── Step 1: Get or create the Part ──
             if not (update_existing and existing_part_id):
@@ -254,19 +257,13 @@ def create_part_from_data(
                 result.dropped_parameters = dropped
 
             # ── Step 5: Media Import (Image & Datasheet) ──
-            from .image_handler import auto_import_media, attach_datasheet_to_part
+            from .image_handler import attach_datasheet_to_part, attach_image_to_part
 
-            if part.image:
-                logger.debug(f"Part {part.pk} keeps its image")
-            elif part_data.image_url or part_data.raw_data.get("source_image_urls"):
-                img_result = auto_import_media(part, part_data)
-                if img_result.success:
-                    logger.info(f"Image: {img_result.message}")
-                else:
-                    # Non-critical – log but don't surface to user as error
-                    logger.info(
-                        f"Image not imported (non-critical): {img_result.message}"
-                    )
+            if image:
+                # Saves the whole part, so with what others have changed meanwhile
+                part = Part.objects.select_for_update().get(pk=part.pk)
+                if not part.image:
+                    attach_image_to_part(part, *image)
 
             if part_data.datasheet_url:
                 attach_datasheet_to_part(part, part_data.datasheet_url, user)
@@ -306,6 +303,24 @@ def create_part_from_data(
         result.errors.append(str(e))
 
     return result
+
+
+def _download_image(data: PartData, update_existing: bool, part_id: Optional[int]):
+    """Return the image for attach_image_to_part, or None if the part needs none."""
+    from part.models import Part
+
+    from .image_handler import download_part_image
+
+    if not (update_existing and part_id):
+        duplicate = check_duplicate(data.mpn, data.manufacturer)
+        part_id = duplicate.existing_part_id
+    if part_id and not update_existing:
+        return None
+    part = Part.objects.filter(pk=part_id).first()
+    if part and part.image:
+        return None
+    image = download_part_image(data)
+    return image if image[0] else None
 
 
 def _create_new_part(data: PartData, category_id: Optional[int], user=None) -> "Part":
@@ -704,6 +719,7 @@ def _get_or_create_company(
 
     # Try exact match first
     company = Company.objects.filter(name__iexact=name.strip()).first()
+    company = company or _find_other_spelling(name)
     if company:
         # Update flags if needed
         changed = False
@@ -733,6 +749,21 @@ def _get_or_create_company(
     return company
 
 
+def _find_other_spelling(name: str) -> Optional["Company"]:
+    """Return "Würth Elektronik" for "WURTH ELECTRONICS" if no other company fits."""
+    from company.models import Company
+
+    from .direct_suppliers import name_words
+
+    words = name_words(name)
+    matches = [
+        pk
+        for pk, other in Company.objects.values_list("pk", "name")
+        if words and name_words(other) == words
+    ]
+    return Company.objects.get(pk=matches[0]) if len(matches) == 1 else None
+
+
 def _create_parameters(
     part,
     parameters: List[Any],
@@ -752,7 +783,7 @@ def _create_parameters(
     solely by this rule are collected in the returned audit list.
 
     Parameters that already exist on the part are never deleted. Their values
-    are kept as well, unless ``overwrite`` is set.
+    are kept as well, unless they are empty or ``overwrite`` is set.
 
     Returns:
         List of dropped-parameter audit dicts
@@ -777,8 +808,8 @@ def _create_parameters(
         is_parameter_ignored,
         load_learned_parameters,
         normalize_parameter,
+        is_stored,
         parameter_text,
-        same_quantity,
     )
 
     learned = load_learned_parameters()
@@ -879,11 +910,12 @@ def _create_parameters(
             existing = Parameter.objects.filter(
                 model_type=part_type, model_id=part.pk, template=template
             ).first()
-            if existing and (
-                not overwrite
-                or same_quantity(existing.data, template.units, value, unit)
-            ):
-                continue
+            # InvenTree adds the parameters of the category without a value
+            if existing and existing.data.strip():
+                if not overwrite or is_stored(
+                    existing.data, template.units, value, unit
+                ):
+                    continue
 
             parameter = existing or Parameter(
                 model_type=part_type, model_id=part.pk, template=template

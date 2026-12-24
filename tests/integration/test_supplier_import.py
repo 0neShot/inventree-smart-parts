@@ -161,6 +161,45 @@ class SupplierImportTest(ImportTestCase):
         )
         self.assertEqual(self.search()[0]["existing_part_id"], part.pk)
 
+    def test_parameters_with_other_names_go_to_the_category(self):
+        """As in the dashboard, "Voltage Rating" is "Rated Voltage" (#84)."""
+        units = {"Package": "", "Rated Voltage": "V", "Tolerance": "%", "Height": "mm"}
+        for name, unit in units.items():
+            PartCategoryParameterTemplate.objects.create(
+                category=self.category,
+                template=ParameterTemplate.objects.create(name=name, units=unit),
+            )
+        self.hits[1].parameters = [
+            PartParameter("Package / Case", "0402"),
+            PartParameter("Voltage - Rated", "50V"),
+            PartParameter("Tolerance", "±10%"),
+            PartParameter("Colour", "Red"),
+        ]
+        rows = self.run_import(category_id=self.category.pk)["parameters"]
+
+        self.assertCountEqual(
+            [(row["value"], row["on_category"]) for row in rows],
+            [("0402", True), ("50", True), ("10", True), ("", True), ("Red", False)],
+        )
+        # The dialog saves each of them
+        part = Part.objects.get()
+        for row in rows:
+            if not row["on_category"] or not row["value"]:
+                continue
+            response = self.client.post(
+                "/api/parameter/",
+                json.dumps(
+                    {
+                        "model_type": "part.part",
+                        "model_id": part.pk,
+                        "template": row["parameter_template"],
+                        "data": row["value"],
+                    }
+                ),
+                content_type="application/json",
+            )
+            self.assertEqual(response.status_code, 201, response.content)
+
     def test_a_part_is_not_created_twice(self):
         part = Part.objects.create(name="LM358DR", description="Made up")
         # The dialog hides its import button for hits with an existing part, also

@@ -12,6 +12,7 @@ from django.core.exceptions import ValidationError
 
 from ..api_clients.base import PartParameter
 from .activity_logger import log_activity
+from .creator import acting_as, moved_by
 
 logger = logging.getLogger("inventree_smart_parts.services.category")
 
@@ -73,14 +74,16 @@ def fill_after_move(plugin, part_id: int) -> None:
     # Not part.save(), which would call this again
     Part.objects.filter(pk=part.pk).update(metadata=part.metadata)
     before = PartCategory.objects.filter(pk=noted.get(FILLED)).first()
-    removed = _remove(
-        part,
-        parameters,
-        get_resolved_category_templates(before),
-        templates,
-        plugin.get_setting("LIMIT_PARAMETERS_TO_CATEGORY"),
-    )
-    added = _add(part, parameters, templates)
+    user = moved_by(part)
+    with acting_as(user):
+        removed = _remove(
+            part,
+            parameters,
+            get_resolved_category_templates(before),
+            templates,
+            plugin.get_setting("LIMIT_PARAMETERS_TO_CATEGORY"),
+        )
+        added = _add(part, parameters, templates, user)
     for action, names in (("removed", removed), ("added", added)):
         if names:
             log_activity(
@@ -88,7 +91,7 @@ def fill_after_move(plugin, part_id: int) -> None:
                 f"Parameters {action}: {part.name}",
                 f"{', '.join(names)}, because it was moved to "
                 f"{part.category.pathstring}",
-                None,
+                user,
                 "InvenTree",
             )
 
@@ -100,7 +103,7 @@ def _remove(part, parameters, old: dict, new: dict, limited: bool) -> List[str]:
     A parameter goes only if it still has the value of the distributor or the default
     of the category. Everything else comes from the user.
     """
-    from .parameter_normalizer import normalize_parameter, same_quantity
+    from .parameter_normalizer import is_stored, normalize_parameter
 
     values = {p.name: p for p in _fitting(parameters, old)}
     removed = []
@@ -109,9 +112,11 @@ def _remove(part, parameters, old: dict, new: dict, limited: bool) -> List[str]:
         if name not in old:
             continue
         default = old[name].default_value
-        if name in values:
+        if not item.data.strip():
+            goes = name not in new
+        elif name in values:
             value = normalize_parameter(name, values[name].value, values[name].unit)
-            unchanged = same_quantity(
+            unchanged = is_stored(
                 item.data, item.template.units, value.value, value.unit
             )
             # Without the limit a part has all values, whatever its category is
@@ -145,7 +150,7 @@ def _fitting(parameters: List[PartParameter], templates: dict) -> List[PartParam
     return [PartParameter(p["name"], p["value"], p.get("unit", "")) for p in accepted]
 
 
-def _add(part, parameters: List[PartParameter], templates: dict) -> List[str]:
+def _add(part, parameters: List[PartParameter], templates: dict, user) -> List[str]:
     """Add what is missing and return the names. Existing parameters are kept."""
     from .part_creator import _create_parameters
 
@@ -157,12 +162,17 @@ def _add(part, parameters: List[PartParameter], templates: dict) -> List[str]:
         for name, item in templates.items()
         if item.default_value and not getattr(item.template, "unique", 0)
     ]
-    _create_parameters(part, values)
+    _create_parameters(part, values, user=user)
     return sorted(_names(part) - before)
 
 
 def _names(part) -> set:
-    return set(part.parameters_list.values_list("template__name", flat=True))
+    """Return the names of the parameters that have a value."""
+    return {
+        item.template.name
+        for item in part.parameters_list.select_related("template")
+        if item.data.strip()
+    }
 
 
 def _is_empty_import(part, noted: dict) -> bool:
@@ -171,7 +181,7 @@ def _is_empty_import(part, noted: dict) -> bool:
 
     from common.models import Note
 
-    if part.parameters_list.exists():
+    if _names(part):
         return False
     return (
         bool(noted)
@@ -191,7 +201,9 @@ def _look_up(plugin, part) -> Optional[List[PartParameter]]:
     item = part.manufacturer_parts.exclude(MPN=None).exclude(MPN="").first()
     if not item:
         return []
-    data, sources, _ = find_part(plugin, item.MPN)
+    data, sources, _ = find_part(
+        plugin, item.MPN, getattr(item.manufacturer, "name", "")
+    )
     if data and same_manufacturer(data.manufacturer, item.manufacturer.name):
         return data.parameters
     if any(isinstance(answer, str) for answer in sources.values()):

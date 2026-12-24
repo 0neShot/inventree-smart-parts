@@ -9,6 +9,7 @@ from typing import Optional
 
 from .activity_logger import log_activity
 from .category_mapper import learn_category_mapping
+from .creator import moved_by
 
 KEY = "smartparts"
 IMPORTED = "imported_category"
@@ -48,7 +49,7 @@ def learn_from_move(part_id: int, default_category_id: int = None) -> None:
         "INFO",
         f"Category learned: {noted['name']}",
         f"{path}, because {part.name} was moved there",
-        None,
+        moved_by(part),
         "InvenTree",
     )
 

@@ -1,12 +1,15 @@
 """
-REST API to look up, import and check parts and to receive stock.
+REST API to look up, import and check parts, their values, and to receive stock.
 
 Made for programs and for the MCP tools in mcp_tools.py. Like api.py, it uses the
 views and permissions of InvenTree's own API.
 """
 
+import csv
+
+from django.http import HttpResponse
 from rest_framework import serializers
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -14,7 +17,7 @@ from InvenTree.permissions import IsAuthenticatedOrReadScope, RolePermission
 from part.models import PartCategory
 
 from .api import StrictBoolean, _log, _visible_part
-from .services import part_check, part_preview
+from .services import part_check, part_preview, value_check
 
 
 def usable_category(category) -> None:
@@ -188,3 +191,73 @@ def _plugin():
     from plugin import registry
 
     return registry.get_plugin("smartparts")
+
+
+class ValueCheckRequest(serializers.Serializer):
+    after = serializers.IntegerField(default=0, min_value=0)
+
+
+class ValueCheckStart(APIView):
+    """
+    POST {"after": 0}: compare saved numbers with the distributors, in the background.
+
+    Changes no part, but uses up the limits of the distributors. Therefore it needs the
+    role to change parts, and returns the running check if there is one. "after" is the
+    "stopped_after" of a check that has to go on.
+    """
+
+    role_required = "part"
+    permission_classes = [IsAuthenticatedOrReadScope, RolePermission]
+    serializer_class = ValueCheckRequest
+    rolemap = {"POST": "change"}
+
+    def post(self, request):
+        options = ValueCheckRequest(data=request.data)
+        options.is_valid(raise_exception=True)
+        try:
+            job, is_new = value_check.start(
+                request.user, options.validated_data["after"]
+            )
+        except value_check.AlreadyRunning:
+            raise ValidationError(
+                "A check of another user is already running. Try again later."
+            ) from None
+        if is_new:
+            _log(request, "Value check started", f"{job.total} parts")
+        return Response({"job": job.pk, "parts": job.total})
+
+
+class ValueCheckResult(APIView):
+    """GET: the progress and what was found. "?csv=true" for a file."""
+
+    role_required = "part"
+    permission_classes = [IsAuthenticatedOrReadScope, RolePermission]
+
+    def get(self, request, pk):
+        job = value_check.find(pk, request.user)
+        if not job:
+            raise NotFound()
+        state = job.errors
+        if request.query_params.get("csv", "").lower() == "true":
+            return self._file(state)
+        return Response(
+            {
+                "complete": job.complete,
+                "checked": job.progress,
+                "parts": job.total,
+                "stopped_after": state["stopped_after"],
+                "wrong": state["wrong"],
+                "unchecked": state["unchecked"],
+            }
+        )
+
+    @staticmethod
+    def _file(state) -> HttpResponse:
+        response = HttpResponse(content_type="text/csv; charset=utf-8")
+        response["Content-Disposition"] = 'attachment; filename="value_check.csv"'
+        response.write("\ufeff")  # Without it, Excel does not show µ and Ω
+        columns = ["part", "name", "parameter", "saved", "distributor", "reason"]
+        writer = csv.DictWriter(response, columns, restval="")
+        writer.writeheader()
+        writer.writerows(state["wrong"] + state["unchecked"])
+        return response

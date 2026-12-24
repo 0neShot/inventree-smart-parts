@@ -1,5 +1,7 @@
 """A part that is moved gets the parameters of its new category."""
 
+import json
+from unittest import skipIf
 from unittest.mock import patch
 
 from common.models import Note, Parameter, ParameterTemplate
@@ -9,7 +11,7 @@ from part.models import Part, PartCategory, PartCategoryParameterTemplate
 from inventree_smart_parts.api_clients.base import PartParameter
 from inventree_smart_parts.services.part_creator import create_part_from_data
 
-from .test_create import CreateTestCase
+from .test_create import AuditLogEntry, CreateTestCase
 from .test_import import found
 from .test_supplier_import import ImportTestCase, hit
 
@@ -154,6 +156,49 @@ class MoveTest(MoveMixin, CreateTestCase):
         self.save(part, description="Changed")
 
         self.assertNotIn("Tolerance", parameters(part))
+
+    @skipIf(AuditLogEntry is None, "InvenTree has no history of parts")
+    def test_the_user_who_moved_the_part_is_named(self):
+        part = self.create_part()
+        response = self.client.patch(
+            f"/api/part/{part.pk}/",
+            json.dumps({"category": self.resistors.pk}),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        # The worker has no current user
+        self.plugin.process_event("part_part.saved", id=part.pk)
+
+        logs = self.client.get("/plugin/smartparts/api/logs/").json()["logs"]
+        log = next(log for log in logs if log["message"] == "Parameters added: R1")
+        self.assertEqual(log["user"], str(self.user))
+        self.assertEqual(
+            part.parameters_list.get(template__name="Resistance").updated_by, self.user
+        )
+
+    def test_empty_parameters_are_filled_in(self):
+        """InvenTree adds the parameters of the category without a value (#85)."""
+        part = self.create_part(self.resistors)
+        self.set_value("Resistance", "")
+        other = add_category("Special", Resistance="", Color="")
+
+        self.save(part, category=other)
+
+        self.assertEqual(
+            parameters(part),
+            {"Resistance": "10 kΩ", "Color": "red"},
+        )
+        logs = self.client.get("/plugin/smartparts/api/logs/").json()["logs"]
+        log = next(log for log in logs if log["message"] == "Parameters added: R1")
+        self.assertIn("Color, Resistance", str(log))
+
+    def test_empty_parameters_of_the_wrong_category_are_removed(self):
+        part = self.create_part(self.resistors)
+        self.set_value("Resistance", "")
+
+        self.save(part, category=self.default)
+
+        self.assertEqual(parameters(part), {})
 
     def test_no_default_for_a_value_that_must_be_unique(self):
         if not hasattr(ParameterTemplate, "unique"):

@@ -121,6 +121,7 @@ def dashboard(request):
         "recent_logs": (
             get_recent(10) if request.user.has_perm("part.view_part") else []
         ),
+        "requests_left": _requests_left(plugin),
         "mouser_enabled": plugin.get_setting("MOUSER_ENABLED") if plugin else False,
         "digikey_enabled": plugin.get_setting("DIGIKEY_ENABLED") if plugin else False,
         "lcsc_enabled": plugin.get_setting("LCSC_ENABLED") if plugin else False,
@@ -404,7 +405,7 @@ def api_search(request):
 
     from .services.duplicate_checker import check_duplicate
     from .services.category_mapper import get_all_categories_for_ui
-    from .services.part_search import find_part, match_category
+    from .services.part_search import describe_similar, find_part, match_category
 
     merged, found, similar = find_part(plugin, mpn, manufacturer)
     results = _results_to_dict(found)
@@ -504,7 +505,8 @@ def api_search(request):
         "INFO",
         f"Search complete for {mpn}",
         (
-            f"No exact match, {len(similar)} similar part(s) to choose from"
+            f"{len(similar)} part(s) to choose from: "
+            f"{describe_similar(similar, mpn, manufacturer)}"
             if similar
             else f"{hits} source(s) returned data"
         ),
@@ -1078,6 +1080,7 @@ def plugin_settings(request):
     context = {
         "plugin": plugin,
         "mouser_enabled": plugin.get_setting("MOUSER_ENABLED") if plugin else False,
+        "requests_left": _requests_left(plugin),
         "mouser_has_key": (
             bool(plugin.get_setting("MOUSER_API_KEY")) if plugin else False
         ),
@@ -1108,12 +1111,34 @@ def plugin_settings(request):
 
 
 @browser_or_token
+@requires("part.view_part")
+def api_requests(request):
+    """
+    GET: how many requests are left at each enabled distributor.
+
+    "remaining" is null if the distributor has no known limit. "until" is the end of a
+    reached limit in seconds since 1970, or null if the distributor does not say it.
+    """
+    return JsonResponse(_requests_left(_get_plugin()))
+
+
+def _requests_left(plugin) -> dict:
+    from .services import api_usage
+    from .services.part_search import SOURCES, is_ready
+
+    if not plugin:
+        return {}
+    return api_usage.overview(plugin, [s for s in SOURCES if is_ready(plugin, s)])
+
+
+@browser_or_token
 def test_connection(request, provider: str):
     """AJAX: Test API connection for a specific provider."""
     plugin = _get_plugin()
     if not plugin:
         return JsonResponse({"error": "Plugin not loaded"}, status=500)
 
+    from .services import api_usage
     from .services.part_search import create_client
 
     try:
@@ -1122,6 +1147,7 @@ def test_connection(request, provider: str):
         return JsonResponse({"error": str(e)}, status=400)
 
     result = client.test_connection()
+    result["usage"] = api_usage.overview(plugin, [provider])[provider]
 
     _log_activity(
         request,
@@ -1767,7 +1793,7 @@ def api_v1_import(request):
         "INFO",
         f"MPN lookup: {mpn} (auto_create={auto_create}, dry_run={dry_run})",
     )
-    from .services.part_search import find_part, match_category
+    from .services.part_search import describe_similar, find_part, match_category
 
     merged, found, similar = find_part(plugin, mpn, manufacturer)
     results_dict = _results_to_dict(found)
@@ -1832,8 +1858,8 @@ def api_v1_import(request):
         "part_id": None,
         "part_name": None,
         "message": (
-            "No exact match. Search again with the mpn and manufacturer of one of "
-            "the candidates."
+            f"{describe_similar(similar, mpn, manufacturer)}. Search again with the "
+            f"mpn and manufacturer of one of the candidates."
             if similar
             else ""
         ),

@@ -7,11 +7,10 @@ that SmartParts did not create. Only an exact MPN of a single manufacturer is us
 Everything else stays as it is and is listed in Recent Activity.
 """
 
-from contextlib import nullcontext
-
 from ..api_clients.base import ApiError, PartData
 from . import category_learning, category_parameters
 from .activity_logger import log_activity
+from .creator import acting_as
 from .data_merger import merge_part_data
 from .part_creator import create_part_from_data
 from .part_search import get_priority, match_category, search_everywhere
@@ -35,7 +34,7 @@ def complete_new(plugin, part_id: int) -> None:
     user = part.creation_user
     try:
         data = _find(plugin, part)
-        with _acting_as(user):
+        with acting_as(user):
             message = _complete(plugin, part, data, user)
     except (LookupError, ApiError) as e:
         log_activity("WARNING", f"Part not completed: {part.name}", e, user, "Event")
@@ -110,12 +109,3 @@ def _complete(plugin, part, data: PartData, user) -> str:
     # Not part.save(), which would only start more events
     Part.objects.filter(pk=part.pk).update(metadata=part.metadata)
     return result.message
-
-
-def _acting_as(user):
-    """Record the user in InvenTree's audit log, which exists since 1.7."""
-    try:
-        from auditlog.context import set_actor
-    except ImportError:
-        return nullcontext()
-    return set_actor(user)

@@ -208,26 +208,31 @@
           <span><span class="sp-status-dot {% if mouser_enabled %}active{% else %}inactive{% endif %}"></span>
           {% if mouser_enabled %}Active{% else %}Inactive{% endif %}</span>
         </div>
+        {% include "inventree_smart_parts/requests_left.html" with left=requests_left.mouser below_name=True %}
         <div style="display:flex;justify-content:space-between;align-items:center">
           <span>DigiKey</span>
           <span><span class="sp-status-dot {% if digikey_enabled %}active{% else %}inactive{% endif %}"></span>
           {% if digikey_enabled %}Active{% else %}Inactive{% endif %}</span>
         </div>
+        {% include "inventree_smart_parts/requests_left.html" with left=requests_left.digikey below_name=True %}
         <div style="display:flex;justify-content:space-between;align-items:center">
           <span>LCSC</span>
           <span><span class="sp-status-dot {% if lcsc_enabled %}active{% else %}inactive{% endif %}"></span>
           {% if lcsc_enabled %}Active{% else %}Inactive{% endif %}</span>
         </div>
+        {% include "inventree_smart_parts/requests_left.html" with left=requests_left.lcsc below_name=True %}
         <div style="display:flex;justify-content:space-between;align-items:center">
           <span>Farnell / element14</span>
           <span><span class="sp-status-dot {% if element14_enabled %}active{% else %}inactive{% endif %}"></span>
           {% if element14_enabled %}Active{% else %}Inactive{% endif %}</span>
         </div>
+        {% include "inventree_smart_parts/requests_left.html" with left=requests_left.element14 below_name=True %}
         <div style="display:flex;justify-content:space-between;align-items:center">
           <span>TME</span>
           <span><span class="sp-status-dot {% if tme_enabled %}active{% else %}inactive{% endif %}"></span>
           {% if tme_enabled %}Active{% else %}Inactive{% endif %}</span>
         </div>
+        {% include "inventree_smart_parts/requests_left.html" with left=requests_left.tme below_name=True %}
       </div>
     </div>
     <div class="sp-card">

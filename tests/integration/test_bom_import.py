@@ -163,7 +163,10 @@ class BomImportTest(CreateTestCase):
         client = patch("inventree_smart_parts.api_clients.LCSCClient")
         self.search = client.start().return_value
         self.search.search_by_mpn.side_effect = lambda mpn: found(mpn)
-        self.search.search.return_value = []
+        self.search.search.side_effect = lambda mpn: [
+            found(mpn, manufacturer="TI"),
+            found(mpn, manufacturer="Murata Electronics"),
+        ]
         self.addCleanup(client.stop)
 
     def send(self, action="check", text=ALTIUM, status=200, **options):
@@ -208,6 +211,9 @@ class BomImportTest(CreateTestCase):
 
         session = self.send("open")["session"]
         capacitor = Part.objects.get(name="GRM155")
+        self.assertEqual(
+            capacitor.manufacturer_parts.get().manufacturer.name, "Murata Electronics"
+        )
         timer = Part.objects.get(name="NE555")
         # The test point has no part, so InvenTree asks for it
         self.assertEqual(
@@ -371,6 +377,7 @@ class BomImportTest(CreateTestCase):
     def test_a_distributor_without_keys_is_not_an_error(self):
         self.plugin.set_setting("TME_ENABLED", True)
         self.search.search_by_mpn.side_effect = lambda mpn: None
+        self.search.search.side_effect = lambda mpn: []
         job = self.send("create")["job"]
         self.run_worker()
         errors = self.job(job)["errors"]

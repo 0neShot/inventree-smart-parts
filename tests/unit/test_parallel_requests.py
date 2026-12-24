@@ -69,18 +69,15 @@ def test_parallel_searches_log_in_once(clock, client, token):
     client.session = MagicMock()
     client.session.post.return_value = answer(token)
     client.session.request.return_value = answer({})
-    client.session.get.return_value = answer({})
     with ThreadPoolExecutor(5) as pool:
         list(pool.map(client.search, ["LM358"] * 5))
     client.session.post.assert_called_once()
 
     # A login that is not accepted any more is not used again
     client.session.request.return_value = answer({}, 401)
-    client.session.get.return_value = answer({}, 401)
     with pytest.raises(ApiError):
         client.search("LM358")
     client.session.request.return_value = answer({})
-    client.session.get.return_value = answer({})
     client.search("LM358")
     assert client.session.post.call_count == 2
 
