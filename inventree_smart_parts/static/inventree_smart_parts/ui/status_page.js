@@ -59,7 +59,10 @@ export function statusOf(checks) {
 
 /** Each distributor with the requests that are left, and a test of the connection. */
 export function distributorsView() {
-    const { root, content } = openSection('Distributors');
+    const { root } = sectionOf('Distributors', 'Requests that are left today, and a test of the connection.');
+    root.open = true;
+    const content = element('div');
+    root.append(content);
     const message = dimmed('Loading\u2026');
     content.append(message);
 
@@ -107,7 +110,7 @@ export function distributorsView() {
 
 /** Who did what. Administrators can also clear the log. */
 export function activityView(isAdmin) {
-    const { root, content } = openSection('Recent activity');
+    const { root } = sectionOf('Recent activity', 'What was done, by whom and in which way.');
     const level = element('select');
     level.setAttribute('aria-label', 'Level');
     for (const [value, label] of [['', 'All'], ['INFO', 'Info'], ['WARNING', 'Warnings'], ['ERROR', 'Errors']]) {
@@ -138,7 +141,7 @@ export function activityView(isAdmin) {
         buttons.push(clear);
     }
     const rows = element('div');
-    content.append(line(level, user, buttons), rows);
+    root.append(line(level, user, buttons), rows);
 
     let latest = 0;
 
@@ -173,7 +176,9 @@ export function activityView(isAdmin) {
 
     level.addEventListener('change', () => load());
     user.addEventListener('change', () => load());
-    load();
+    root.addEventListener('toggle', () => {
+        if (root.open) load();
+    });
     return root;
 }
 
@@ -284,16 +289,6 @@ function details(title, text) {
     content.style.cssText = 'margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere';
     root.append(element('summary', title), content);
     return root;
-}
-
-function openSection(title) {
-    const root = element('section');
-    root.style.cssText = 'margin-top:16px';
-    const heading = element('h3', title);
-    heading.style.cssText = 'margin:0 0 4px;font-size:1.1em;font-weight:600';
-    const content = element('div');
-    root.append(heading, content);
-    return { root, content };
 }
 
 function dimmed(text) {

@@ -28,6 +28,19 @@ function show(name, isAdmin) {
   return settle();
 }
 
+/** The log is only loaded once it is opened. */
+async function showLog(isAdmin) {
+  await show('activityView', isAdmin);
+  await toggle(true);
+}
+
+async function toggle(open) {
+  const [section] = target.all('details');
+  section.open = open;
+  section.listeners.toggle();
+  await settle();
+}
+
 beforeEach(async () => {
   asked = [];
   answers = {
@@ -59,7 +72,7 @@ it('shows each distributor and tests one', async () => {
 });
 
 it('shows the log page by page', async () => {
-  await show('activityView', false);
+  await showLog(false);
   assert.ok(target.textContent.includes('Entry 14.'));
   assert.ok(target.textContent.includes('1\u201315'));
   assert.ok(target.textContent.includes('ada \u00b7 MCP'));
@@ -79,14 +92,29 @@ it('shows the log page by page', async () => {
   assert.match(asked.at(-1)[1], /limit=16&offset=0&level=&user=grace/);
 });
 
+it('folds the log at first and loads it when it is opened', async () => {
+  await show('activityView', false);
+  assert.ok(!target.all('details')[0].open);
+  assert.deepEqual(asked, []);
+  await toggle(true);
+  assert.equal(asked.length, 1);
+  await toggle(false);
+  assert.equal(asked.length, 1);
+});
+
+it('folds the distributors, but shows them at first', async () => {
+  await show('distributorsView');
+  assert.equal(target.all('details')[0].open, true);
+});
+
 it('says why the log cannot be shown', async () => {
   answers['api/logs/'] = { error: 'Permission denied' };
-  await show('activityView', false);
+  await showLog(false);
   assert.ok(target.textContent.includes('You need the permission to view parts.'));
 });
 
 it('clears the log only after a second click', async () => {
-  await show('activityView', true);
+  await showLog(true);
   await click(button('Clear'));
   assert.ok(asked.every(([method]) => method === 'GET'));
   await click(button('Really?'));
