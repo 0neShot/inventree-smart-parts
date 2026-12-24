@@ -43,6 +43,12 @@ class ValueCheckTest(CreateTestCase):
         self.run_worker()
         return self.result(job)
 
+    def user_with(self, role):
+        user = get_user_model().objects.create_user("grace", password="made-up")
+        user.groups.add(self.group)
+        self.assignRole(role)
+        return user
+
     def test_lost_unit(self):
         part = self.add("C1", "100")
         self.search.side_effect = lambda mpn: found(mpn, ("Capacitance", "100", "nF"))
@@ -90,6 +96,8 @@ class ValueCheckTest(CreateTestCase):
     def test_what_cannot_be_compared(self):
         no_mpn = add_part("Plain")
         set_parameter(no_mpn, "Length", "mm", "5")
+        no_manufacturer = self.add("C0", "7", "Depth", "mm")
+        no_manufacturer.manufacturer_parts.update(manufacturer=None)
         self.add("C1", "100")
         self.add("C2", "7", "Height", "mm")
         self.add("C3", "7", "Width", "mm")
@@ -99,7 +107,8 @@ class ValueCheckTest(CreateTestCase):
         self.assertEqual(
             reasons,
             [
-                "It has no MPN",
+                "It has no manufacturer with an MPN",
+                "It has no manufacturer with an MPN",
                 "No distributor has exactly C1",
                 "No distributor has a value for Height",
                 "No distributor has exactly C3",
@@ -152,6 +161,37 @@ class ValueCheckTest(CreateTestCase):
             self.assertEqual(self.result(job)["checked"], 5)
             self.run_worker()
         self.assertEqual(len(self.result(job)["wrong"]), 7)
+
+    def test_only_one_at_a_time(self):
+        self.add("C1", "100")
+        self.search.side_effect = lambda mpn: found(mpn, ("Capacitance", "100", "nF"))
+        first = self.start()
+        self.assertEqual(self.start(), first)
+        self.assertEqual(DataOutput.objects.count(), 1)
+
+        # Someone who may not see it is told why there is no other
+        other = self.user_with("part.change")
+        self.client.force_login(other)
+        answer = self.client.post(API, "{}", "application/json")
+        self.assertEqual(answer.status_code, 400)
+        self.assertIn("already running", answer.content.decode())
+
+        self.client.force_login(self.user)
+        self.run_worker()
+        self.assertNotEqual(self.start()["job"], first["job"])
+
+    def test_a_check_that_got_stuck_does_not_block(self):
+        self.add("C1", "100")
+        first = self.start()
+        with patch(f"{MODULE}.STUCK_SECONDS", -1):
+            self.assertNotEqual(self.start()["job"], first["job"])
+
+    def test_viewing_parts_is_not_enough_to_start(self):
+        self.add("C1", "100")
+        self.client.force_login(self.user_with("part.view"))
+        answer = self.client.post(API, "{}", "application/json")
+        self.assertEqual(answer.status_code, 403)
+        self.assertFalse(DataOutput.objects.exists())
 
     def test_nothing_to_check(self):
         answer = self.check()

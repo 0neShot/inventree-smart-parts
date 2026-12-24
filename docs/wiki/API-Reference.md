@@ -18,7 +18,7 @@ A list of parts or a BOM takes longer than one request. It runs in the backgroun
 | `POST api/v1/part-import/` | Creates that part. Needs `mpn`, `manufacturer`, `category` and the `code` of the lookup, which is valid for an hour. With `"update_existing": true`, an existing part gets what it lacks. |
 | `GET api/v1/part-check/<part>/` | Lists what is missing or wrong: parameters, units, duplicates, suppliers. |
 | `POST api/v1/receive-stock/<part>/` | Adds a stock item: `quantity`, and optionally `location` (ID) and `batch`. |
-| `POST api/v1/value-check/` | Looks for [values without a unit](Troubleshooting#values-from-version-120-or-older) in the background. |
+| `POST api/v1/value-check/` | Looks for [values without a unit](Troubleshooting#values-from-version-120-or-older) in the background. Needs the role "part change". While a check is running, its number is returned. |
 | `GET api/v1/value-check/<number>/` | Its progress and result. `?csv=true` for a file. |
 
 The lookup gives no `code` as long as the category is not certain. Repeat it with the `category` to use.

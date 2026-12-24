@@ -195,19 +195,29 @@ class ValueCheckStart(APIView):
     """
     POST {"after": 0}: compare saved numbers with the distributors, in the background.
 
-    Changes no part. "after" is the "stopped_after" of a check that has to go on.
+    Changes no part, but uses up the limits of the distributors. Therefore it needs the
+    role to change parts, and returns the running check if there is one. "after" is the
+    "stopped_after" of a check that has to go on.
     """
 
     role_required = "part"
     permission_classes = [IsAuthenticatedOrReadScope, RolePermission]
     serializer_class = ValueCheckRequest
-    rolemap = {"POST": "view"}
+    rolemap = {"POST": "change"}
 
     def post(self, request):
         options = ValueCheckRequest(data=request.data)
         options.is_valid(raise_exception=True)
-        job = value_check.start(request.user, options.validated_data["after"])
-        _log(request, "Value check started", f"{job.total} parts")
+        try:
+            job, is_new = value_check.start(
+                request.user, options.validated_data["after"]
+            )
+        except value_check.AlreadyRunning:
+            raise ValidationError(
+                "A check of another user is already running. Try again later."
+            ) from None
+        if is_new:
+            _log(request, "Value check started", f"{job.total} parts")
         return Response({"job": job.pk, "parts": job.total})
 
 

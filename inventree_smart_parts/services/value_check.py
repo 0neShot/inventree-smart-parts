@@ -34,10 +34,28 @@ PARALLEL = 5
 # of a distributor is reached, the check ends and can go on later
 MAX_FAILURES = 10
 
+# A check without progress for so long has failed, and does not block a new one
+STUCK_SECONDS = 3600
+
+
+class AlreadyRunning(Exception):
+    """Another user has started a check that is not finished."""
+
 
 def start(user, after: int = 0):
-    """Queue a check of all parts with an ID above `after`, and return the job."""
+    """
+    Queue a check of all parts with an ID above `after`, and return the job and True.
+
+    Two at a time would only use up the daily limit of the distributors, so this
+    returns the running one and False, or raises AlreadyRunning if the user may not see it.
+    """
     from common.models import DataOutput
+
+    for job in _all().filter(complete=False).order_by("-pk"):
+        if time.time() - job.errors["active"] < STUCK_SECONDS:
+            if find(job.pk, user):
+                return job, False
+            raise AlreadyRunning()
 
     parts = sorted(pk for pk in _bare_numbers() if pk > after)
     job = DataOutput.objects.create(
@@ -51,6 +69,7 @@ def start(user, after: int = 0):
             "wrong": [],
             "unchecked": [],
             "failures": 0,  # parts in a row without an answer
+            "active": time.time(),  # when the last step was done
             "stopped_after": None,  # ID of the last part that was checked
         },
     )
@@ -60,7 +79,7 @@ def start(user, after: int = 0):
         except Exception:
             job.delete()
             raise
-    return job
+    return job, True
 
 
 def find(job_id: int, user):
@@ -97,6 +116,7 @@ def run_step(plugin, job_id: int) -> None:
             if time.monotonic() > end:
                 break
 
+    state["active"] = time.time()
     # Only if no other task did the same step, and the job was not deleted
     saved = (
         _all()
@@ -165,7 +185,7 @@ def _check_parts(plugin, part_ids: list, state: dict, pool) -> None:
             continue  # deleted or corrected since the start
         part = parts[pk]
         if pk not in searches:
-            _add_unchecked(state, part, "It has no MPN")
+            _add_unchecked(state, part, "It has no manufacturer with an MPN")
             continue
 
         item, started = searches[pk]
@@ -191,6 +211,7 @@ def _check_parts(plugin, part_ids: list, state: dict, pool) -> None:
 
 def _manufacturer_part(part):
     items = part.manufacturer_parts.exclude(MPN=None).exclude(MPN="")
+    items = items.exclude(manufacturer=None)
     return items.select_related("manufacturer").order_by("pk").first()
 
 
