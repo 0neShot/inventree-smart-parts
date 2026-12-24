@@ -292,9 +292,101 @@ class RouteTest(DirectSupplierTestCase):
                     "name": "Würth Elektronik",
                     "enabled": True,
                     "manufacturer_parts": 1,
+                    "missing": 0,
+                    "similar_companies": [],
                 }
             ],
         )
+
+    def test_list_names_what_is_not_covered(self):
+        self.switch(True)
+        self.add("A1")
+        Company.objects.create(name="Wurth Elektronik eiSos", is_manufacturer=True)
+
+        row = self.client.get(URL).json()["companies"][0]
+        self.assertEqual(row["missing"], 1)
+        self.assertEqual(
+            [company["name"] for company in row["similar_companies"]],
+            ["Wurth Elektronik eiSos"],
+        )
+
+    def test_search_finds_other_spellings_and_kinds(self):
+        self.add("A1")
+        for name, fields in (
+            ("Wurth Elektronik eiSos", {"is_supplier": True}),
+            ("Vishay", {"is_manufacturer": True}),
+            ("Würth Old", {"is_manufacturer": True, "active": False}),
+        ):
+            Company.objects.create(name=name, **fields)
+
+        def search(text):
+            rows = self.client.get(URL, {"search": text}).json()["companies"]
+            return [(row["name"], row["same_name"]) for row in rows]
+
+        both = [("Würth Elektronik", False), ("Wurth Elektronik eiSos", False)]
+        self.assertEqual(search("würt"), both)
+        self.assertEqual(search("Wuerth"), both)
+        self.assertEqual(
+            search("WURTH ELECTRONICS"), [("Würth Elektronik", True), both[1]]
+        )
+        self.assertEqual(search("嘉立创"), [])
+
+    def test_new_company(self):
+        def add(name):
+            return self.client.post(
+                URL, json.dumps({"name": name}), content_type="application/json"
+            )
+
+        answer = add(" Molex ")
+        self.assertEqual(answer.status_code, 200, answer.content)
+        company = Company.objects.get(name="Molex")
+        self.assertTrue(answer.json()["enabled"])
+        self.assertTrue(company.is_manufacturer and company.is_supplier)
+
+        for name in ("molex", "WURTH ELECTRONICS", "", "x" * 101):
+            with self.subTest(name):
+                self.assertEqual(add(name).status_code, 400)
+        self.assertIn("Würth Elektronik", add("Wurth Elektronik").json()["detail"])
+        self.assertEqual(Company.objects.count(), 2)
+
+        # Added by mistake: it is not offered for orders any more
+        self.assertFalse(self.switch(False, company)["is_supplier"])
+        self.switch(True, company)
+
+        # What is imported from now on can be ordered
+        self.add("A1", company)
+        registry.get_plugin("smartparts").process_event(
+            "company_manufacturerpart.created", id=ManufacturerPart.objects.get().pk
+        )
+        self.assertEqual(SupplierPart.objects.get().SKU, "A1")
+
+    def test_a_supplier_can_become_a_direct_supplier(self):
+        company = Company.objects.create(name="Molex", is_supplier=True)
+        self.switch(True, company)
+        company.refresh_from_db()
+        self.assertTrue(company.is_manufacturer)
+
+        self.switch(False, company)
+        company.refresh_from_db()
+        self.assertTrue(company.is_supplier)  # it was one before
+
+    def test_a_removed_company_is_not_offered_for_orders(self):
+        self.add("A1")
+
+        def offered():
+            answer = self.client.get("/api/company/", {"is_supplier": True})
+            return len(answer.json())
+
+        self.assertEqual(offered(), 0)
+        self.switch(True)
+        self.assertEqual(offered(), 1)
+        self.assertFalse(self.switch(False)["is_supplier"])
+        self.assertEqual(offered(), 0)
+
+        # An order needs its supplier, also an old one
+        self.assertEqual(self.switch(True)["reactivated"], 1)
+        PurchaseOrder.objects.create(supplier=self.wurth, reference="PO-0001")
+        self.assertTrue(self.switch(False)["is_supplier"])
 
     def test_wrong_requests(self):
         url = f"{URL}{self.wurth.pk}/"
@@ -324,10 +416,24 @@ class RouteTest(DirectSupplierTestCase):
         )
         self.assertEqual(answer.status_code, 403)
         self.assertEqual(SupplierPart.objects.count(), 0)
+        answer = self.client.post(URL, '{"name": "X"}', content_type="application/json")
+        self.assertEqual(answer.status_code, 403)
+        self.assertEqual(self.purchasing_panel()["context"]["can_change"], False)
 
         self.assignRole("purchase_order.add")
         self.assignRole("purchase_order.change")
         self.assertEqual(self.switch(True)["created"], 1)
+        self.assertEqual(self.purchasing_panel()["context"]["can_change"], True)
+        self.clearRoles()
+        self.assertIsNone(self.purchasing_panel())
+
+    def purchasing_panel(self):
+        """The entry under "Purchasing", as InvenTree asks for it."""
+        panels = self.client.get(
+            "/api/plugins/ui/features/panel/", {"target_model": "purchasing"}
+        ).json()
+        keys = {panel["key"]: panel for panel in panels}
+        return keys.get("smartparts-direct-suppliers")
 
     def test_panel(self):
         customer = Company.objects.create(name="Customer", is_customer=True)

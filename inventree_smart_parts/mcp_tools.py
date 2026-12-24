@@ -295,6 +295,26 @@ async def smartparts_list_direct_suppliers() -> dict:
     )
 
 
+async def smartparts_add_direct_supplier(name: str) -> dict:
+    """Create a company that sells its parts itself, for example a new sponsor.
+
+    Only if the user asks for it and the company is not in InvenTree. If it is there,
+    also in another spelling, use smartparts_set_direct_supplier.
+
+    Args:
+        name: Name of the company, as the distributors write the manufacturer.
+    """
+    from .api import DirectSupplierList
+
+    return await _call(
+        "New direct supplier",
+        DirectSupplierList,
+        "POST",
+        "direct-suppliers/",
+        {"name": name},
+    )
+
+
 async def smartparts_set_direct_supplier(company_id: int, enabled: bool) -> dict:
     """Turn on or off that a manufacturer sells its parts itself.
 
@@ -314,6 +334,54 @@ async def smartparts_set_direct_supplier(company_id: int, enabled: bool) -> dict
         "POST",
         f"direct-suppliers/{company_id}/",
         {"enabled": enabled},
+        pk=company_id,
+    )
+
+
+async def smartparts_preview_company_merge(
+    company_id: int, old_company_id: int
+) -> dict:
+    """Show what moves if a company is merged into another one. Changes nothing.
+
+    For companies that are the same, for example "Wuerth" and "Würth". Show the user
+    the counts and which company stays, then use smartparts_merge_companies.
+
+    Args:
+        company_id: ID of the company that stays.
+        old_company_id: ID of the company that is merged into it.
+    """
+    from .api import CompanyMerge
+
+    return await _call(
+        "Preview of a company merge",
+        CompanyMerge,
+        "GET",
+        f"direct-suppliers/{company_id}/merge/",
+        {"source": old_company_id},
+        pk=company_id,
+    )
+
+
+async def smartparts_merge_companies(company_id: int, old_company_id: int) -> dict:
+    """Move all parts, orders and stock of a company to another one.
+
+    It cannot be undone. Only after the user has seen the answer of
+    smartparts_preview_company_merge and agreed to it. The old company is set
+    inactive. While "enabled" is true and "missing" is not 0, continue with
+    smartparts_set_direct_supplier.
+
+    Args:
+        company_id: ID of the company that stays.
+        old_company_id: ID of the company that is merged into it.
+    """
+    from .api import CompanyMerge
+
+    return await _call(
+        "Company merge",
+        CompanyMerge,
+        "POST",
+        f"direct-suppliers/{company_id}/merge/",
+        {"source": old_company_id},
         pk=company_id,
     )
 
@@ -537,6 +605,7 @@ READING = (
     smartparts_check_bom,
     smartparts_find_offers,
     smartparts_list_direct_suppliers,
+    smartparts_preview_company_merge,
     smartparts_get_value_check,
 )
 WRITING = (
@@ -548,7 +617,9 @@ WRITING = (
     smartparts_receive_stock,
     smartparts_complete_bom,
     smartparts_add_offers,
+    smartparts_add_direct_supplier,
     smartparts_set_direct_supplier,
+    smartparts_merge_companies,
     smartparts_start_value_check,
 )
 

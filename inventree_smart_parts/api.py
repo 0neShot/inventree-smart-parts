@@ -17,7 +17,7 @@ from InvenTree.permissions import IsAuthenticatedOrReadScope, RolePermission
 from part.models import Part
 from users.permissions import check_user_role
 
-from .services import bom_file, bom_import, direct_suppliers, order_check
+from .services import bom_file, bom_import, company_merge, direct_suppliers, order_check
 from .services.activity_logger import log_activity, source_of
 
 PURCHASING = "purchase_order"
@@ -39,19 +39,50 @@ class DirectSupplierSwitch(serializers.Serializer):
     enabled = StrictBoolean()
 
 
+class NewDirectSupplier(serializers.Serializer):
+    name = serializers.CharField(max_length=100)
+
+
 class DirectSupplierList(APIView):
-    """GET: manufacturers, and which of them are direct suppliers."""
+    """
+    GET: manufacturers, and which of them are direct suppliers.
+    GET ?search=...: companies of any kind that can become one.
+
+    POST {"name": "..."}: create a company that is not in InvenTree yet as a direct
+    supplier. For the others, see DirectSupplierDetail.
+    """
 
     role_required = PURCHASING
     permission_classes = [IsAuthenticatedOrReadScope, RolePermission]
+    serializer_class = NewDirectSupplier
 
     def get(self, request):
-        return Response({"companies": direct_suppliers.list_companies()})
+        text = request.query_params.get("search", "").strip()
+        if text:
+            return Response({"companies": direct_suppliers.search(text)})
+        return Response(
+            {
+                "companies": direct_suppliers.list_companies(),
+                "events_enabled": direct_suppliers.events_enabled(),
+            }
+        )
+
+    def post(self, request):
+        options = NewDirectSupplier(data=request.data)
+        options.is_valid(raise_exception=True)
+        try:
+            answer = direct_suppliers.add_company(
+                options.validated_data["name"], request.user
+            )
+        except ValueError as e:
+            raise ValidationError({"detail": str(e)}) from None
+        _log(request, f"Direct supplier turned on: {answer['name']}", "Company created")
+        return Response(answer)
 
 
 class DirectSupplierDetail(APIView):
     """
-    GET: the state of one manufacturer and which supplier parts are missing.
+    GET: the state of one company and which supplier parts are missing.
 
     POST {"enabled": true}: turn it on and create missing supplier parts. Send it
     again while "missing" is not 0.
@@ -90,7 +121,55 @@ class DirectSupplierDetail(APIView):
 
     @staticmethod
     def _company(pk):
-        return get_object_or_404(Company, pk=pk, is_manufacturer=True)
+        return get_object_or_404(Company, pk=pk)
+
+
+class MergeRequest(serializers.Serializer):
+    source = serializers.IntegerField()
+
+
+class CompanyMerge(APIView):
+    """
+    GET ?source=ID: what moves if the source is merged into this company.
+
+    POST {"source": ID}: merge it. The source is inactive afterwards.
+    """
+
+    role_required = PURCHASING
+    permission_classes = [IsAuthenticatedOrReadScope, RolePermission]
+    serializer_class = MergeRequest
+
+    def get(self, request, pk):
+        source, target = self._companies(request.query_params, pk)
+        return Response(company_merge.preview(source, target))
+
+    def post(self, request, pk):
+        # RolePermission has checked "add". Parts that exist twice are deleted
+        for role in ("change", "delete"):
+            if not check_user_role(request.user, PURCHASING, role):
+                raise PermissionDenied()
+
+        source, target = self._companies(request.data, pk)
+        try:
+            answer = company_merge.merge(source.pk, target.pk, request.user)
+        except ValueError as e:
+            raise ValidationError({"detail": str(e)}) from None
+        done = answer["merged"]
+        _log(
+            request,
+            f"Company merged: {source.name} into {target.name}",
+            f"{done['manufacturer_parts']} manufacturer parts, "
+            f"{done['supplier_parts']} supplier parts, "
+            f"{done['purchase_orders'] + done['other_orders']} orders moved",
+        )
+        return Response(answer)
+
+    @staticmethod
+    def _companies(data, pk):
+        options = MergeRequest(data=data)
+        options.is_valid(raise_exception=True)
+        source = get_object_or_404(Company, pk=options.validated_data["source"])
+        return source, get_object_or_404(Company, pk=pk)
 
 
 class BomCheck(APIView):

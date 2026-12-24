@@ -24,10 +24,6 @@ function start(id, showNode) {
     let message = '';
     let busy = false;
 
-    function post(enabled) {
-        return request(url, { enabled });
-    }
-
     /** Run one action at a time and show its result or error. */
     async function run(action) {
         if (busy) return;
@@ -49,21 +45,15 @@ function start(id, showNode) {
     }
 
     async function turnOn() {
-        let created = 0;
-        let reactivated = 0;
-        do {
-            state = await post(true);
-            created += state.created;
-            reactivated += state.reactivated;
-            message = `${count(created, 'supplier part')} created`;
-            if (reactivated) message += `, ${reactivated} activated again`;
+        await addParts(id, (answer, text) => {
+            state = answer;
+            message = text;
             show();
-        } while (state.missing && state.created);
-        message += '.';
+        });
     }
 
     async function turnOff() {
-        state = await post(false);
+        state = await request(url, { enabled: false });
         message = `${count(state.deactivated, 'supplier part')} deactivated.`;
         if (state.in_open_orders) {
             message += ` ${state.in_open_orders} stay active because of open orders.`;
@@ -142,6 +132,20 @@ function start(id, showNode) {
 
     run(load);
     return show;
+}
+
+/** Turn a company on, in steps because it can have many parts. Calls onStep(answer, message). */
+export async function addParts(id, onStep) {
+    let created = 0;
+    let reactivated = 0;
+    let answer;
+    do {
+        answer = await request(`/plugin/smartparts/api/v1/direct-suppliers/${id}/`, { enabled: true });
+        created += answer.created;
+        reactivated += answer.reactivated;
+        const again = reactivated ? `, ${reactivated} activated again` : '';
+        onStep(answer, `${count(created, 'supplier part')} created${again}.`);
+    } while (answer.missing && answer.created);
 }
 
 function partList(rows, total) {
