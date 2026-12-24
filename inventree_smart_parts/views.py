@@ -404,7 +404,7 @@ def api_search(request):
 
     from .services.duplicate_checker import check_duplicate
     from .services.category_mapper import get_all_categories_for_ui
-    from .services.part_search import find_part, match_category
+    from .services.part_search import describe_similar, find_part, match_category
 
     merged, found, similar = find_part(plugin, mpn, manufacturer)
     results = _results_to_dict(found)
@@ -504,7 +504,8 @@ def api_search(request):
         "INFO",
         f"Search complete for {mpn}",
         (
-            f"No exact match, {len(similar)} similar part(s) to choose from"
+            f"{len(similar)} part(s) to choose from: "
+            f"{describe_similar(similar, mpn, manufacturer)}"
             if similar
             else f"{hits} source(s) returned data"
         ),
@@ -1767,7 +1768,7 @@ def api_v1_import(request):
         "INFO",
         f"MPN lookup: {mpn} (auto_create={auto_create}, dry_run={dry_run})",
     )
-    from .services.part_search import find_part, match_category
+    from .services.part_search import describe_similar, find_part, match_category
 
     merged, found, similar = find_part(plugin, mpn, manufacturer)
     results_dict = _results_to_dict(found)
@@ -1832,8 +1833,8 @@ def api_v1_import(request):
         "part_id": None,
         "part_name": None,
         "message": (
-            "No exact match. Search again with the mpn and manufacturer of one of "
-            "the candidates."
+            f"{describe_similar(similar, mpn, manufacturer)}. Search again with the "
+            f"mpn and manufacturer of one of the candidates."
             if similar
             else ""
         ),

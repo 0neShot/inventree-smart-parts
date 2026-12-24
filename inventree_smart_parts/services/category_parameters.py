@@ -191,7 +191,9 @@ def _look_up(plugin, part) -> Optional[List[PartParameter]]:
     item = part.manufacturer_parts.exclude(MPN=None).exclude(MPN="").first()
     if not item:
         return []
-    data, sources, _ = find_part(plugin, item.MPN)
+    data, sources, _ = find_part(
+        plugin, item.MPN, getattr(item.manufacturer, "name", "")
+    )
     if data and same_manufacturer(data.manufacturer, item.manufacturer.name):
         return data.parameters
     if any(isinstance(answer, str) for answer in sources.values()):
