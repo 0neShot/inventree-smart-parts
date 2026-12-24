@@ -3,6 +3,7 @@
 import csv
 import io
 import json
+from dataclasses import replace
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
@@ -23,7 +24,10 @@ class ValueCheckTest(CreateTestCase):
         client = patch("inventree_smart_parts.api_clients.LCSCClient").start()
         self.addCleanup(patch.stopall)
         self.search = client.return_value.search_by_mpn
-        client.return_value.search.return_value = []
+        # The same answer, whether the manufacturer is known or not
+        client.return_value.search.side_effect = lambda mpn: [
+            hit for hit in [self.search(mpn)] if hit
+        ]
 
     def add(self, mpn, data, name="Capacitance", units="uF"):
         part = add_part(mpn, mpn)
@@ -93,6 +97,22 @@ class ValueCheckTest(CreateTestCase):
         self.assertEqual((answer["parts"], answer["checked"]), (3, 3))
         self.assertEqual((answer["wrong"], answer["unchecked"]), ([], []))
 
+    def test_manufacturer_decides_if_several_have_the_mpn(self):
+        self.add("C1", "100")
+        name = found("C1").manufacturer
+        self.plugin.set_setting("TME_ENABLED", True)
+        self.plugin.set_setting("TME_API_TOKEN", "token")
+        self.plugin.set_setting("TME_API_SECRET", "secret")
+        other = replace(found("C1", manufacturer="Other"), source="tme")
+        with patch("inventree_smart_parts.api_clients.TMEClient") as tme:
+            tme.return_value.search_by_mpn.return_value = other
+            tme.return_value.search.return_value = [other]
+            self.search.side_effect = lambda mpn: found(
+                mpn, ("Capacitance", "100", "nF"), manufacturer=name
+            )
+            answer = self.check()
+        self.assertEqual(len(answer["wrong"]), 1, answer)
+
     def test_what_cannot_be_compared(self):
         no_mpn = add_part("Plain")
         set_parameter(no_mpn, "Length", "mm", "5")
@@ -145,6 +165,7 @@ class ValueCheckTest(CreateTestCase):
         self.plugin.set_setting("TME_API_SECRET", "made-up")
         self.search.side_effect = lambda mpn: None
         failing = patch("inventree_smart_parts.api_clients.TMEClient").start()
+        failing.return_value.search.side_effect = ValueError("Wrong key")
         failing.return_value.search_by_mpn.side_effect = ValueError("Wrong key")
         with patch(f"{MODULE}.MAX_FAILURES", 2):
             answer = self.check()

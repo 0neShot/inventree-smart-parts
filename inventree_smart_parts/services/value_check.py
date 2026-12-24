@@ -195,7 +195,8 @@ def _check_parts(plugin, part_ids: list, state: dict, pool) -> None:
     for pk in part_ids:
         item = _manufacturer_part(parts[pk]) if pk in parts and pk in numbers else None
         if item:
-            searches[pk] = item, start_search(plugin, item.MPN, pool)
+            name = item.manufacturer.name
+            searches[pk] = item, start_search(plugin, item.MPN, pool, name)
 
     for pk in part_ids:
         if pk not in parts or pk not in numbers:
@@ -206,7 +207,9 @@ def _check_parts(plugin, part_ids: list, state: dict, pool) -> None:
             continue
 
         item, started = searches[pk]
-        data, sources, _ = find_part(plugin, item.MPN, started=started)
+        data, sources, _ = find_part(
+            plugin, item.MPN, item.manufacturer.name, started=started
+        )
         answers = {s: a for s, a in sources.items() if is_ready(plugin, s)}
         failed = [
             f"{source}: {answer}"
