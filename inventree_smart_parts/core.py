@@ -359,6 +359,24 @@ class SmartPartsPlugin(
                 }
             )
 
+        if page == "purchasing" and check_user_role(
+            request.user, "purchase_order", "view"
+        ):
+            panels.append(
+                {
+                    "key": "smartparts-direct-suppliers",
+                    "title": "Direct Suppliers",
+                    "icon": "ti:truck-delivery:outline",
+                    "source": f"{self.STATIC_URL_BASE}/direct_suppliers_page.js:renderDirectSuppliersPage",
+                    "context": {
+                        "can_change": all(
+                            check_user_role(request.user, "purchase_order", role)
+                            for role in ("add", "change")
+                        )
+                    },
+                }
+            )
+
         if context.get("target_model") == "part" and self._is_assembly(
             context.get("target_id")
         ):
