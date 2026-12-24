@@ -90,4 +90,4 @@ InvenTree has no undo. The tab **History** of the item shows what was booked, so
 
 ## Labels that are read
 
-DigiKey, Mouser, LCSC, TME, Würth, Vishay and WIMA (MAT label), and others that follow the standard ANSI MH10.8.2. A label that is not read? Please [open an issue](https://github.com/0neShot/inventree-smart-parts/issues) with the text from the diagnostic tool. Replace order numbers first.
+DigiKey, Mouser, LCSC, TME, Würth, Vishay and WIMA (MAT label), and others that follow the standard ANSI MH10.8.2. A label that is not read? Please [open an issue](https://github.com/0neShot/inventree-smart-parts/issues) with the text that the [scanner test](#test-it) shows. Replace order numbers first.

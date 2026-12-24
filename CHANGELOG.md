@@ -6,6 +6,33 @@ All notable changes to SmartParts are documented in this file.
 
 ## [Unreleased]
 
+### Breaking changes
+
+This will be version 1.3. Much of the code was refactored, and most of what SmartParts did on pages of its own is now part of InvenTree's UI. Read this before you update from 1.2.0 or older.
+
+**Before you update**
+- InvenTree 1.6 and Python 3.12 are required. Until now it was InvenTree 0.15 and Python 3.9.
+- InvenTree's background worker has to run, and "Enable event integration" should be on.
+
+**What is gone, and what to use now**
+
+| Until 1.2.0 | From 1.3 |
+| :--- | :--- |
+| Search page with the editor, tab "Smart Parts" | "Import from Supplier" in InvenTree, or scan the label |
+| Batch page | "Import from File" with the setting "Complete New Parts", or the tab "Import BOM" of an assembly |
+| PureScan terminal | Scan on any page. InvenTree itself moves, adds, removes and counts stock. There is no undo any more |
+| Dashboard, settings page and log | "SmartParts" under "Plugin Provided", in the Admin Center or the System Overview |
+| Parameter Dashboard, and the mapping lists in the plugin settings | The same page in the Admin Center, only for administrators. Existing entries are kept |
+
+**For scripts**
+- Removed: `search/`, `create/`, `batch/` except `batch/status/`, `purescan/`, `api/purescan/`, `api/search/`, `api/part/`, `api/stock/`, `api/label/` and `api/settings/`. Use `api/v1/import/`, `api/v1/receive-stock/` and `api/v1/mapping-lists/`.
+- `api/v1/import/` only uses an exact MPN or order number, otherwise it returns `candidates` and creates nothing. A part that exists is not created again: the action is `skipped`, or `updated` with `update_existing`.
+- Booking stock needs a location, or a default one of the part or its category.
+- The roles of InvenTree apply, for example "part view" for reading. The user of the API token needs them.
+- Code that imports modules of the plugin may have to be adapted.
+
+**Check your data:** 1.2.0 and older saved values without their unit, such as 100 µF instead of 100 nF. The update does not correct them, but SmartParts can [find them](https://github.com/0neShot/inventree-smart-parts/wiki/Troubleshooting#values-from-version-120-or-older).
+
 ### Added
 - The new setting "Complete New Parts" completes parts from InvenTree's "Import from File" in the background: manufacturer, supplier parts, parameters, image and, if there is none, the category. It is off by default and applies to every new part that SmartParts did not create. Only a name or IPN that is exactly an MPN of one manufacturer is used. Existing values are kept, and parts that were left alone are listed in Recent Activity with the reason. Needs "Enable event integration". (#60)
 - A BOM can be imported through inventree-mcp as well: the model reads the file and shows each line, creates the missing parts, and adds the lines to the assembly. A line in doubt is never written, but named in the answer. (#72)

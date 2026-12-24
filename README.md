@@ -1,99 +1,56 @@
-# ⚡ SmartParts — Intelligent InvenTree Plugin
+# ⚡ SmartParts for InvenTree
 
-[![Python Support](https://img.shields.io/badge/python-%E2%89%A5%203.12-blue.svg)](https://www.python.org/)
-[![InvenTree Support](https://img.shields.io/badge/InvenTree-%E2%89%A5%201.6-green.svg)](https://inventree.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/0neShot/inventree-smart-parts/blob/main/LICENSE)
+[![PyPI](https://img.shields.io/pypi/v/inventree-smart-parts)](https://pypi.org/project/inventree-smart-parts/)
+[![CI](https://github.com/0neShot/inventree-smart-parts/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/0neShot/inventree-smart-parts/actions/workflows/ci.yml)
+[![InvenTree 1.6 and 1.7](https://img.shields.io/badge/InvenTree-1.6%20%7C%201.7-brightgreen)](#compatibility)
+[![Python 3.12 or newer](https://img.shields.io/badge/python-%E2%89%A5%203.12-blue)](https://www.python.org/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-yellow)](https://github.com/0neShot/inventree-smart-parts/blob/main/LICENSE)
 
-SmartParts fills [InvenTree](https://inventree.org/) with electronic components. Give it an MPN, a BOM or the label on a bag, and it creates the part with category, parameters, datasheet, image and supplier parts from **Mouser, DigiKey, LCSC, element14 / Farnell and TME**.
+Scan the label on a bag, enter an MPN or choose a BOM. SmartParts creates the parts in [InvenTree](https://inventree.org/) with category, parameters, datasheet, image and supplier parts from **Mouser, DigiKey, LCSC, element14 / Farnell and TME**.
 
----
+![Scanning a label, importing a part and importing a BOM](https://raw.githubusercontent.com/0neShot/inventree-smart-parts/main/docs/images/demo.gif)
 
-## 📌 What it does
+> ⚠️ **The next release, 1.3, has breaking changes.** Much of the code was refactored, the old pages and PureScan are gone, and it needs InvenTree 1.6. Read [what changes](https://github.com/0neShot/inventree-smart-parts/blob/main/CHANGELOG.md#breaking-changes) before you update. This README describes 1.3.
 
-| Task | Where in InvenTree |
-| :--- | :--- |
-| **Create a part** from all distributors at once | **Import from Supplier** in the list of parts |
-| **Complete parts** that you import from a file | in the background, if the setting "Complete New Parts" is on |
-| **Import a BOM** from Altium or another program and create the missing parts | tab **Import BOM** of an assembly |
-| **Find parts that cannot be ordered yet** and add their supplier parts | tab **Order Check** of an assembly |
-| **Order from the manufacturer itself**, for example a sponsor | **Direct Suppliers** under Purchasing |
-| **Scan labels** of distributors with a hardware scanner | no click into a field needed, see below |
-| **Let a language model do it** | through MCP, see below |
+## What it does
 
-It always works in the same way:
+* **Scan anywhere:** book bags, receive orders and create parts with a barcode scanner, on every page and without clicking.
+* **Import parts** in InvenTree's own dialog, from all distributors at once.
+* **Import a BOM** from Altium or another program. Missing parts are created.
+* **Order:** see which parts of a board cannot be ordered yet, and add their suppliers. Sponsors and other direct suppliers too.
+* **Uniform data:** `4k7` and `4700 Ω` both become `4.7 kΩ`, and SmartParts learns from your corrections.
+* **AI assistants** can do most of this through [MCP](https://github.com/0neShot/inventree-smart-parts/wiki/Language-Models), with the rights of their user.
 
-* **Nothing is guessed.** Only an exact MPN or order number is used. If a part or a category is not certain, you choose.
-* **Uniform values.** `4k7`, `4.7 kohm` and `4700 Ω` all become `4.7 kΩ`. A part only gets the parameters that its category in InvenTree asks for.
-* **It learns.** If you correct a category or map a parameter, the next parts follow.
-* **No duplicates.** An existing part is recognised by its MPN.
-* **Traceable.** Recent Activity shows who did what, and whether in the browser, by API, in the background or through MCP. Everyone can only do what their roles in InvenTree allow.
+If something is not certain, you are asked. Nothing is guessed.
 
-The [wiki](https://github.com/0neShot/inventree-smart-parts/wiki) explains each task step by step.
+## Installation
 
----
+1. In InvenTree, open **Admin Center**, **Plugins**, **Install Plugin** and enter `inventree-smart-parts`.
+2. Restart the server and the worker, and turn on **SmartParts**.
+3. Allow plugins the URL, interface and event integration in the settings, and restart again.
+4. Enter the keys of your distributors. LCSC needs none.
 
-## 🛠️ Installation
+[Step by step](https://github.com/0neShot/inventree-smart-parts/wiki/Installation) · [Settings and keys](https://github.com/0neShot/inventree-smart-parts/wiki/Configuration) · [Scanner setup](https://github.com/0neShot/inventree-smart-parts/wiki/Scanner-Setup) · [All of the wiki](https://github.com/0neShot/inventree-smart-parts/wiki)
 
-You need InvenTree 1.6 or newer with its background worker.
+## Compatibility
 
-1. In InvenTree, open the **Admin Center**, then **Plugins**, and choose **Install Plugin**. Enter the package name `inventree-smart-parts`.
-2. Restart the server and the worker, and turn on **SmartParts** in the list of plugins.
-3. Turn on these InvenTree settings for plugins, then restart once more:
-   * **Enable URL integration** and **Enable interface integration**, for the pages and tabs
-   * **Enable event integration**, so that SmartParts learns from corrections and completes new parts
-4. Enter the keys of your distributors in the settings of the plugin. LCSC needs none. The [page of SmartParts](docs/wiki/Configuration.md#the-page-of-smartparts) has a **Test** button for each.
+| SmartParts | InvenTree | Python |
+| :--- | :--- | :--- |
+| **1.3** (next) | ![1.6: tested](https://img.shields.io/badge/1.6-tested-brightgreen) ![1.7: tested](https://img.shields.io/badge/1.7-tested-brightgreen) ![older: not supported](https://img.shields.io/badge/older-not%20supported-red) | 3.12 or newer |
+| **1.2** | ![0.15 or newer: not tested automatically](https://img.shields.io/badge/%E2%89%A5%200.15-not%20tested%20automatically-lightgrey) | 3.9 or newer |
 
-This text describes the current state of the `main` branch. What is not released yet is listed at the top of the [changelog](https://github.com/0neShot/inventree-smart-parts/blob/main/CHANGELOG.md). To try it before the release, enter `git+https://github.com/0neShot/inventree-smart-parts.git` as the source URL as well.
+Every change is tested with InvenTree 1.6.0 and the newest stable version. The development version is tested as well, as an early warning.
 
-More: [installation](https://github.com/0neShot/inventree-smart-parts/wiki/Installation), [all settings and how to get the keys](https://github.com/0neShot/inventree-smart-parts/wiki/Configuration).
+## Why I built this
 
----
+When I started, there was no up-to-date plugin that could import parts from Mouser, DigiKey and others through InvenTree's `SupplierMixin` and that was cleanly integrated into the UI. I also wanted to simply scan the labels (DataMatrix, Aztec, …) with my barcode scanner, and get everything done without clicking, if possible.
 
-## 🏷️ Hardware Barcode Scanner Integration
+And why InvenTree? In my Formula Student team, everything used to run on Excel. I can't recommend it.
 
-SmartParts contains a robust Keyboard Wedge parsing pipeline designed to interpret high-density DataMatrix labels used by wholesale suppliers:
+My team has been using SmartParts for five months now, and things already work much better. Version 1.3 is the next step: better integrated into InvenTree's UI, and scanning from anywhere.
 
-* **GS character handling:** Translates raw hardware keyboard wedge streams containing non-printable **GS (Group Separator, ASCII 29)** characters.
-* **Intelligent Splitting:** Splits multi-field DataMatrix codes containing Supplier PN, Manufacturer PN (MPN), Lot Code, Date Code, and exact packaging quantities in a single trigger pull.
-* **Scan anywhere:** On every page of InvenTree, codes of InvenTree and bags that are already booked open directly.
-* **Menu for everything else:** A menu fills the screen with the choices for this bag: receive it on an open order, add it to existing stock, book it as new stock, or create the part first. Each choice has a QR code, and scanning it does the same as clicking it. Nothing is booked before you choose, and printing a label is a switch in the menu.
-* **Your language:** The menu is in German or English, as set in InvenTree.
+*0neShot, StarkStrom Augsburg e.V.*
 
----
+## Contributing
 
-## 🤖 Language Models (MCP)
-
-With the plugin [inventree-mcp](https://github.com/inventree/inventree-mcp), a language model such as Claude can work with SmartParts:
-
-1. Install `inventree-mcp` like any other plugin, turn it on and restart the server. SmartParts adds its tools by itself.
-2. Turn off its setting **Read Only** if the model may also create something. Without that, it can only search and check.
-3. Create an API token for each user and connect the client to `https://<your-server>/plugin/inventree-mcp/mcp/`, as the README of inventree-mcp describes.
-
-| Tool | What it does |
-| :--- | :--- |
-| `smartparts_find_part` | Searches the distributors and shows what an import would create |
-| `smartparts_import_part` | Creates that part. Needs the code from `smartparts_find_part` |
-| `smartparts_check_part` | Finds missing parameters, wrong units, duplicates and missing suppliers of a part |
-| `smartparts_check_categories`, `smartparts_correct_category` | Finds distributor categories that are mapped wrong or not for certain, corrects the mapping and moves parts |
-| `smartparts_get_mapping_list`, `smartparts_change_mapping_list` | Shows the learned categories, synonyms, parameter names and unknown parameters, and adds, changes or removes an entry. Only for administrators |
-| `smartparts_receive_stock` | Books new stock at a location |
-| `smartparts_check_bom`, `smartparts_complete_bom` | Which parts of an assembly cannot be ordered, and adds those of direct suppliers |
-| `smartparts_read_bom`, `smartparts_create_bom_parts`, `smartparts_get_job`, `smartparts_write_bom` | Reads a BOM file, creates the missing parts and adds the lines to the assembly. A line in doubt is never written, but named |
-| `smartparts_find_offers`, `smartparts_add_offers` | Searches order numbers for a part and adds the chosen ones |
-| `smartparts_preview_company_merge`, `smartparts_merge_companies` | Merge two companies that are the same, such as "Wuerth" and "Würth" |
-| `smartparts_list_direct_suppliers`, `smartparts_add_direct_supplier`, `smartparts_set_direct_supplier` | Manufacturers that sell their parts themselves |
-| `smartparts_start_value_check`, `smartparts_get_value_check` | Lists values that SmartParts 1.2.0 and older saved without their unit. Changes nothing |
-
-A tool can do what the roles of the user allow, and nothing more. Every call is in **Recent Activity** with the user and "MCP".
-
----
-
-## 🔧 For programs and developers
-
-* [REST API](https://github.com/0neShot/inventree-smart-parts/wiki/API-Reference): everything above is also available with an API token.
-* [Contributing](https://github.com/0neShot/inventree-smart-parts/blob/main/CONTRIBUTING.md): a local InvenTree with one command, tests, and how to add a label format.
-
----
-
-*Developed with passion by **0neShot** / StarkStrom Augsburg e.V., for the parts of our Formula Student team.*
-*Powered by [InvenTree](https://inventree.org/)*
+Ideas, bugs and labels that are not read are welcome as an [issue](https://github.com/0neShot/inventree-smart-parts/issues). For code, see [CONTRIBUTING](https://github.com/0neShot/inventree-smart-parts/blob/main/CONTRIBUTING.md) and the [REST API](https://github.com/0neShot/inventree-smart-parts/wiki/API-Reference).
