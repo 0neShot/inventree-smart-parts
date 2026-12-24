@@ -38,11 +38,6 @@ class AccessTest(SmartPartsTestCase):
         for path in (
             f"api/part/{self.part.pk}/",
             "api/logs/",
-            "api/settings/synonyms/",
-            "api/settings/learned/",
-            "api/settings/parameters/",
-            "api/settings/unknown-parameters/",
-            "api/settings/canonical-parameters/",
             "api/stock/locations/",
             "api/label/templates/",
             f"api/barcode/lookup/?barcode=%7B%22part%22:{self.part.pk}%7D",

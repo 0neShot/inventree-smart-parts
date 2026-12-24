@@ -61,6 +61,9 @@ class SmartPartsPlugin(
     MIN_VERSION = "1.6.0"
     AUTHOR = "StarkStrom Engineering"
 
+    # Shown to administrators below the settings of the plugin
+    ADMIN_SOURCE = "inventree_smart_parts/ui/admin_settings.js"
+
     # ── Plugin Settings (Admin-configurable) ─────────────────────────
     SETTINGS = {
         # ── Mouser ──
@@ -311,6 +314,12 @@ class SmartPartsPlugin(
 
     # ── PUI Integration (Modern React UI) ──────────────────────────────
     STATIC_URL_BASE = "/static/plugins/smartparts/inventree_smart_parts/ui"
+
+    def get_admin_context(self):
+        """Return what the page in the Admin Center shows without the plugin's API."""
+        from .services import status
+
+        return {"checks": status.checks(self)}
 
     def get_ui_panels(self, request, context, **kwargs):
         """Add Smart Parts panels to Part detail and Category pages."""
@@ -568,7 +577,15 @@ class SmartPartsPlugin(
     # ── URL Routing ──────────────────────────────────────────────────
     def setup_urls(self):
         """Define custom URL patterns for the plugin."""
-        from . import api, category_api, mcp_tools, part_api, scan_api, views
+        from . import (
+            api,
+            category_api,
+            lists_api,
+            mcp_tools,
+            part_api,
+            scan_api,
+            views,
+        )
 
         # InvenTree has loaded the current code of all plugins at this point
         mcp_tools.register()
@@ -611,23 +628,11 @@ class SmartPartsPlugin(
             path("logs/", views.logs_view, name="logs"),
             path("api/logs/", views.api_logs, name="api-logs"),
             path("api/logs/clear/", views.api_logs_clear, name="api-logs-clear"),
-            # Plugin-level settings helpers
-            path("api/settings/synonyms/", views.api_synonyms, name="api-synonyms"),
-            path("api/settings/learned/", views.api_learned, name="api-learned"),
+            # Lists in the Admin Center
             path(
-                "api/settings/parameters/",
-                views.api_parameter_mappings,
-                name="api-parameter-mappings",
-            ),
-            path(
-                "api/settings/unknown-parameters/",
-                views.api_unknown_parameters,
-                name="api-unknown-parameters",
-            ),
-            path(
-                "api/settings/canonical-parameters/",
-                views.api_canonical_parameters,
-                name="api-canonical-parameters",
+                "api/v1/mapping-lists/",
+                lists_api.MappingLists.as_view(),
+                name="api-v1-mapping-lists",
             ),
             # Stock & Label APIs
             path(

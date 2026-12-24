@@ -4,7 +4,7 @@ SmartParts works with any 2D scanner that types like a keyboard, by USB or Bluet
 
 ## Test it
 
-1. Open the SmartParts page, then **API Settings**, and go to **Scanner Diagnostic Tool**.
+1. Open the SmartParts page, then **Status and Tests**, and go to **Scanner Diagnostic Tool**.
 2. Click into the field and scan the label of a bag.
 3. The table shows what was read. Compare MPN and quantity with the label.
 

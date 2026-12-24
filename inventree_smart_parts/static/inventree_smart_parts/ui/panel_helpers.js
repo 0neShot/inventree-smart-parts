@@ -46,7 +46,9 @@ export async function request(url, body, language) {
     const isJson = (response.headers.get('content-type') || '').includes('json');
     const answer = isJson ? await response.json() : {};
     if (!response.ok) {
-        const reason = answer.detail || (Array.isArray(answer) && answer[0]) || `HTTP ${response.status}`;
+        // Errors of a field come as {"name": ["..."]}
+        const [first] = Object.values(answer);
+        const reason = answer.detail || (Array.isArray(first) ? first[0] : Array.isArray(answer) && first) || `HTTP ${response.status}`;
         throw Object.assign(new Error(reason), { status: response.status, code: String(answer.code || '') });
     }
     return answer;

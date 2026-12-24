@@ -33,6 +33,8 @@ Every way in uses the same services, so that all of them find and create the sam
 | `services/order_check.py`, `direct_suppliers.py` | Supplier parts |
 | `services/value_check.py` | Finds values without a unit |
 | `services/mapping_store.py` | Lists that SmartParts learns |
+| `services/mapping_lists.py` | The same lists for the Admin Center, one entry at a time |
+| `services/status.py` | What is missing for SmartParts to work completely |
 | `services/activity_logger.py` | Recent Activity |
 | `batch/jobs.py` | Long work in the background worker |
 | `static/`, `templates/` | Tabs, scanner and pages |

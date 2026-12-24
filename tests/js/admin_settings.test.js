@@ -1,0 +1,96 @@
+// The lists in InvenTree's Admin Center: one entry is sent at a time, and what the
+// server answers is shown.
+const assert = require('node:assert');
+const { beforeEach, it } = require('node:test');
+const path = require('node:path');
+
+const PANEL = path.join(__dirname, '../../inventree_smart_parts/static/inventree_smart_parts/ui/admin_settings.js');
+
+/** Just enough of a page for the panel. */
+class Node {
+  constructor(tag) {
+    Object.assign(this, { tag, children: [], style: {}, listeners: {}, attributes: {}, own: '', value: '' });
+  }
+  set textContent(text) { this.own = text; this.children = []; }
+  get textContent() { return this.own + this.children.map((child) => child.textContent).join(''); }
+  append(...nodes) { for (const node of nodes) this.take(node, this.children.length); }
+  take(node, index) {
+    if (node.parent) node.parent.children = node.parent.children.filter((child) => child !== node);
+    node.parent = this;
+    this.children.splice(index, 0, node);
+  }
+  after(node) { this.parent.take(node, this.parent.children.indexOf(this) + 1); }
+  replaceChildren(...nodes) { this.children = []; this.append(...nodes); }
+  setAttribute(name, value) { this.attributes[name] = value; }
+  addEventListener(name, listener) { this.listeners[name] = listener; }
+  all(tag) { return this.children.flatMap((child) => [...(child.tag === tag ? [child] : []), ...child.all(tag)]); }
+  querySelector(tag) { return this.all(tag)[0]; }
+  focus() {}
+}
+
+const STATE = {
+  categories: [{ name: 'MLCC', value: 'Capacitors', ignored: false, missing: true }],
+  synonyms: [],
+  parameters: [{ name: 'reach', value: '', ignored: true }],
+  unknown_parameters: [{ name: 'esr', count: 3 }],
+  category_choices: ['Capacitors'],
+  parameter_choices: ['ESR'],
+};
+
+let sent;
+let answer;
+let target;
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+const buttons = (label) => target.all('button').filter((item) => item.textContent === label);
+const click = async (item) => { await item.listeners.click(); await settle(); };
+
+beforeEach(async () => {
+  sent = [];
+  answer = { ok: true, body: STATE };
+  global.document = { createElement: (tag) => new Node(tag), cookie: 'csrftoken=x' };
+  global.fetch = async (url, options) => {
+    if (options?.body) sent.push(JSON.parse(options.body));
+    const { ok, body } = options?.body ? answer : { ok: true, body: STATE };
+    return { ok, status: ok ? 200 : 400, headers: new Map([['content-type', 'application/json']]), json: async () => body };
+  };
+  target = new Node('div');
+  const { renderPluginSettings } = await import(PANEL);
+  const checks = [{ name: 'Event integration', ok: false, text: 'It is off' }, { name: 'Distributors', ok: true, text: '' }];
+  renderPluginSettings(target, { context: { checks } });
+  await settle();
+});
+
+it('shows the problems, the lists and entries without an effect', () => {
+  const text = target.textContent;
+  for (const part of ['It is off', 'Works: Distributors', 'esr (3×)', 'does not exist', 'Ignored', 'No entries yet.']) {
+    assert.ok(text.includes(part), part);
+  }
+});
+
+it('maps an unknown parameter', async () => {
+  target.all('input')[0].value = 'ESR';
+  answer = { ok: true, body: { ...STATE, unknown_parameters: [] } };
+  await click(buttons('Save')[0]);
+
+  assert.deepEqual(sent, [{ list: 'parameters', name: 'esr', value: 'ESR' }]);
+  assert.ok(!target.textContent.includes('esr (3×)'));
+});
+
+it('removes an entry only after a second click', async () => {
+  const remove = buttons('Remove')[0];
+  await click(remove);
+  assert.deepEqual(sent, []);
+  await click(remove);
+  assert.deepEqual(sent, [{ list: 'categories', name: 'MLCC', remove: true }]);
+});
+
+it('keeps what was typed if the server refuses it', async () => {
+  await click(buttons('Change')[0]);
+  const field = target.all('input').find((input) => input.value === 'Capacitors');
+  field.value = 'Nothing';
+  answer = { ok: false, body: { value: ["There is no category 'Nothing'"] } };
+  await click(buttons('Save')[1]);
+
+  assert.ok(target.textContent.includes("Not saved: There is no category 'Nothing'"));
+  assert.equal(target.all('input').find((input) => input.value === 'Nothing'), field);
+});

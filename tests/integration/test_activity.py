@@ -46,12 +46,13 @@ class ActivityTest(LogTestCase):
             "api/stock/create/",
             {"part_id": answer["part_id"], "quantity": 2, "location_id": shelf.pk},
         )
-        self.post("api/settings/synonyms/", {"value": "{}"})
+        entry = {"list": "synonyms", "name": "MLCC", "value": "Ceramic Capacitor"}
+        self.post("api/v1/mapping-lists/", entry)
 
         self.assertEqual(
             self.entries(),
             [
-                ("testuser", "Web", "Mapping list saved: CATEGORY_SYNONYMS"),
+                ("testuser", "Web", "Mapping list changed: synonyms"),
                 ("testuser", "Web", "Stock received: 2.0 x LM358"),
                 ("testuser", "Web", "Stock received: 5.0 x LM358"),
                 ("testuser", "Web", "Part created: LM358"),
