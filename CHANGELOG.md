@@ -38,6 +38,7 @@ All notable changes to SmartParts are documented in this file.
 - Distributor keys are hidden in InvenTree's settings API.
 
 ### Fixed
+- Categories named "Analog-Digital-Wandler", "Analog-Digital-Umsetzer" or "Analog-Digital Converters" are found for ADCs, and the same names the other way round for DACs. (#78)
 - An error at element14, such as a wrong key, is shown instead of "no result". (#65)
 - Parts from element14 get a category. The API sends none, so it is read from the product name. (#15)
 - "Auto-create Suppliers" also decides about the suppliers of an imported part. Until now "Auto-create Manufacturers" decided about both. If a company is missing, the result says which one. (#52)
