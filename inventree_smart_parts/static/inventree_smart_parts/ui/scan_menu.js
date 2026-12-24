@@ -981,6 +981,8 @@ const STYLE = `
 }
 .sp-cards .sp-code { grid-row: 2; height: auto; aspect-ratio: 1; max-height: max(150px, 34vh); }
 .sp-cards .sp-words { grid-row: 3; }
+/* In the dark theme the white margin of the QR code is no distance to the text */
+[data-mantine-color-scheme=dark] .sp-cards:not(.sp-two-rows) .sp-words { padding-top: 14px; }
 .sp-card:hover { border-color: var(--accent); }
 .sp-main { border: 3px solid var(--accent); padding: 14px; }
 .sp-code { min-height: 0; height: 100%; width: 100%; display: flex; justify-content: center; align-items: center; position: relative; }
