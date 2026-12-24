@@ -24,16 +24,21 @@ export function openPanel(target, id, start) {
     });
 }
 
-/** GET the address, or POST the body to it, an object or a FormData. Throws an Error with the reason. */
-export async function request(url, body) {
+/**
+ * GET the address, or POST the body to it, an object or a FormData. Throws an Error
+ * with the reason, the HTTP status, and the code of the error if the server sent one.
+ */
+export async function request(url, body, language) {
+    const languageHeader = language && { 'Accept-Language': language };
     const response = await fetch(
         url,
-        body && {
+        !body ? languageHeader && { headers: languageHeader } : {
             method: 'POST',
             headers: {
                 // The browser sets the type of a form, which can hold files
                 ...(body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
                 'X-CSRFToken': csrfToken(),
+                ...languageHeader,
             },
             body: body instanceof FormData ? body : JSON.stringify(body),
         }
@@ -41,7 +46,8 @@ export async function request(url, body) {
     const isJson = (response.headers.get('content-type') || '').includes('json');
     const answer = isJson ? await response.json() : {};
     if (!response.ok) {
-        throw new Error(answer.detail || (Array.isArray(answer) && answer[0]) || `HTTP ${response.status}`);
+        const reason = answer.detail || (Array.isArray(answer) && answer[0]) || `HTTP ${response.status}`;
+        throw Object.assign(new Error(reason), { status: response.status, code: String(answer.code || '') });
     }
     return answer;
 }
