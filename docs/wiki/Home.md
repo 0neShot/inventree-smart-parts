@@ -12,7 +12,7 @@ SmartParts fills [InvenTree](https://inventree.org/) with electronic components 
 | import a BOM | [Importing a BOM](Importing-a-BOM) |
 | find out which parts cannot be ordered yet | [Ordering](Ordering) |
 | set up a barcode scanner | [Scanner Setup](Scanner-Setup) |
-| move and count stock only with a scanner | [PureScan Terminal](PureScan-Terminal) |
+| book, move and count stock with a scanner | [Scanner Setup](Scanner-Setup#move-add-remove-and-count-stock) |
 | understand why a parameter is there or missing | [Parameters](Parameter-Engine) |
 | use a language model | [Language Models](Language-Models) |
 | solve a problem | [Troubleshooting](Troubleshooting) |

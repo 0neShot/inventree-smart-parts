@@ -77,7 +77,16 @@ You can scan on every page of InvenTree and on the SmartParts page. You do not h
 
 Every choice has a QR code. Scanning it does the same as a click. Nothing is booked before. If the label has no MPN, SmartParts asks for it and keeps the quantity and the batch.
 
-To book stock only with the scanner, use the [PureScan Terminal](PureScan-Terminal).
+## Move, add, remove and count stock
+
+InvenTree does this itself:
+
+* **Move one item:** scan it, choose **Scan into location** in the barcode menu of its page, and scan the location.
+* **Move several items:** scan the location, choose **Scan in stock items**, and scan the items.
+* **Add, remove, count:** scan the item and use the stock actions of its page.
+* **Many items at once:** open **Scan Barcode** in the navigation menu, scan them, select them and choose the action.
+
+InvenTree has no undo. The tab **History** of the item shows what was booked, so that you can book it back.
 
 ## Labels that are read
 

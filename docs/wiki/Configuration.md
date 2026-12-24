@@ -60,7 +60,7 @@ If the distributor's limit is reached, searches go on with the other distributor
 
 | Setting | Default | Meaning |
 | :--- | :--- | :--- |
-| `DEFAULT_STOCK_LABEL` | empty | Label template for stock, chosen from a list. If it is empty, the first one is suggested, and PureScan does not print. |
+| `DEFAULT_STOCK_LABEL` | empty | Label template for stock, chosen from a list. If it is empty, the first one is suggested. |
 | `DEFAULT_PRINT_PLUGIN` | automatic | Where labels are printed. Automatic uses the label printer you used last, or creates a PDF. |
 | `LOG_RETENTION_DAYS` | `365` | How long Recent Activity is kept, 0 for ever. |
 

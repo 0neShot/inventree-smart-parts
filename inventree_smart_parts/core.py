@@ -291,8 +291,7 @@ class SmartPartsPlugin(
             "name": "Default Stock Label Template",
             "description": (
                 "Label template that is selected when stock is received. "
-                "If empty, the first stock item template is selected. "
-                "PureScan only prints if a template is set here."
+                "If empty, the first stock item template is selected."
             ),
             "default": "",
             "model": "report.labeltemplate",
@@ -393,7 +392,7 @@ class SmartPartsPlugin(
             {
                 "key": "smartparts-dashboard-widget",
                 "title": "Smart Parts",
-                "description": "Links to the status of the distributors, the activity log and PureScan",
+                "description": "Links to the status of the distributors and the activity log",
                 "icon": "ti:cpu:outline",
                 "source": f"{self.STATIC_URL_BASE}/smartparts_dashboard.js:renderSmartPartsDashboard",
                 "options": {
@@ -618,21 +617,6 @@ class SmartPartsPlugin(
                 "api/v1/mapping-lists/",
                 lists_api.MappingLists.as_view(),
                 name="api-v1-mapping-lists",
-            ),
-            # PureScan – Zero-Click Warehouse Terminal
-            path("purescan/", views.purescan, name="purescan"),
-            path(
-                "purescan/commands/",
-                views.purescan_command_sheet,
-                name="purescan-commands",
-            ),
-            path(
-                "api/purescan/resolve/",
-                views.purescan_resolve_barcode,
-                name="purescan-resolve",
-            ),
-            path(
-                "api/purescan/print/", views.purescan_print_label, name="purescan-print"
             ),
             # ── External REST API – v1 ──────────────────────────────
             # Authenticate via: Authorization: Token <inventree-api-token>

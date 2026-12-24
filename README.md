@@ -18,7 +18,6 @@ SmartParts fills [InvenTree](https://inventree.org/) with electronic components.
 | **Find parts that cannot be ordered yet** and add their supplier parts | tab **Order Check** of an assembly |
 | **Order from the manufacturer itself**, for example a sponsor | tab **Direct Supplier** of a manufacturer |
 | **Scan labels** of distributors with a hardware scanner | no click into a field needed, see below |
-| **Book stock only with a scanner** | the PureScan terminal |
 | **Let a language model do it** | through MCP, see below |
 
 It always works in the same way:
@@ -47,16 +46,6 @@ You need InvenTree 1.6 or newer with its background worker.
 This text describes the current state of the `main` branch. What is not released yet is listed at the top of the [changelog](https://github.com/0neShot/inventree-smart-parts/blob/main/CHANGELOG.md). To try it before the release, enter `git+https://github.com/0neShot/inventree-smart-parts.git` as the source URL as well.
 
 More: [installation](https://github.com/0neShot/inventree-smart-parts/wiki/Installation), [all settings and how to get the keys](https://github.com/0neShot/inventree-smart-parts/wiki/Configuration).
-
----
-
-## 🎯 PureScan Terminal
-
-A full-screen page for a workstation with a scanner and no keyboard. Scan an action from the printed command sheet, then the item, then a quantity or a location:
-
-![PureScan terminal](https://raw.githubusercontent.com/wiki/0neShot/inventree-smart-parts/images/PureScan-terminal-view.png)
-
-Stock can be moved, added, removed and counted, and the last action can be undone. See [PureScan Terminal](https://github.com/0neShot/inventree-smart-parts/wiki/PureScan-Terminal).
 
 ---
 

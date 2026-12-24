@@ -13,7 +13,6 @@ Look at **Activity Log** on the SmartParts page first. It shows what was done by
 | "Category is structural and cannot hold parts" | Choose a category below it. |
 | A category is not found, or a wrong one | Move the part to the right category, or choose it in the import dialog. SmartParts remembers it. |
 | A label is read wrong | See [Scanner Setup](Scanner-Setup). |
-| No label is printed in PureScan | Choose a template in `DEFAULT_STOCK_LABEL`. |
 
 ## Values from version 1.2.0 or older
 

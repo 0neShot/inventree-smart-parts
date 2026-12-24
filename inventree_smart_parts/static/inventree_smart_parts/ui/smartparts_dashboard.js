@@ -10,7 +10,6 @@ import './scanner_global.js';
 const LINKS = [
     ['', 'Overview', 'Distributors and recent activity'],
     ['settings/', 'Status and Tests', 'Connection and scanner'],
-    ['purescan/', 'PureScan', 'Book stock with the scanner'],
 ];
 
 export function renderSmartPartsDashboard(target, context) {

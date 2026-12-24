@@ -43,7 +43,6 @@ class AccessTest(SmartPartsTestCase):
             f"api/barcode/lookup/?barcode=%7B%22part%22:{self.part.pk}%7D",
             f"api/barcode/lookup/?barcode=%7B%22stockitem%22:{self.stock.pk}%7D",
             "api/barcode/lookup/?mpn=LM358",
-            f"api/purescan/resolve/?barcode=stockitem:{self.stock.pk}",
         ):
             with self.subTest(path):
                 self.assertIn(Client().get(URL + path).status_code, (302, 401))
@@ -116,18 +115,6 @@ class LinkedBarcodeTest(SmartPartsTestCase):
         self.part = Part.objects.create(name="LM358", description="Made up")
         self.stock = StockItem.objects.create(part=self.part, quantity=1)
 
-    def test_purescan_finds_linked_barcodes(self):
-        self.stock.assign_barcode(barcode_data="MY-LABEL-1")
-
-        for barcode in ("MY-LABEL-1", f"INV-SI{self.stock.pk}"):
-            with self.subTest(barcode):
-                answer = self.client.get(
-                    f"{URL}api/purescan/resolve/", {"barcode": barcode}
-                ).json()
-                self.assertEqual(
-                    (answer.get("type"), answer.get("id")), ("stockitem", self.stock.pk)
-                )
-
     def test_short_code_in_lookup(self):
         answer = self.client.get(
             f"{URL}api/barcode/lookup/", {"barcode": f"INV-PA{self.part.pk}"}
@@ -147,7 +134,5 @@ class LinkedBarcodeTest(SmartPartsTestCase):
 
         answer = self.client.post("/api/barcode/", {"barcode": "LM358"})
         self.assertEqual(answer.status_code, 403)
-        answer = self.client.get(
-            f"{URL}api/purescan/resolve/", {"barcode": "MY-LABEL-1"}
-        )
+        answer = self.client.post("/api/barcode/", {"barcode": "MY-LABEL-1"})
         self.assertEqual(answer.status_code, 403)

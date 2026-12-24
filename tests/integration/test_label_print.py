@@ -80,15 +80,12 @@ class LabelPrintTest(CreateTestCase):
         self.assertEqual(setting["model_filters"]["model_type"], "stockitem")
 
         # None clears the list, 0 was the default before
-        for value, status in ((self.template.pk, 200), (None, 400), (0, 400)):
+        for value in (self.template.pk, None, 0):
             answer = self.client.patch(
                 url, json.dumps({"value": value}), content_type="application/json"
             )
             self.assertEqual(answer.status_code, 200, answer.content)
             self.assertEqual(self.print().status_code, 200)
-            answer = self.post("api/purescan/print/", {"stock_item_id": 1_000_000})
-            message = answer.json().get("error", "")
-            self.assertEqual("template" in message, status == 400, message)
 
     def test_missing_template_is_reported(self):
         LabelTemplate.objects.all().delete()

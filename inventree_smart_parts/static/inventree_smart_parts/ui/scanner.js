@@ -139,7 +139,6 @@
         pathname.includes('/smartparts') ||
         pathname.includes('/plugin/smartparts') ||
         pathname.includes('smartparts-panel') ||
-        pathname.includes('/purescan') ||
         hash.includes('smartparts') ||
         search.includes('smartparts')
       ) {
@@ -155,10 +154,7 @@
           document.querySelector('[data-smartparts-panel]') ||
           document.querySelector('.smartparts-panel') ||
           document.querySelector('#searchForm') ||
-          document.querySelector('#mpnInput') ||
-          document.querySelector('#purescan-app') ||
-          document.querySelector('.purescan-container') ||
-          document.querySelector('#purescan-input')
+          document.querySelector('#mpnInput')
         ) {
           return true;
         }
@@ -205,10 +201,6 @@
   }
 
   function _onKey(e) {
-    if (typeof window !== 'undefined' && window.location.pathname && window.location.pathname.includes('/purescan')) {
-      return;
-    }
-
     try {
       e._handledBySmartParts = true;
     } catch (_) {}
