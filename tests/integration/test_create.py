@@ -30,12 +30,6 @@ except ImportError:  # before InvenTree 1.7 the stock has its own history
 
 URL = "/plugin/smartparts/"
 
-# One transparent pixel
-PNG = base64.b64decode(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgAAIAAAUAAeImBZsA"
-    "AAAASUVORK5CYII="
-)
-
 
 def stock_history(stock):
     """Return who booked the stock, with which notes."""
@@ -107,6 +101,12 @@ class CreateTestCase(SmartPartsTestCase):
 
 
 class ImageTest(CreateTestCase):
+    # One transparent pixel
+    PNG = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgAAIAAAUAAeImBZsA"
+        "AAAASUVORK5CYII="
+    )
+
     def test_the_image_is_loaded_before_others_have_to_wait(self):
         """The transaction holds the lock that prevents duplicates (#87)."""
         level = len(connection.savepoint_ids)
@@ -139,7 +139,7 @@ class ImageTest(CreateTestCase):
         post_save.connect(edit, sender=ManufacturerPart)
         self.addCleanup(post_save.disconnect, edit, sender=ManufacturerPart)
         name = "inventree_smart_parts.services.image_handler.download_best_image"
-        with patch(name, return_value=(PNG, ".png", "lcsc", "")):
+        with patch(name, return_value=(self.PNG, ".png", "lcsc", "")):
             data = replace(found(mpn), image_url="https://example.com/a.png")
             create_part_from_data(data, update_existing=True)
         post_save.disconnect(edit, sender=ManufacturerPart)
