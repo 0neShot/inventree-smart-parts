@@ -2,6 +2,8 @@
 
 With the plugin [inventree-mcp](https://github.com/inventree/inventree-mcp), a language model such as Claude can look up parts, import a BOM or check your data through SmartParts.
 
+You do not need one. SmartParts works with fixed rules, so that the same part always gets the same category and values. A language model uses the same rules through MCP, and is an additional way to work with them.
+
 ## Set up
 
 1. Install `inventree-mcp` like any other plugin, turn it on and restart the server. SmartParts adds its tools by itself.

@@ -18,10 +18,36 @@ Scan the label on a bag, enter an MPN or choose a BOM. SmartParts creates the pa
 * **Import parts** in InvenTree's own dialog, from all distributors at once.
 * **Import a BOM** from Altium or another program. Missing parts are created.
 * **Order:** see which parts of a board cannot be ordered yet, and add their suppliers. Sponsors and other direct suppliers too.
-* **Uniform data:** `4k7` and `4700 Ω` both become `4.7 kΩ`, and SmartParts learns from your corrections.
+* **Uniform data:** `4k7` and `4700 Ω` both become `4.7 kΩ`, and each part lands in [your category](#it-learns-your-categories).
 * **AI assistants** can do most of this through [MCP](https://github.com/0neShot/inventree-smart-parts/wiki/Language-Models), with the rights of their user.
 
 If something is not certain, you are asked. Nothing is guessed.
+
+## It learns your categories
+
+![Finding and learning a category, assigning a parameter, status and log](https://raw.githubusercontent.com/0neShot/inventree-smart-parts/main/docs/images/learning.gif)
+
+Every distributor sorts its parts differently, and none like you. SmartParts finds your category in this order:
+
+1. **What you corrected before.** Choose another category in the import dialog, or move the part later. The next parts of this kind follow.
+2. **The same name** in your categories.
+3. **The kind of part**, in English and German: "Multilayer Ceramic Capacitors MLCC" belongs in "Capacitors" or "Keramikkondensatoren".
+4. **The most words in common.**
+
+If two fit equally well, or none does, you choose. The category also decides which [parameters](https://github.com/0neShot/inventree-smart-parts/wiki/Parameter-Engine) a part gets.
+
+Administrators see and change all of this on one page in the **Admin Center**: learned categories, parameter names, the state of each distributor, and a log of who did what.
+
+## Why rules, and not just AI
+
+An AI assistant could look up a part and fill in the fields. SmartParts is deterministic instead, it works with fixed rules, on purpose:
+
+* **Same input, same result.** An inventory is only useful if the same capacitor gets the same category and `100 nF` every time. A value that is wrong once in a while is hard to notice.
+* **You can see why.** Each decision comes from a rule or from an entry in a list that you can read and change.
+* **It can be tested.** Real labels and categories of the distributors are checked with every change.
+* **It works without AI.** No account, no cost per part, and no part data sent to an AI provider.
+
+[MCP](https://github.com/0neShot/inventree-smart-parts/wiki/Language-Models) comes on top, for what language is good at: "Which parts of this board can't we order yet?" The assistant uses the same rules, roles and log as everyone else. It has to look a part up before it can create it, and a doubtful BOM line is named, not written.
 
 ## Installation
 

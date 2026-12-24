@@ -66,6 +66,8 @@ If the distributor's limit is reached, searches go on with the other distributor
 
 ## Lists that SmartParts learns
 
+![Finding and learning a category, assigning a parameter, status and log](https://raw.githubusercontent.com/0neShot/inventree-smart-parts/main/docs/images/learning.gif)
+
 They are on the page of SmartParts in the **Admin Center**.
 
 | List | What it is for |
