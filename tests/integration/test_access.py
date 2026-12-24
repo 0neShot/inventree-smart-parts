@@ -1,6 +1,7 @@
 """Who can see and change what through the plugin."""
 
 import json
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.test import Client
@@ -10,6 +11,7 @@ from plugin import registry
 from stock.models import StockItem, StockLocation
 
 from .base import SmartPartsTestCase
+from .test_import import found
 
 URL = "/plugin/smartparts/"
 
@@ -36,10 +38,8 @@ class AccessTest(SmartPartsTestCase):
         admin = Client()
         admin.force_login(self.admin)
         for path in (
-            f"api/part/{self.part.pk}/",
             "api/logs/",
-            "api/stock/locations/",
-            "api/label/templates/",
+            "api/category/parameters/",
             f"api/barcode/lookup/?barcode=%7B%22part%22:{self.part.pk}%7D",
             f"api/barcode/lookup/?barcode=%7B%22stockitem%22:{self.stock.pk}%7D",
             "api/barcode/lookup/?mpn=LM358",
@@ -52,17 +52,21 @@ class AccessTest(SmartPartsTestCase):
 
     def test_a_role_that_can_add_parts_cannot_do_everything(self):
         self.assignRole("part.add")
-        body = {"mpn": "NE555", "description": "Made up"}
+        body = {"mpn": "LM358", "auto_create": True}
+        path = "inventree_smart_parts.services.part_search.search_sources"
 
-        stock = self.post(self.client, "create/", {**body, "stock_quantity": 5})
-        self.assertEqual(stock.status_code, 403)
-        self.assertFalse(Part.objects.filter(name="NE555").exists())
-        self.assertTrue(self.post(self.client, "create/", body).json()["success"])
+        with patch(path, return_value={"lcsc": found("LM358")}):
+            answer = self.post(self.client, "api/v1/import/", body)
+            self.assertEqual(answer.status_code, 200)
 
+        stock = f"api/v1/receive-stock/{self.part.pk}/"
+        self.assertEqual(
+            self.post(self.client, stock, {"quantity": 5}).status_code, 403
+        )
         self.clearRoles()
         self.assignRole("part.view")
-        update = {"update_existing": True, "existing_part_id": self.part.pk}
-        self.assertEqual(self.post(self.client, "create/", update).status_code, 403)
+        answer = self.post(self.client, "api/v1/import/", body)
+        self.assertEqual(answer.status_code, 403)
 
     def test_api_token(self):
         admin = Client()

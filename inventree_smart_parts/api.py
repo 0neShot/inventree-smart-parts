@@ -248,6 +248,9 @@ class BomImport(APIView):
     {"mpn": "Value"}, with "" for none. "edits" corrects lines by the numbers in their
     "rows", for example {"3": {"mpn": "LM358", "manufacturer": "TI"}}. A line with a
     "doubt" should be checked. Send both again with every action.
+
+    A line with an "other_manufacturer" has the MPN of a different part. If the user
+    agrees to a separate one, add "separate_part": "yes" to its edits.
     """
 
     role_required = "bom"
@@ -325,9 +328,10 @@ class BomImport(APIView):
         if not check_user_role(request.user, "part", "add"):
             raise PermissionDenied()
         rows = {
-            item.line.mpn.lower(): {
+            (item.line.mpn.lower(), item.line.manufacturer.lower()): {
                 "mpn": item.line.mpn,
                 "manufacturer": item.line.manufacturer,
+                "separate_part": item.line.separate_part,
             }
             for item in matches
             if item.status == bom_import.MISSING
@@ -346,6 +350,7 @@ class BomImport(APIView):
             "references": item.line.references,
             "rows": item.line.rows,
             "doubt": item.line.doubt,
+            "separate_part": item.line.separate_part,
             "status": item.status,
             "part": item.part.pk if item.part else None,
             "part_name": item.part.full_name if item.part else "",

@@ -51,7 +51,7 @@ If the distributor's limit is reached, searches go on with the other distributor
 
 | Setting | Default | Meaning |
 | :--- | :--- | :--- |
-| `DUPLICATE_ACTION` | `ask` | What a batch or a program does with a part that exists: `update` adds what is missing, `skip` and `ask` leave it alone. On the SmartParts page you always decide yourself. |
+| `DUPLICATE_ACTION` | `ask` | What the BOM import or a program does with a part that exists: `update` adds what is missing, `skip` and `ask` leave it alone. |
 | `COMPLETE_NEW_PARTS` | off | Completes parts that were created without SmartParts, see [Creating Parts](Creating-Parts#from-a-file). |
 | `AUTO_CREATE_MANUFACTURERS` | on | Creates the manufacturer if it is missing. |
 | `AUTO_CREATE_SUPPLIERS` | on | Creates the distributor if it is missing. |

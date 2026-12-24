@@ -6,15 +6,13 @@
 
 SmartParts fills [InvenTree](https://inventree.org/) with electronic components. Give it an MPN, a BOM or the label on a bag, and it creates the part with category, parameters, datasheet, image and supplier parts from **Mouser, DigiKey, LCSC, element14 / Farnell and TME**.
 
-![Dashboard](https://raw.githubusercontent.com/wiki/0neShot/inventree-smart-parts/images/SmartParts-dashboard-view.png)
-
 ---
 
 ## 📌 What it does
 
 | Task | Where in InvenTree |
 | :--- | :--- |
-| **Create a part** from all distributors at once | **Import from Supplier** in the list of parts, or the SmartParts page |
+| **Create a part** from all distributors at once | **Import from Supplier** in the list of parts |
 | **Complete parts** that you import from a file | in the background, if the setting "Complete New Parts" is on |
 | **Import a BOM** from Altium or another program and create the missing parts | tab **Import BOM** of an assembly |
 | **Find parts that cannot be ordered yet** and add their supplier parts | tab **Order Check** of an assembly |
@@ -29,7 +27,7 @@ It always works in the same way:
 * **Uniform values.** `4k7`, `4.7 kohm` and `4700 Ω` all become `4.7 kΩ`. A part only gets the parameters that its category in InvenTree asks for.
 * **It learns.** If you correct a category or map a parameter, the next parts follow.
 * **No duplicates.** An existing part is recognised by its MPN.
-* **Traceable.** Recent Activity shows who did what, and whether in the browser, by API, in a batch or through MCP. Everyone can only do what their roles in InvenTree allow.
+* **Traceable.** Recent Activity shows who did what, and whether in the browser, by API, in the background or through MCP. Everyone can only do what their roles in InvenTree allow.
 
 The [wiki](https://github.com/0neShot/inventree-smart-parts/wiki) explains each task step by step.
 

@@ -28,7 +28,7 @@ class ParallelSearchTest(SearchTestCase):
             client = self.clients[name].return_value
             client.search_by_mpn.side_effect = together
             client.search.side_effect = self.meet(1, lambda term: [])
-        answer = self.post("api/search/", {"mpn": "LM358"}).json()
+        answer = self.find("LM358")
         self.assertEqual(answer["sources"], {source: None for source in CLIENTS})
 
         # The similar parts, and the choice among them
@@ -37,9 +37,9 @@ class ParallelSearchTest(SearchTestCase):
             client = self.clients[name].return_value
             client.search_by_mpn.side_effect = None
             client.search.side_effect = together
-        for body in ({"mpn": "LM358"}, {"mpn": "LM358", "manufacturer": "TI"}):
+        for body in ({}, {"manufacturer": "TI"}):
             with self.subTest(body):
-                answer = self.post("api/search/", body).json()
+                answer = self.find("LM358", **body)
                 self.assertEqual(
                     answer["sources"], {source: None for source in CLIENTS}
                 )
@@ -48,11 +48,11 @@ class ParallelSearchTest(SearchTestCase):
         client = self.clients["MouserClient"]
         self.plugin.set_setting("MOUSER_API_KEY", "one")
         for _ in range(2):
-            self.post("api/search/", {"mpn": "LM358"})
+            self.find("LM358")
         client.assert_called_once_with(api_key="one")
 
         self.plugin.set_setting("MOUSER_API_KEY", "two")
-        self.post("api/search/", {"mpn": "LM358"})
+        self.find("LM358")
         client.assert_called_with(api_key="two")
 
 
@@ -75,7 +75,7 @@ class BatchSearchTest(SearchTestCase):
             return found(mpn)
 
         self.search.side_effect = search
-        job_id = self.upload("LM358", "NE555", "TL072")
+        job_id = self.start("LM358", "NE555", "TL072")
         self.run_worker()
         self.assertEqual(self.job(job_id)["created"], 3)
         self.assertEqual(
@@ -85,7 +85,7 @@ class BatchSearchTest(SearchTestCase):
 
     def test_nothing_is_searched_in_vain(self):
         add_part("NE555", "NE555")
-        job_id = self.upload("LM358", "NE555", "LM358", "TL072")
+        job_id = self.start("LM358", "NE555", "LM358", "TL072")
         self.run_worker()
 
         job = self.job(job_id)
@@ -93,7 +93,7 @@ class BatchSearchTest(SearchTestCase):
         self.assertCountEqual(self.searched(), ["LM358", "TL072"])
 
     def test_what_was_searched_is_used_when_the_time_is_up(self):
-        self.upload(*[f"MPN{number}" for number in range(12)])
+        self.start(*[f"MPN{number}" for number in range(12)])
         with patch(f"{JOBS}.time.monotonic", side_effect=[0, 1] + [99] * 50):
             self.run_worker(steps=1)
 

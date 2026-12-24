@@ -45,6 +45,7 @@ class ImportRequest(LookupRequest):
     )
     code = serializers.CharField()
     update_existing = StrictBoolean(default=False)
+    separate_part = StrictBoolean(default=False)
 
 
 class StockRequest(serializers.Serializer):
@@ -92,7 +93,9 @@ class PartImport(APIView):
     POST {"mpn", "manufacturer", "category", "code"}: import a part as looked up.
 
     A part that exists is never created again. With "update_existing" what it lacks
-    is added, and its values are kept.
+    is added, and its values are kept. If "existing_part" of the lookup has
+    "other_manufacturer", it is a different part with the same MPN. Only with
+    "separate_part", after a user has agreed, the new one is created next to it.
     """
 
     role_required = "part"
@@ -122,6 +125,7 @@ class PartImport(APIView):
             category.pk,
             update_existing=options["update_existing"],
             user=request.user,
+            separate_part=options["separate_part"],
         )
         if not result.success and result.action != "skipped":
             _log(request, f"Part creation failed for {mpn}", result.message, "ERROR")

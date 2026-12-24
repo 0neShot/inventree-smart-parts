@@ -393,7 +393,7 @@ def normalize_parameter_list(parameters: list) -> list:
     Returns a new list with normalized values.
 
     Parameters with empty or placeholder values (e.g. "-", "N/A", "unknown")
-    are stripped out so they never reach the editor UI or the database.
+    are stripped out so they are neither shown nor saved.
     """
     from .part_creator import is_useless_value
 

@@ -1,8 +1,8 @@
 """
 Part Search
 ===========
-Asks the distributors for a part and finds the category for it. The dashboard, the
-API and the batch all use this, so that they find the same.
+Asks the distributors for a part and finds the category for it. The import dialog,
+the API and the background jobs all use this, so that they find the same.
 """
 
 import logging
@@ -371,7 +371,6 @@ def match_category(plugin, distributor_category: str) -> Optional[dict]:
         "path": match.path,
         "score": match.score,
         "candidates": match.candidates,
-        # The editor sends it back on save, so that a correction can be learned
         "distributor_category": distributor_category,
     }
 

@@ -6,7 +6,6 @@ from dataclasses import replace
 from unittest.mock import patch
 
 from django.contrib.contenttypes.models import ContentType
-from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
 from django.db.models.signals import post_save
 from django_q.models import OrmQ
@@ -17,7 +16,7 @@ from part.models import Part, PartCategory
 from plugin import registry
 from stock.models import StockItem, StockLocation
 
-from inventree_smart_parts.batch import importer
+from inventree_smart_parts.batch import importer, jobs
 from inventree_smart_parts.services.part_creator import create_part_from_data
 
 from .base import SmartPartsTestCase
@@ -64,30 +63,29 @@ class CreateTestCase(SmartPartsTestCase):
         )
 
     def create(self, mpn="LM358", **body):
-        body = {"mpn": mpn, "manufacturer": "TI", "description": "Made up", **body}
-        return self.post("create/", body).json()
+        """Create a part by API with what the distributor has. Returns the answer."""
+        with patch(
+            "inventree_smart_parts.services.part_search.search_sources",
+            return_value={"lcsc": found(mpn, ("Channels", "2"))},
+        ):
+            body = {"mpn": mpn, "auto_create": True, **body}
+            return self.post("api/v1/import/", body).json()
 
-    def batch(self, *mpns, assembly_name=""):
-        """Import the MPNs and return the finished job as the batch page sees it."""
+    def receive(self, part_id, **body):
+        body = {"quantity": 5, **body}
+        return self.post(f"api/v1/receive-stock/{part_id}/", body)
+
+    def batch(self, *mpns):
+        """Create the parts in the background and return the finished job."""
         with patch("inventree_smart_parts.api_clients.LCSCClient") as client:
-            client.return_value.search_by_mpn.side_effect = lambda mpn: found(
-                mpn, ("Channels", "2")
-            )
-            job_id = self.upload(*mpns, assembly_name=assembly_name)
+            client.return_value.search_by_mpn.side_effect = found
+            job_id = self.start(*mpns)
             self.run_worker()
         return self.job(job_id)
 
-    def upload(self, *mpns, assembly_name=""):
-        answer = self.client.post(
-            f"{URL}batch/upload/",
-            {
-                "file": SimpleUploadedFile("mpn.csv", b"mpn"),
-                "reviewed_rows": json.dumps([{"mpn": mpn} for mpn in mpns]),
-                "create_assembly": "true" if assembly_name else "",
-                "assembly_name": assembly_name,
-            },
-        )
-        return answer.json()["job_id"]
+    def start(self, *mpns):
+        rows = [{"mpn": mpn, "manufacturer": ""} for mpn in mpns]
+        return jobs.start(rows, self.user, file_name="bom.csv")
 
     def run_worker(self, steps=100):
         """Do what InvenTree's background worker does with the queued steps."""
@@ -188,15 +186,15 @@ class CreatorTest(CreateTestCase):
         self.assertIn("Created with SmartParts by Ada Example", note.content)
         self.assertEqual(note.updated_by, self.user)
 
-    def test_dashboard(self):
+    def test_everything_that_is_created(self):
         shelf = StockLocation.objects.create(name="Shelf")
-        answer = self.create(
-            parameters=[{"name": "Channels", "value": "2"}],
+        data = replace(
+            found("LM358", ("Channels", "2")),
             datasheet_url="https://example.com/lm358.pdf",
-            stock_quantity=5,
-            stock_location_id=shelf.pk,
         )
-        part = Part.objects.get(pk=answer["part_id"])
+        result = create_part_from_data(data, user=self.user)
+        part = Part.objects.get(pk=result.part_id)
+        self.receive(part.pk, location=shelf.pk)
 
         self.assertCreator(part)
         self.assertEqual(parameter(part, "Channels").updated_by, self.user)
@@ -208,34 +206,24 @@ class CreatorTest(CreateTestCase):
 
     def test_update_has_no_new_creator(self):
         part = add_part("LM358", "LM358")
-        self.create(
-            update_existing=True,
-            existing_part_id=part.pk,
-            parameters=[{"name": "Channels", "value": "2"}],
-        )
+        self.assertEqual(self.create(update_existing=True)["action"], "updated")
         part.refresh_from_db()
 
         self.assertIsNone(part.creation_user)
         self.assertFalse(Note.objects.exists())
-        self.assertEqual(parameter(part, "Channels").updated_by, self.user)
+        self.assertEqual(part.parameters_list.get().updated_by, self.user)
 
     def test_api(self):
-        with patch(
-            "inventree_smart_parts.services.part_search.search_sources",
-            return_value={"lcsc": found()},
-        ):
-            answer = self.post("api/v1/import/", {"mpn": "LM358", "auto_create": True})
-        self.assertCreator(Part.objects.get(pk=answer.json()["part_id"]))
+        self.assertCreator(Part.objects.get(pk=self.create()["part_id"]))
 
     def test_batch(self):
-        job = self.batch("LM358", assembly_name="Board")
+        self.batch("LM358")
 
         part = Part.objects.get(name="LM358")
         self.assertCreator(part)
         if AuditLogEntry:
             entries = AuditLogEntry.objects.get_for_object(part)
             self.assertEqual({entry.actor for entry in entries}, {self.user})
-        self.assertCreator(Part.objects.get(pk=job["assembly"]["part_id"]))
 
 
 class LocationTest(CreateTestCase):
@@ -251,64 +239,51 @@ class LocationTest(CreateTestCase):
             ("LM358", None, self.shelf),
             ("NE555", self.drawer.pk, self.drawer),
         ):
-            answer = self.create(
-                mpn,
-                category_id=self.category.pk,
-                stock_quantity=5,
-                stock_location_id=chosen,
-            )
-            stock = StockItem.objects.get(part=answer["part_id"])
+            part = add_part(mpn)
+            part.category = self.category
+            part.save()
+            answer = self.receive(part.pk, location=chosen).json()
+            stock = StockItem.objects.get(part=part)
             self.assertEqual(stock.location, expected)
-            self.assertIn(expected.name, answer["stock"]["message"])
+            self.assertIn(expected.name, answer["message"])
 
-    def test_nothing_is_created_without_a_valid_location(self):
+    def test_nothing_is_booked_without_a_valid_location(self):
         building = StockLocation.objects.create(name="Building", structural=True)
+        part = add_part("LM358")
         for location in (None, 99999, building.pk):
             with self.subTest(location):
-                answer = self.create(stock_quantity=5, stock_location_id=location)
-                self.assertFalse(answer["success"])
-                self.assertIn("location", answer["message"])
-        self.assertFalse(Part.objects.exists())
-
-    def test_stock_api(self):
-        part = add_part("LM358")
-        body = {"part_id": part.pk, "quantity": 5}
-
-        answer = self.post("api/stock/create/", body)
-        self.assertEqual(answer.status_code, 400)
+                answer = self.receive(part.pk, location=location)
+                self.assertEqual(answer.status_code, 400)
+                self.assertIn("location", str(answer.json()))
         self.assertFalse(StockItem.objects.exists())
 
+    def test_location_of_the_part(self):
+        part = add_part("LM358")
         part.default_location = self.shelf
         part.save()
-        self.assertTrue(self.post("api/stock/create/", body).json()["success"])
+        self.assertEqual(self.receive(part.pk).status_code, 200)
         self.assertEqual(StockItem.objects.get().location, self.shelf)
 
     def test_without_any_locations(self):
         StockLocation.objects.all().delete()
-        self.assertTrue(self.create(stock_quantity=5)["stock"]["success"])
+        self.assertEqual(self.receive(add_part("LM358").pk).status_code, 200)
 
 
 class CreateOnceTest(CreateTestCase):
     def test_existing_parts_are_not_created_again(self):
-        shelf = StockLocation.objects.create(name="Shelf")
         part = add_part("Amplifier", "LM358")
         # The user may add parts, but neither see nor change them
         self.user.is_superuser = False
         self.user.save()
         self.clearRoles()
         self.assignRole("part.add")
-        self.assignRole("stock.add")
 
-        for body in ({}, {"update_existing": True}):
-            answer = self.create(
-                "lm358", stock_quantity=5, stock_location_id=shelf.pk, **body
-            )
-            self.assertFalse(answer["success"])
-            self.assertEqual(answer["action"], "skipped")
-            self.assertEqual(answer["part_id"], part.pk)
-            self.assertIn("Amplifier", answer["message"])
+        answer = self.create("lm358")
+        self.assertFalse(answer["created"])
+        self.assertEqual(answer["action"], "skipped")
+        self.assertEqual(answer["part_id"], part.pk)
+        self.assertIn("Amplifier", answer["message"])
         self.assertEqual(Part.objects.count(), 1)
-        self.assertFalse(StockItem.objects.exists())
 
     def test_an_update_finds_the_part_itself(self):
         part = add_part("Amplifier", "LM358")
@@ -317,13 +292,6 @@ class CreateOnceTest(CreateTestCase):
 
         self.assertEqual((result.action, result.part_id), ("updated", part.pk))
         self.assertEqual(Part.objects.count(), 1)
-
-    def test_dashboard_only_updates_the_part_it_names(self):
-        part = add_part("Amplifier", "LM358")
-
-        answer = self.create(update_existing=True)
-
-        self.assertEqual((answer["action"], answer["part_id"]), ("skipped", part.pk))
 
     def test_batch_updates_the_part_of_an_order_number(self):
         part = add_part("Amplifier", "LM358")
@@ -336,22 +304,12 @@ class CreateOnceTest(CreateTestCase):
 
         self.assertEqual((row.action, row.part_id), ("updated", part.pk))
 
-    def test_assembly_is_not_created_again(self):
-        self.batch("LM358", assembly_name="Board")
-        job = self.batch("LM358", assembly_name="board")
-
-        self.assertIn("already exists", job["assembly"]["errors"][0])
-        self.assertEqual(Part.objects.filter(assembly=True).count(), 1)
-
 
 class CompanyTest(CreateTestCase):
     """Each setting decides about its own kind of company."""
 
     def import_everywhere(self):
         """Import a part in each way. Returns {way: (part, message)}."""
-        offer = {"supplier_name": "LCSC", "supplier_sku": "C1"}
-        dashboard = self.create("DASHBOARD1", supplier_data=[offer])
-
         with patch("inventree_smart_parts.api_clients.LCSCClient") as client:
             client.return_value.search_by_mpn.side_effect = lambda mpn: replace(
                 found(mpn), supplier_name="LCSC", supplier_sku=f"C-{mpn}"
@@ -359,7 +317,6 @@ class CompanyTest(CreateTestCase):
             api = self.post("api/v1/import/", {"mpn": "API1", "auto_create": True})
             row = importer._process_single_row({"mpn": "BATCH1"}, 1, self.plugin)
         return {
-            "dashboard": (dashboard["part_id"], dashboard["message"]),
             "api": (api.json()["part_id"], api.json()["message"]),
             "batch": (row.part_id, row.message),
         }

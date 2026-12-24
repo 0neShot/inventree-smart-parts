@@ -17,14 +17,13 @@ import logging
 import time
 from dataclasses import asdict
 from datetime import datetime, timedelta
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
 from ..services.activity_logger import log_activity
-from ..services.assembly_builder import BomItemSpec, create_assembly_with_bom
 from ..services.creator import acting_as
 from . import importer
 
@@ -43,21 +42,14 @@ MAX_ATTEMPTS = 2
 WAITING_SECONDS = 15
 
 
-def start(
-    rows: List[Dict[str, str]],
-    user,
-    file_name: str = "",
-    assembly: Optional[Dict[str, Any]] = None,
-) -> str:
+def start(rows: List[Dict[str, str]], user, file_name: str = "") -> str:
     """
     Queue a batch and return its id.
 
     Args:
-        rows:      Parsed rows of the file
+        rows:      The parts to create, each with its mpn and manufacturer
         user:      Who started the import
-        file_name: Shown in the list of imports
-        assembly:  Name, description, revision and category_id of the assembly to
-                   create from the parts, if one is wanted
+        file_name: The file they are from
     """
     from common.models import DataOutput
 
@@ -71,7 +63,6 @@ def start(
             "file_name": file_name,
             "rows": rows,
             "results": [],  # one BatchRowResult for each finished row
-            "assembly": assembly,
             "started_at": now,
             "updated_at": now,
             "completed_at": None,
@@ -92,18 +83,13 @@ def find(job_id, user):
     return _visible(user).filter(pk=job_id).first() if str(job_id).isdigit() else None
 
 
-def recent(user, limit: int = 5) -> list:
-    """Return the last jobs of the user, newest first."""
-    return list(_all().filter(user=user).order_by("-pk")[:limit])
-
-
 def summary(job) -> Dict[str, Any]:
-    """Return the progress and the result of a job, as the batch page shows it."""
+    """Return the progress and the result of a job, as the tab "Import BOM" shows it."""
     state = job.errors
     results = state["results"]
     done = [r["action"] for r in results if r["status"] == "success"]
     failed = [r for r in results if r["status"] == "error"]
-    answer = {
+    return {
         "job_id": str(job.pk),
         "file_name": state["file_name"],
         "status": _status(job),
@@ -122,16 +108,6 @@ def summary(job) -> Dict[str, Any]:
             for r in failed
         ],
     }
-    if state["assembly"]:
-        answer["assembly"] = {
-            "name": state["assembly"]["name"],
-            "part_id": None,
-            "url": "",
-            "bom_count": 0,
-            "errors": [],
-            **state["assembly"].get("result", {}),
-        }
-    return answer
 
 
 def run_step(plugin, job_id: int) -> None:
@@ -141,13 +117,10 @@ def run_step(plugin, job_id: int) -> None:
         return
 
     with acting_as(job.user):
-        rows_left = job.progress < job.total
-        if rows_left and not _import_rows(plugin, job):
+        if job.progress < job.total and not _import_rows(plugin, job):
             return
-        # An assembly can take long, so it gets a step of its own
-        if job.progress == job.total and not (rows_left and job.errors["assembly"]):
-            if not _finish(job):
-                return
+        if job.progress == job.total and not _finish(job):
+            return
 
     if not job.complete:
         _queue(job.pk)
@@ -214,37 +187,13 @@ def _log_row(result, user) -> None:
 
 
 def _finish(job) -> bool:
-    """
-    Create the assembly, if one is wanted, and complete the job.
-    False if the job was deleted meanwhile.
-    """
-    state = job.errors
-    assembly = state["assembly"]
-    # Both or nothing, so that a step that was stopped can start over
-    with transaction.atomic():
-        if assembly:
-            try:
-                with transaction.atomic():
-                    assembly["result"] = _create_assembly(job)
-            except Exception as e:
-                logger.error(f"Batch job {job.pk}: assembly failed", exc_info=True)
-                assembly["result"] = {"errors": [f"Assembly creation failed: {e}"]}
-        job.complete = True
-        state["completed_at"] = timezone.now().isoformat()
-        state["busy_until"] = None
-        if not _save(job):
-            transaction.set_rollback(True)
-            return False
+    """Complete the job. False if it was deleted meanwhile."""
+    job.complete = True
+    job.errors["completed_at"] = timezone.now().isoformat()
+    job.errors["busy_until"] = None
+    if not _save(job):
+        return False
 
-    if assembly:
-        result = assembly["result"]
-        created = bool(result.get("part_id"))
-        _log(
-            "INFO" if created else "ERROR",
-            f"Assembly {'' if created else 'not '}created: {assembly['name']}",
-            "; ".join(result["errors"]),
-            job.user,
-        )
     counts = summary(job)
     _log(
         "INFO",
@@ -254,51 +203,6 @@ def _finish(job) -> bool:
         job.user,
     )
     return True
-
-
-def _create_assembly(job) -> Dict[str, Any]:
-    state = job.errors
-    assembly = state["assembly"]
-    if state["attempts"] > MAX_ATTEMPTS:
-        return {"errors": ["Stopped, because creating the assembly took too long"]}
-
-    # A duplicate has the id of the existing part, which belongs into the BOM as well
-    specs = [
-        BomItemSpec(
-            part_id=result["part_id"],
-            quantity=_quantity(row),
-            mpn=result["mpn"],
-            reference=row.get("designator", ""),
-        )
-        for row, result in zip(state["rows"], state["results"])
-        if result["part_id"] and result["status"] != "error"
-    ]
-    if not specs:
-        return {
-            "errors": ["No parts were successfully imported – assembly not created."]
-        }
-
-    created = create_assembly_with_bom(
-        assembly_name=assembly["name"],
-        bom_specs=specs,
-        category_id=assembly["category_id"],
-        description=assembly["description"],
-        revision=assembly["revision"],
-        user=job.user,
-    )
-    return {
-        "part_id": created.assembly_part_id,
-        "url": created.assembly_url,
-        "bom_count": created.bom_items_created,
-        "errors": created.errors,
-    }
-
-
-def _quantity(row) -> float:
-    try:
-        return float(row.get("quantity") or 1)
-    except (ValueError, TypeError):
-        return 1.0
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -381,8 +285,6 @@ def _is_waiting(job) -> bool:
 def _status(job) -> str:
     if job.complete:
         return "completed"
-    if job.progress == job.total:
-        return "phase2" if job.errors["assembly"] else "running"
     if job.progress or _is_busy(job):
         return "running"
     return "pending"

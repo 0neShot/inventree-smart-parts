@@ -15,7 +15,7 @@ A list of parts or a BOM takes longer than one request. It runs in the backgroun
 | Request | What it does |
 | :--- | :--- |
 | `GET api/v1/part-lookup/?mpn=LM358` | Shows what an import would create. Optional: `manufacturer`, `category` (ID). Without an exact match, `candidates` has similar parts. |
-| `POST api/v1/part-import/` | Creates that part. Needs `mpn`, `manufacturer`, `category` and the `code` of the lookup, which is valid for an hour. With `"update_existing": true`, an existing part gets what it lacks. |
+| `POST api/v1/part-import/` | Creates that part. Needs `mpn`, `manufacturer`, `category` and the `code` of the lookup, which is valid for an hour. With `"update_existing": true`, an existing part gets what it lacks. For `"separate_part"`, see [below](#the-same-mpn-from-another-manufacturer). |
 | `GET api/v1/part-check/<part>/` | Lists what is missing or wrong: parameters, units, duplicates, suppliers. |
 | `POST api/v1/receive-stock/<part>/` | Adds a stock item: `quantity`, and optionally `location` (ID) and `batch`. |
 | `POST api/v1/value-check/` | Looks for [values without a unit](Troubleshooting#values-from-version-120-or-older) in the background. Needs the role "part change". While a check is running, its number is returned. |
@@ -57,9 +57,14 @@ else:
 | `auto_create` | `false` | Creates the part. If its category is not certain, it goes into the default category. |
 | `dry_run` | `false` | Never writes anything. |
 | `update_existing` | setting | `true` adds what an existing part lacks, `false` leaves it alone. Without it, `DUPLICATE_ACTION` decides. |
+| `separate_part` | `false` | `true` creates the part although [another manufacturer](#the-same-mpn-from-another-manufacturer) has the same MPN. |
 | `full_response` | `false` | Also returns all data of each distributor. |
 
 A part that exists is never created again. The `action` is then `skipped` or `updated`, and `part_id` is the existing part.
+
+### The same MPN from another manufacturer
+
+It is a different part. If InvenTree has one, `existing_part` of the lookup, or `duplicate` here, has `"other_manufacturer": true`. That part is not updated, and the new one is not created: the `action` is `skipped`. Ask your user, and send `"separate_part": true` if a separate part is wanted. In a BOM, add `"separate_part": "yes"` to the `edits` of the line.
 
 `POST api/v1/raw-lookup/` with an `mpn` returns the answer of each distributor as it is, to look for errors.
 

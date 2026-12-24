@@ -23,6 +23,8 @@ class DuplicateResult:
     existing_manufacturer: str = ""
     match_type: str = ""  # 'exact_mpn', 'fuzzy_mpn', 'name_match'
     confidence: float = 0.0
+    # The same MPN, but clearly a different part. See create_part_from_data.
+    other_manufacturer: bool = False
 
 
 def check_duplicate(mpn: str, manufacturer: str = "") -> DuplicateResult:
@@ -34,7 +36,8 @@ def check_duplicate(mpn: str, manufacturer: str = "") -> DuplicateResult:
     2. Part named like the MPN, for parts without a manufacturer part
     3. Same MPN apart from packaging suffixes such as -TR
 
-    If several match, the one from the given manufacturer is preferred.
+    A part that is clearly from another manufacturer than the given one only counts if
+    there is no other, and has other_manufacturer set.
     A database error is raised: treating it as "no duplicate" would create one.
     """
     from company.models import ManufacturerPart
@@ -43,58 +46,81 @@ def check_duplicate(mpn: str, manufacturer: str = "") -> DuplicateResult:
     mpn = (mpn or "").strip()
     if not mpn:
         return DuplicateResult()
+    wanted = (manufacturer or "").strip()
 
-    def best(matches):
-        wanted = (manufacturer or "").strip().lower()
-        return min(
-            matches,
-            key=lambda match: (
-                (match.manufacturer.name.lower() if match.manufacturer else "")
-                != wanted,
-                match.MPN != mpn,
-                match.pk,
-            ),
-        )
+    def order(match):
+        name = _name(match)
+        return name.lower() != wanted.lower(), match.MPN != mpn, match.pk
 
-    def result(match, match_type, confidence):
-        return DuplicateResult(
-            is_duplicate=True,
-            existing_part_id=match.part.pk,
-            existing_part_name=match.part.name,
-            existing_mpn=match.MPN,
-            existing_manufacturer=(
-                match.manufacturer.name if match.manufacturer else ""
-            ),
-            match_type=match_type,
-            confidence=confidence,
-        )
+    def from_matches(matches, match_type):
+        for match in sorted(matches, key=order):
+            yield DuplicateResult(
+                is_duplicate=True,
+                existing_part_id=match.part.pk,
+                existing_part_name=match.part.name,
+                existing_mpn=match.MPN,
+                existing_manufacturer=_name(match),
+                match_type=match_type,
+                confidence=(
+                    0.7
+                    if match_type == "fuzzy_mpn"
+                    else 1.0 if match.MPN == mpn else 0.95
+                ),
+                other_manufacturer=_is_other(wanted, [_name(match)]),
+            )
 
-    candidates = ManufacturerPart.objects.select_related("part", "manufacturer")
-
-    if same := list(candidates.filter(MPN__iexact=mpn)):
-        match = best(same)
-        return result(match, "exact_mpn", 1.0 if match.MPN == mpn else 0.95)
-
-    if part := Part.objects.filter(name__iexact=mpn).order_by("pk").first():
-        return DuplicateResult(
-            is_duplicate=True,
-            existing_part_id=part.pk,
-            existing_part_name=part.name,
-            existing_mpn=part.name,
-            match_type="name_match",
-            confidence=0.9,
-        )
+    def from_names(parts):
+        for part in parts:
+            names = [_name(item) for item in part.manufacturer_parts.all()]
+            is_other = _is_other(wanted, names)
+            yield DuplicateResult(
+                is_duplicate=True,
+                existing_part_id=part.pk,
+                existing_part_name=part.name,
+                existing_mpn=part.name,
+                existing_manufacturer=", ".join(names) if is_other else "",
+                match_type="name_match",
+                confidence=0.9,
+                other_manufacturer=is_other,
+            )
 
     base = strip_suffixes(mpn)
-    similar = [
-        match
-        for match in candidates.filter(MPN__istartswith=base)
-        if strip_suffixes(match.MPN) == base
-    ]
-    if similar:
-        return result(best(similar), "fuzzy_mpn", 0.7)
+    candidates = ManufacturerPart.objects.select_related("part", "manufacturer")
+    named = Part.objects.filter(name__iexact=mpn).order_by("pk")
+    others = []
+    for results in (
+        from_matches(candidates.filter(MPN__iexact=mpn), "exact_mpn"),
+        from_names(named.prefetch_related("manufacturer_parts__manufacturer")),
+        from_matches(
+            [
+                match
+                for match in candidates.filter(MPN__istartswith=base)
+                if strip_suffixes(match.MPN) == base
+            ],
+            "fuzzy_mpn",
+        ),
+    ):
+        for result in results:
+            if not result.other_manufacturer:
+                return result
+            others.append(result)
+    return others[0] if others else DuplicateResult()
 
-    return DuplicateResult()
+
+def _name(manufacturer_part) -> str:
+    company = manufacturer_part.manufacturer
+    return company.name if company else ""
+
+
+def _is_other(wanted: str, names: List[str]) -> bool:
+    """Tell if a part is clearly from another manufacturer. Unknown ones are not."""
+    from .order_check import same_manufacturer
+
+    return bool(
+        wanted
+        and names
+        and all(name and not same_manufacturer(name, wanted) for name in names)
+    )
 
 
 def check_duplicates_batch(mpn_list: List[str]) -> Dict[str, DuplicateResult]:

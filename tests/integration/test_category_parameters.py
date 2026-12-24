@@ -210,20 +210,6 @@ class MoveTest(MoveMixin, CreateTestCase):
 
         self.assertNotIn("Mounting", parameters(part))
 
-    def test_the_dashboard_sends_the_values_that_do_not_fit_yet(self):
-        rows = [dict(zip(("name", "value", "unit"), row)) for row in VALUES]
-        answer = self.create(
-            "R2",
-            category_id=self.default.pk,
-            parameters=[],
-            all_parameters=rows,
-        )
-        part = Part.objects.get(pk=answer["part_id"])
-
-        self.save(part, category=self.resistors)
-
-        self.assertEqual(parameters(part)["Resistance"], "10 kΩ")
-
 
 class OlderPartTest(MoveMixin, CreateTestCase):
     """Parts from before the values were kept are looked up once."""

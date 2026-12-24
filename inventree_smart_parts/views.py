@@ -10,7 +10,7 @@ import logging
 from datetime import datetime, timezone
 from functools import wraps
 
-from django.http import JsonResponse, HttpResponse
+from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.views.decorators.csrf import (
     csrf_exempt,
@@ -19,13 +19,6 @@ from django.views.decorators.csrf import (
 )
 
 logger = logging.getLogger("inventree_smart_parts.views")
-
-
-def _is_useless_param_value(value: str) -> bool:
-    """Thin wrapper around part_creator.is_useless_value for parameter filtering."""
-    from .services.part_creator import is_useless_value
-
-    return is_useless_value(value)
 
 
 # ── Persistent Activity Logger ──────────────────────────────────────────────
@@ -112,8 +105,9 @@ def browser_or_token(view):
 # ═══════════════════════════════════════════════════════════════════
 
 
+@ensure_csrf_cookie
 def dashboard(request):
-    """Main dashboard with quick search and recent activity."""
+    """Start page: status of the distributors and recent activity."""
     plugin = _get_plugin()
     context = {
         "plugin": plugin,
@@ -364,178 +358,20 @@ def _duplicate_to_dict(duplicate) -> dict:
         "part_id": duplicate.existing_part_id,
         "part_name": duplicate.existing_part_name,
         "existing_mpn": duplicate.existing_mpn,
+        "existing_manufacturer": duplicate.existing_manufacturer,
+        # Then it is a different part, see "separate_part"
+        "other_manufacturer": duplicate.other_manufacturer,
         "match_type": duplicate.match_type,
         "confidence": duplicate.confidence,
     }
 
 
 # ═══════════════════════════════════════════════════════════════════
-#  MPN Search
+#  Answers of the distributors as JSON
 # ═══════════════════════════════════════════════════════════════════
 
 
-def search(request):
-    """Search results page (renders after form submit)."""
-    return render(request, "inventree_smart_parts/search_results.html", {})
-
-
-@browser_or_token
-@requires("part.view_part")
-def api_search(request):
-    """AJAX endpoint: search for a part by MPN across all enabled APIs."""
-    if request.method != "POST":
-        return JsonResponse({"error": "POST required"}, status=405)
-
-    try:
-        body = json.loads(request.body)
-    except json.JSONDecodeError:
-        return JsonResponse({"error": "Invalid JSON"}, status=400)
-
-    mpn = body.get("mpn", "").strip()
-    if not mpn:
-        return JsonResponse({"error": "MPN is required"}, status=400)
-    manufacturer = str(body.get("manufacturer") or "").strip()
-
-    plugin = _get_plugin()
-    if not plugin:
-        return JsonResponse({"error": "Plugin not loaded"}, status=500)
-
-    _log_activity(request, "INFO", f"Searching for MPN: {mpn}")
-
-    from .services.duplicate_checker import check_duplicate
-    from .services.category_mapper import get_all_categories_for_ui
-    from .services.part_search import describe_similar, find_part, match_category
-
-    merged, found, similar = find_part(plugin, mpn, manufacturer)
-    results = _results_to_dict(found)
-    hits = sum(1 for result in results.values() if result and "error" not in result)
-
-    logger.debug(
-        f"Search '{mpn}': {hits} API result(s), "
-        f"merged {len(merged.raw_data.get('supplier_data', [])) if merged else 0} supplier(s)"
-    )
-
-    category_match = match_category(plugin, merged.category) if merged else None
-
-    # Duplicate check
-    dup_info = None
-    if merged:
-        dup = check_duplicate(merged.mpn, merged.manufacturer)
-        if dup.is_duplicate:
-            dup_info = _duplicate_to_dict(dup)
-
-    # All categories for manual selection
-    all_categories = get_all_categories_for_ui()
-
-    # Normalize parameters (data cleaning)
-    from .services.parameter_normalizer import normalize_parameter_list
-
-    merged_dict = _part_data_to_dict(merged) if merged else None
-    if merged_dict and merged_dict.get("parameters"):
-        merged_dict["parameters"] = normalize_parameter_list(merged_dict["parameters"])
-
-    # Also normalize per-source parameters
-    for src_key, src_data in results.items():
-        if (
-            isinstance(src_data, dict)
-            and "parameters" in src_data
-            and not src_data.get("error")
-        ):
-            src_data["parameters"] = normalize_parameter_list(src_data["parameters"])
-
-    limit_params = bool(
-        plugin.get_setting("LIMIT_PARAMETERS_TO_CATEGORY") if plugin else True
-    )
-
-    if merged_dict and "parameters" in merged_dict:
-        # Retain full normalized distributor parameters for UI re-filtering on category change
-        merged_dict["all_parameters"] = list(merged_dict["parameters"])
-        merged_dict["excluded_parameters"] = []
-
-        if limit_params:
-            from .core import get_resolved_category_templates
-            from .services.parameter_normalizer import filter_parameters_by_category
-
-            cat_id = category_match.get("id") if category_match else None
-            category_obj = None
-            if cat_id:
-                try:
-                    from part.models import PartCategory
-
-                    category_obj = PartCategory.objects.get(pk=cat_id)
-                except Exception:
-                    category_obj = None
-
-            if category_obj and not getattr(category_obj, "structural", False):
-                resolved = get_resolved_category_templates(category_obj)
-                fr = filter_parameters_by_category(merged_dict["parameters"], resolved)
-                merged_dict["parameters"] = fr.accepted_parameters
-                merged_dict["excluded_parameters"] = fr.dropped_parameters
-            else:
-                # No valid category matched or category is structural:
-                # Exclude all distributor parameters from active list until user picks a category
-                merged_dict["excluded_parameters"] = [
-                    {
-                        "supplier_key": p.get("name", ""),
-                        "supplier_value": p.get("value", ""),
-                    }
-                    for p in merged_dict["all_parameters"]
-                ]
-                merged_dict["parameters"] = []
-
-    response = {
-        "mpn": mpn,
-        "sources": results,
-        "merged": merged_dict,
-        # Parts to choose from if there is no exact match
-        "candidates": _similar_to_dict(similar),
-        "category_match": category_match,
-        "duplicate": dup_info,
-        "categories": all_categories,
-        # Tells the JS editor whether to gate parameters on category selection
-        "limit_parameters_to_category": limit_params,
-        "excluded_parameters": (
-            merged_dict.get("excluded_parameters", []) if merged_dict else []
-        ),
-    }
-
-    _log_activity(
-        request,
-        "INFO",
-        f"Search complete for {mpn}",
-        (
-            f"{len(similar)} part(s) to choose from: "
-            f"{describe_similar(similar, mpn, manufacturer)}"
-            if similar
-            else f"{hits} source(s) returned data"
-        ),
-    )
-
-    return JsonResponse(response)
-
-
-# ═══════════════════════════════════════════════════════════════════
-#  Part Creation
-# ═══════════════════════════════════════════════════════════════════
-
-
-def _location_problem(location_id, part_id, category_id) -> str:
-    """Return why stock of the part cannot be booked there, or an empty text."""
-    from part.models import Part, PartCategory
-
-    from .services.stock_manager import resolve_location
-
-    part = Part.objects.filter(pk=part_id).first() or Part()
-    if not part.category and category_id:
-        part.category = PartCategory.objects.filter(pk=category_id).first()
-    try:
-        resolve_location(part, location_id)
-    except ValueError as e:
-        return str(e)
-    return ""
-
-
-def _receive_stock(request, part_id, quantity, body, prefix="") -> dict:
+def _receive_stock(request, part_id, quantity, body) -> dict:
     """Book stock with the options from the body, and log it."""
     from part.models import Part
 
@@ -544,9 +380,9 @@ def _receive_stock(request, part_id, quantity, body, prefix="") -> dict:
     result = create_stock_item(
         part_id=int(part_id),
         quantity=quantity,
-        location_id=body.get(f"{prefix}location_id") or None,
-        batch=body.get(f"{prefix}batch", ""),
-        delete_on_deplete=bool(body.get(f"{prefix}delete_on_deplete", True)),
+        location_id=body.get("location_id") or None,
+        batch=body.get("batch", ""),
+        delete_on_deplete=bool(body.get("delete_on_deplete", True)),
         user=request.user,
     )
     part = Part.objects.filter(pk=part_id).first()
@@ -579,435 +415,6 @@ def _print_label(request, stock_item_id, template_id, plugin_slug: str) -> dict:
 
 
 @browser_or_token
-def create_part(request):
-    """Create a part from confirmed search results."""
-    if request.method != "POST":
-        return JsonResponse({"error": "POST required"}, status=405)
-
-    try:
-        body = json.loads(request.body)
-    except json.JSONDecodeError:
-        return JsonResponse({"error": "Invalid JSON"}, status=400)
-
-    updates = body.get("update_existing") and body.get("existing_part_id")
-    denied = _check_perm(request, "part.change_part" if updates else "part.add_part")
-    if not denied and float(body.get("stock_quantity") or 0) > 0:
-        denied = _check_perm(request, "stock.add_stockitem")
-    if denied:
-        return denied
-
-    plugin = _get_plugin()
-    if not plugin:
-        return JsonResponse({"error": "Plugin not loaded"}, status=500)
-
-    from .api_clients.base import PartData, PartParameter
-    from .services.part_creator import create_part_from_data
-
-    # Reconstruct PartData from the request
-    part_data = PartData(
-        mpn=body.get("mpn", ""),
-        manufacturer=body.get("manufacturer", ""),
-        description=body.get("description", ""),
-        name=body.get("name", ""),
-        category=body.get("distributor_category", ""),
-        datasheet_url=body.get("datasheet_url", ""),
-        image_url=body.get("image_url", ""),
-        package=body.get("package", ""),
-        parameters=[
-            PartParameter(
-                name=p.get("name", ""),
-                value=p.get("value", ""),
-                unit=p.get("unit", ""),
-                manual=bool(p.get("manual", False)),
-            )
-            for p in body.get("parameters", [])
-            if p.get("name")
-            and p.get("value")
-            and not _is_useless_param_value(p.get("value", ""))
-        ],
-    )
-
-    # Reconstruct supplier data into raw_data
-    supplier_data = body.get("supplier_data", [])
-    source_image_urls = body.get("source_image_urls", [])
-
-    logger.debug(
-        f"Create '{part_data.mpn}': {len(supplier_data)} supplier(s) from frontend"
-    )
-
-    if supplier_data or source_image_urls:
-        part_data.raw_data = {
-            "supplier_data": supplier_data,
-            "source_image_urls": source_image_urls,
-        }
-
-    if body.get("all_parameters"):
-        part_data.raw_data["all_parameters"] = [
-            PartParameter(p.get("name", ""), p.get("value", ""), p.get("unit", ""))
-            for p in body["all_parameters"]
-            if p.get("name")
-        ]
-
-    # If no supplier_data but we have direct supplier info
-    if not supplier_data and body.get("supplier_name"):
-        part_data.supplier_name = body.get("supplier_name", "")
-        part_data.supplier_sku = body.get("supplier_sku", "")
-        part_data.supplier_url = body.get("supplier_url", "")
-
-    category_id = body.get("category_id")
-    existing_part_id = body.get("existing_part_id")
-
-    # Fields needed for the learning hook (see below)
-    distributor_category = body.get(
-        "distributor_category", ""
-    )  # raw API category string
-    suggested_cat_id = body.get(
-        "suggested_category_id"
-    )  # what the fuzzy matcher suggested
-
-    stock_qty = float(body.get("stock_quantity", 0) or 0)
-    if stock_qty > 0:
-        # A wrong location must not leave a part without its stock behind
-        problem = _location_problem(
-            body.get("stock_location_id"),
-            existing_part_id if updates else None,
-            category_id,
-        )
-        if problem:
-            return JsonResponse(
-                {"success": False, "message": problem, "errors": [problem]}
-            )
-
-    result = create_part_from_data(
-        part_data=part_data,
-        category_id=category_id,
-        # The role to update was only checked for a known part
-        update_existing=bool(updates),
-        existing_part_id=existing_part_id,
-        overwrite_parameters=True,  # the user has reviewed them in the editor
-        user=request.user,
-    )
-
-    _log_activity(
-        request,
-        "INFO" if result.success else "ERROR",
-        (
-            f"Part {result.action}: {result.part_name}"
-            if result.success
-            else f"Part creation failed for {part_data.mpn}"
-        ),
-        result.message,
-    )
-
-    # ── Persistent Category Learning ──────────────────────────────────────────
-    # If the user's chosen category differs from what the fuzzy matcher suggested
-    # (or the matcher had no suggestion), record this correction for future imports.
-    if result.success and distributor_category and category_id:
-        try:
-            from part.models import PartCategory
-            from .services.category_mapper import learn_category_mapping
-
-            chosen_cat = PartCategory.objects.filter(pk=category_id).first()
-            if chosen_cat:
-                chosen_path = (
-                    chosen_cat.pathstring
-                    if hasattr(chosen_cat, "pathstring")
-                    else str(chosen_cat)
-                )
-                # Learn if: no previous suggestion, or user picked a different category
-                should_learn = (
-                    not suggested_cat_id  # matcher had no confident answer
-                    or int(suggested_cat_id) != int(category_id)  # user corrected it
-                )
-                if should_learn:
-                    learn_category_mapping(distributor_category, chosen_path)
-        except Exception as e:
-            logger.warning(f"Category learning hook failed (non-fatal): {e}")
-
-    if not result.success:
-        return JsonResponse(
-            {
-                "success": False,
-                "part_id": result.part_id,
-                "part_name": result.part_name,
-                "action": result.action,
-                "message": result.message,
-                "errors": result.errors,
-            }
-        )
-
-    # ── Step B: Receive Stock (optional) ──
-    stock_result = None
-    if stock_qty > 0:
-        stock_result = _receive_stock(
-            request, result.part_id, stock_qty, body, prefix="stock_"
-        )
-
-    # ── Step C: Print Label (optional) ──
-    label_result = None
-    if stock_result and stock_result["success"] and body.get("print_label"):
-        from .services.stock_manager import default_label_template
-
-        template_id = body.get("label_template_id") or default_label_template(
-            _label_template_setting(plugin)
-        )
-        if template_id:
-            label_result = _print_label(
-                request,
-                stock_result["stock_id"],
-                template_id,
-                plugin.get_setting("DEFAULT_PRINT_PLUGIN") or "",
-            )
-        else:
-            label_result = {
-                "success": False,
-                "message": "Label not printed: InvenTree has no label template.",
-            }
-            _log_activity(
-                request,
-                "WARNING",
-                f'Label print for StockItem {stock_result["stock_id"]}',
-                label_result["message"],
-            )
-
-    return JsonResponse(
-        {
-            "success": result.success,
-            "part_id": result.part_id,
-            "part_name": result.part_name,
-            "action": result.action,
-            "message": result.message,
-            "errors": result.errors,
-            "stock": stock_result,
-            "label": label_result,
-        }
-    )
-
-
-# ═══════════════════════════════════════════════════════════════════
-#  Part Data API (for editor comparison)
-# ═══════════════════════════════════════════════════════════════════
-
-
-@browser_or_token
-@requires("part.view_part")
-def api_get_part(request, part_id: int):
-    """
-    Fetch current InvenTree part data for the Live-Editor comparison view.
-    Returns all editable fields + parameters + supplier parts as JSON.
-    """
-    try:
-        from part.models import Part
-        from company.models import ManufacturerPart, SupplierPart, SupplierPriceBreak
-        from common.models import Parameter
-        from django.contrib.contenttypes.models import ContentType
-        from .services.parameter_normalizer import is_number, normalize_parameter
-
-        part = Part.objects.get(pk=part_id)
-        part_type = ContentType.objects.get_for_model(part)
-
-        mfr_part = ManufacturerPart.objects.filter(part=part).first()
-
-        supplier_parts = []
-        for sp in SupplierPart.objects.filter(part=part).select_related("supplier"):
-            pbs = []
-            for pb in SupplierPriceBreak.objects.filter(part=sp):
-                pbs.append(
-                    {
-                        "quantity": int(pb.quantity),
-                        "price": str(pb.price),
-                        "currency": getattr(pb, "price_currency", "EUR"),
-                    }
-                )
-            supplier_parts.append(
-                {
-                    "supplier_name": sp.supplier.name if sp.supplier else "",
-                    "supplier_sku": sp.SKU or "",
-                    "supplier_url": sp.link or "",
-                    "price_breaks": pbs,
-                }
-            )
-
-        parameters = []
-        for p in Parameter.objects.filter(
-            model_type=part_type, model_id=part.pk
-        ).select_related("template"):
-            # In the same form as the distributor values it is compared with
-            normalized = normalize_parameter(
-                p.template.name, p.data or "", p.template.units or ""
-            )
-            if not normalized.normalized and not is_number(normalized.value):
-                normalized.unit = ""  # a text such as "±1%" holds its own unit
-            parameters.append(
-                {
-                    "name": normalized.name,
-                    "value": normalized.value,
-                    "unit": normalized.unit,
-                }
-            )
-
-        image_url = ""
-        if part.image:
-            try:
-                image_url = part.image.url
-            except Exception:
-                pass
-
-        return JsonResponse(
-            {
-                "id": part.pk,
-                "name": part.name or "",
-                "description": part.description or "",
-                "link": part.link or "",
-                "category_id": part.category_id,
-                "category_name": str(part.category) if part.category else "",
-                "mpn": mfr_part.MPN if mfr_part else "",
-                "manufacturer": (
-                    mfr_part.manufacturer.name
-                    if mfr_part and mfr_part.manufacturer
-                    else ""
-                ),
-                "package": "",  # Not a standard Part field; lives in parameters
-                "image_url": image_url,
-                "supplier_parts": supplier_parts,
-                "parameters": parameters,
-            }
-        )
-
-    except Part.DoesNotExist:
-        return JsonResponse({"error": f"Part {part_id} not found"}, status=404)
-    except Exception as e:
-        logger.error(f"api_get_part failed for {part_id}: {e}", exc_info=True)
-        return JsonResponse({"error": str(e)}, status=500)
-
-
-# ═══════════════════════════════════════════════════════════════════
-#  Batch Import
-# ═══════════════════════════════════════════════════════════════════
-
-
-@ensure_csrf_cookie
-def batch_import(request):
-    """Batch import page."""
-    return render(request, "inventree_smart_parts/batch_import.html", {})
-
-
-@browser_or_token
-def batch_upload(request):
-    """Handle batch file upload and start processing."""
-    if request.method != "POST":
-        return JsonResponse({"error": "POST required"}, status=405)
-
-    denied = _check_perm(request, "part.add_part")
-    plugin = _get_plugin()
-    if not denied and plugin and plugin.get_setting("DUPLICATE_ACTION") == "update":
-        denied = _check_perm(request, "part.change_part")
-    if denied:
-        return denied
-
-    uploaded_file = request.FILES.get("file")
-    if not uploaded_file:
-        return JsonResponse({"error": "No file uploaded"}, status=400)
-
-    plugin = _get_plugin()
-    if not plugin:
-        return JsonResponse({"error": "Plugin not loaded"}, status=500)
-
-    try:
-        import json as _json
-        from .batch import jobs
-        from .batch.importer import parse_upload_file
-
-        # ── Priority 1: use pre-reviewed rows from the frontend grid ──────────
-        reviewed_rows_raw = request.POST.get("reviewed_rows", "")
-        if reviewed_rows_raw:
-            try:
-                rows = _json.loads(reviewed_rows_raw)
-                if not isinstance(rows, list):
-                    raise ValueError("reviewed_rows must be a JSON array")
-                # Normalise field names to what the importer expects
-                rows = [
-                    {
-                        "mpn": str(r.get("mpn", "")).strip(),
-                        "quantity": str(r.get("quantity", "1")).strip() or "1",
-                        "manufacturer": str(r.get("manufacturer", "")).strip(),
-                        "description": str(r.get("description", "")).strip(),
-                        "name": str(r.get("name", "")).strip(),
-                        "designator": str(r.get("designator", "")).strip(),
-                    }
-                    for r in rows
-                    if str(r.get("mpn", "")).strip()  # skip rows without MPN
-                ]
-                assembly_metadata = {"name": "", "description": "", "revision": ""}
-            except (_json.JSONDecodeError, ValueError) as je:
-                return JsonResponse(
-                    {"error": f"Invalid reviewed_rows: {je}"}, status=400
-                )
-        else:
-            # ── Fallback: parse the uploaded file (original behaviour) ────────
-            rows, assembly_metadata = parse_upload_file(uploaded_file)
-
-        if not rows:
-            return JsonResponse({"error": "No valid rows found in file"}, status=400)
-
-        # Assembly BOM options (optional, from the UI checkbox + inputs)
-        assembly_name = request.POST.get("assembly_name", "").strip()
-        assembly_description = request.POST.get("assembly_description", "").strip()
-        assembly_revision = request.POST.get("assembly_revision", "").strip()
-        assembly_category_id = request.POST.get("assembly_category_id", "").strip()
-        create_assembly = request.POST.get("create_assembly", "") in ("true", "1", "on")
-        if not create_assembly:
-            assembly_name = ""  # Ignore name if checkbox not ticked
-
-        # Convert category_id to int (or None)
-        try:
-            assembly_category_id = (
-                int(assembly_category_id) if assembly_category_id else None
-            )
-        except (ValueError, TypeError):
-            assembly_category_id = None
-
-        _log_activity(
-            request,
-            "INFO",
-            f"Batch upload: {len(rows)} rows from {uploaded_file.name}"
-            + (f'; assembly="{assembly_name}"' if assembly_name else "")
-            + (" [reviewed]" if reviewed_rows_raw else ""),
-        )
-
-        assembly = {
-            "name": assembly_name,
-            "description": assembly_description,
-            "revision": assembly_revision,
-            "category_id": assembly_category_id,
-        }
-        job_id = jobs.start(
-            rows,
-            request.user,
-            file_name=uploaded_file.name,
-            assembly=assembly if assembly_name else None,
-        )
-
-        return JsonResponse(
-            {
-                "success": True,
-                "job_id": job_id,
-                "total_rows": len(rows),
-                "message": f"Processing {len(rows)} parts...",
-                "assembly_metadata": assembly_metadata,
-            }
-        )
-
-    except ValueError as e:
-        return JsonResponse({"error": str(e)}, status=400)
-    except ImportError as e:
-        return JsonResponse({"error": str(e)}, status=500)
-    except Exception as e:
-        logger.error(f"Batch upload failed: {e}", exc_info=True)
-        return JsonResponse({"error": f"Upload failed: {str(e)}"}, status=500)
-
-
-@browser_or_token
 @requires("part.view_part")
 def batch_status(request, job_id: str):
     """AJAX: Get batch job progress."""
@@ -1018,53 +425,6 @@ def batch_status(request, job_id: str):
         return JsonResponse({"error": "Job not found"}, status=404)
 
     return JsonResponse(jobs.summary(job))
-
-
-@browser_or_token
-@requires("part.view_part")
-def batch_jobs(request):
-    """AJAX: The last batch jobs of the user, newest first."""
-    from .batch import jobs
-
-    return JsonResponse({"jobs": [jobs.summary(j) for j in jobs.recent(request.user)]})
-
-
-@browser_or_token
-@requires("part.view_part")
-def batch_report(request, job_id: str):
-    """Download batch job results as CSV."""
-    from .batch import jobs
-    import csv
-
-    job = jobs.find(job_id, request.user)
-    if not job:
-        return JsonResponse({"error": "Job not found"}, status=404)
-
-    response = HttpResponse(content_type="text/csv")
-    response["Content-Disposition"] = (
-        f'attachment; filename="batch_report_{job_id}.csv"'
-    )
-
-    writer = csv.writer(response)
-    writer.writerow(
-        ["Row", "MPN", "Status", "Action", "Part Name", "Part ID", "Message", "Error"]
-    )
-
-    for r in job.errors["results"]:
-        writer.writerow(
-            [
-                r["row_number"],
-                r["mpn"],
-                r["status"],
-                r["action"],
-                r["part_name"],
-                r["part_id"] or "",
-                r["message"],
-                r["error"],
-            ]
-        )
-
-    return response
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -1368,15 +728,14 @@ def _part_data_to_dict(pd) -> dict:
         "stock_available": pd.stock_available,
         "source": pd.source,
         "confidence": pd.confidence,
-        # Pass through aggregated supplier list from the merger so the editor
-        # receives one card per distributor and the backend creates all SupplierParts.
+        # One entry for each distributor, as merged
         "supplier_data": pd.raw_data.get("supplier_data", []),
         "source_image_urls": pd.raw_data.get("source_image_urls", []),
     }
 
 
 # ═══════════════════════════════════════════════════════════════════
-#  Stock & Label APIs
+#  Labels
 # ═══════════════════════════════════════════════════════════════════
 
 
@@ -1384,94 +743,6 @@ def _label_template_setting(plugin) -> int:
     """Return the ID of the label template from the settings, or 0."""
     value = str(plugin.get_setting("DEFAULT_STOCK_LABEL"))
     return int(value) if value.isdigit() else 0
-
-
-@requires("stock.view_stocklocation")
-def api_stock_locations(request):
-    """Return the full StockLocation tree as a flat JSON list."""
-    from .services.stock_manager import get_stock_locations
-
-    locations = get_stock_locations()
-    return JsonResponse({"locations": locations})
-
-
-@requires("stock.view_stockitem")
-def api_label_templates(request):
-    """Return available stock item label templates + the one to select."""
-    from .services.stock_manager import default_label_template, get_label_templates
-
-    plugin = _get_plugin()
-    templates = get_label_templates()
-    default_id = default_label_template(
-        _label_template_setting(plugin) if plugin else 0
-    )
-    return JsonResponse({"templates": templates, "default_id": default_id})
-
-
-@browser_or_token
-def api_create_stock(request):
-    """
-    POST: Create a StockItem for an existing Part.
-    Body: { part_id, quantity, location_id?, batch?, delete_on_deplete? }
-    """
-    if request.method != "POST":
-        return JsonResponse({"error": "POST required"}, status=405)
-
-    denied = _check_perm(request, "stock.add_stockitem")
-    if denied:
-        return denied
-
-    try:
-        body = json.loads(request.body)
-    except json.JSONDecodeError:
-        return JsonResponse({"error": "Invalid JSON"}, status=400)
-
-    part_id = body.get("part_id")
-    quantity = float(body.get("quantity", 0) or 0)
-    if not part_id or quantity <= 0:
-        return JsonResponse(
-            {"error": "part_id and quantity > 0 are required"}, status=400
-        )
-
-    result = _receive_stock(request, part_id, quantity, body)
-    return JsonResponse(result, status=200 if result["success"] else 400)
-
-
-@browser_or_token
-def api_print_label(request):
-    """
-    POST: Print a label for an existing StockItem.
-    Body: { stock_item_id, template_id, plugin_slug? }
-    """
-    if request.method != "POST":
-        return JsonResponse({"error": "POST required"}, status=405)
-
-    denied = _check_perm(request, "stock.view_stockitem")
-    if denied:
-        return denied
-
-    try:
-        body = json.loads(request.body)
-    except json.JSONDecodeError:
-        return JsonResponse({"error": "Invalid JSON"}, status=400)
-
-    stock_item_id = body.get("stock_item_id")
-    template_id = body.get("template_id")
-    if not stock_item_id or not template_id:
-        return JsonResponse(
-            {"error": "stock_item_id and template_id are required"}, status=400
-        )
-
-    plugin = _get_plugin()
-    plugin_slug = (
-        body.get("plugin_slug")
-        or (plugin.get_setting("DEFAULT_PRINT_PLUGIN") if plugin else "")
-        or ""
-    )
-
-    result = _print_label(request, stock_item_id, template_id, plugin_slug)
-    status_code = 200 if result["success"] else 500
-    return JsonResponse(result, status=status_code)
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -1645,6 +916,10 @@ def api_v1_import(request):
                                 existing part alone. A duplicate is never
                                 created: the action is then "skipped" and
                                 part_id is the existing part.
+        separate_part   bool  – default false.  True creates the part although
+                                "duplicate" has "other_manufacturer": the same
+                                MPN from another manufacturer is a different
+                                part. Only send it if a user has agreed.
         full_response   bool  – default false.  When true, includes the full
                                 merged PartData, per-source dicts, and parameters.
 
@@ -1751,7 +1026,13 @@ def api_v1_import(request):
     else:
         effective_update_existing = plugin.get_setting("DUPLICATE_ACTION") == "update"
 
-    if writes and dup_info and dup_info["is_duplicate"] and effective_update_existing:
+    updates = bool(
+        effective_update_existing
+        and dup_info
+        and dup_info["is_duplicate"]
+        and not dup_info["other_manufacturer"]
+    )
+    if writes and updates:
         denied = _check_perm(request, "part.change_part")
         if denied:
             return denied
@@ -1790,9 +1071,9 @@ def api_v1_import(request):
             part_data=merged,
             category_id=category_match["id"] if category_match else None,
             # The role to update was only checked for a duplicate
-            update_existing=effective_update_existing and dup_info["is_duplicate"],
-            existing_part_id=dup_info.get("part_id"),
+            update_existing=updates,
             user=request.user,
+            separate_part=bool(body.get("separate_part")),
         )
         skipped = creation_result.action == "skipped"
 

@@ -440,13 +440,49 @@ class ScanMenu {
                 wanted = { mpn: sku };
                 found = await ask(`search/?${new URLSearchParams(wanted)}`);
             }
-            if (found.existing_part) {
-                this.use(await ask('', { barcode: this.code, part: found.existing_part.id }));
-                this.showKnown();
+            const known = found.existing_part;
+            if (known?.other_manufacturer) {
+                // Not asked again after another category was chosen
+                if (this.separate !== found.manufacturer) {
+                    this.showOther(found, () => this.showFound(found, wanted, learn));
+                    return;
+                }
+            } else if (known) {
+                await this.useExisting(known);
                 return;
             }
             this.found = found.found ? found : null;
             this.showFound(found, wanted, learn);
+        });
+    }
+
+    async useExisting(part) {
+        this.use(await ask('', { barcode: this.code, part: part.id }));
+        this.showKnown();
+    }
+
+    /** The same MPN from another manufacturer is a different part, but the user decides. */
+    showOther(found, next) {
+        const known = found.existing_part;
+        this.show({
+            question: text('other_manufacturer', { mpn: found.mpn, manufacturer: known.manufacturer }),
+            choices: [
+                {
+                    title: text('create_separate'),
+                    hint: found.manufacturer,
+                    action: () => {
+                        this.separate = found.manufacturer;
+                        this.found = found;
+                        next();
+                    },
+                    main: true,
+                },
+                {
+                    title: text('use_existing'),
+                    hint: [known.name, known.manufacturer].join(', '),
+                    action: () => this.run('searching', () => this.useExisting(known)),
+                },
+            ],
         });
     }
 
@@ -560,6 +596,7 @@ class ScanMenu {
                 manufacturer: found.manufacturer,
                 category: found.category.id,
                 code: found.code,
+                separate_part: this.separate === found.manufacturer,
                 learn,
             });
             if (!withStock) {
