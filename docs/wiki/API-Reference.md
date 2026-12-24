@@ -78,6 +78,8 @@ It is a different part. If InvenTree has one, `existing_part` of the lookup, or 
 | `GET api/v1/find-suppliers/<part>/` | Offers of the distributors. `POST {"add": true}` adds those of the same manufacturer, or the ones in `skus`. |
 | `GET api/v1/direct-suppliers/` | All manufacturers, and which of them are direct suppliers. With `?search=` companies of any kind by name. |
 | `POST api/v1/direct-suppliers/` | `{"name": "Molex"}` creates a company that is not in InvenTree yet, as a direct supplier. |
+| `GET api/v1/direct-suppliers/<company id>/merge/?source=<company id>` | What moves if the source is merged into this company. |
+| `POST api/v1/direct-suppliers/<company id>/merge/` | `{"source": 7}` merges company 7 into this one and sets it inactive. This cannot be undone. |
 | `POST api/v1/direct-suppliers/<company>/` | `{"enabled": true}` or `false`. `GET` shows first what is missing. |
 
 ## Labels and categories

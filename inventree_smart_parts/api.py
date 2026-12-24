@@ -17,7 +17,7 @@ from InvenTree.permissions import IsAuthenticatedOrReadScope, RolePermission
 from part.models import Part
 from users.permissions import check_user_role
 
-from .services import bom_file, bom_import, direct_suppliers, order_check
+from .services import bom_file, bom_import, company_merge, direct_suppliers, order_check
 from .services.activity_logger import log_activity, source_of
 
 PURCHASING = "purchase_order"
@@ -122,6 +122,54 @@ class DirectSupplierDetail(APIView):
     @staticmethod
     def _company(pk):
         return get_object_or_404(Company, pk=pk)
+
+
+class MergeRequest(serializers.Serializer):
+    source = serializers.IntegerField()
+
+
+class CompanyMerge(APIView):
+    """
+    GET ?source=ID: what moves if the source is merged into this company.
+
+    POST {"source": ID}: merge it. The source is inactive afterwards.
+    """
+
+    role_required = PURCHASING
+    permission_classes = [IsAuthenticatedOrReadScope, RolePermission]
+    serializer_class = MergeRequest
+
+    def get(self, request, pk):
+        source, target = self._companies(request.query_params, pk)
+        return Response(company_merge.preview(source, target))
+
+    def post(self, request, pk):
+        # RolePermission has checked "add". Parts that exist twice are deleted
+        for role in ("change", "delete"):
+            if not check_user_role(request.user, PURCHASING, role):
+                raise PermissionDenied()
+
+        source, target = self._companies(request.data, pk)
+        try:
+            answer = company_merge.merge(source.pk, target.pk, request.user)
+        except ValueError as e:
+            raise ValidationError({"detail": str(e)}) from None
+        done = answer["merged"]
+        _log(
+            request,
+            f"Company merged: {source.name} into {target.name}",
+            f"{done['manufacturer_parts']} manufacturer parts, "
+            f"{done['supplier_parts']} supplier parts, "
+            f"{done['purchase_orders'] + done['other_orders']} orders moved",
+        )
+        return Response(answer)
+
+    @staticmethod
+    def _companies(data, pk):
+        options = MergeRequest(data=data)
+        options.is_valid(raise_exception=True)
+        source = get_object_or_404(Company, pk=options.validated_data["source"])
+        return source, get_object_or_404(Company, pk=pk)
 
 
 class BomCheck(APIView):

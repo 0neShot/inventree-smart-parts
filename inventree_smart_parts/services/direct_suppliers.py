@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 
 from django.db import transaction
 
+from . import company_merge
 from .activity_logger import log_activity
 from .creator import add_creation_note
 
@@ -47,7 +48,7 @@ class Plan:
 
 
 def is_enabled(company) -> bool:
-    return bool(_read_mark(company))
+    return bool(read_mark(company))
 
 
 def list_companies() -> list:
@@ -60,7 +61,11 @@ def list_companies() -> list:
     """
     from company.models import Company
 
-    companies = _with_part_count(Company.objects.filter(is_manufacturer=True))
+    companies = [
+        company
+        for company in _with_part_count(Company.objects.filter(is_manufacturer=True))
+        if not company_merge.is_merged(company)
+    ]
     rows = [_company_row(company) for company in companies]
     for company, row in zip(companies, rows):
         if row["enabled"]:
@@ -158,8 +163,13 @@ def add_company(name: str, user=None) -> dict:
         for other in Company.objects.all():
             if is_same_name(name, other.name):
                 state = "" if other.active else ", but it is inactive"
+                if company_merge.is_merged(other):
+                    used = company_merge.current(other).name
+                    state = f", but it was merged into {used}"
                 raise ValueError(f"{other.name} is in InvenTree already{state}")
-        company = Company.objects.create(name=name, is_manufacturer=True)
+        company = Company.objects.create(
+            name=name, is_manufacturer=True, is_supplier=False
+        )
         return turn_on(company.pk, user)
 
 
@@ -174,16 +184,16 @@ def turn_on(company_id: int, user=None) -> dict:
         is_ready = company.is_supplier and company.is_manufacturer
         if not is_enabled(company) or not is_ready:
             if not company.is_supplier:
-                _write_mark(company, True, MADE_SUPPLIER)
+                write_mark(company, True, MADE_SUPPLIER)
             company.is_supplier = True
             company.is_manufacturer = True
-            _write_mark(company, True)
+            write_mark(company, True)
             company.save()
 
         plan = _plan(company)
         for supplier_part in plan.paused:
             supplier_part.active = True
-            _write_mark(supplier_part, CREATED)
+            write_mark(supplier_part, CREATED)
             supplier_part.save()
 
         for manufacturer_part in plan.missing[:STEP]:
@@ -209,7 +219,7 @@ def turn_off(company_id: int) -> dict:
 
     with transaction.atomic():
         company = _lock(company_id)
-        _write_mark(company, False)
+        write_mark(company, False)
         company.save()
 
         ordered = set(
@@ -223,21 +233,21 @@ def turn_off(company_id: int) -> dict:
             for supplier_part in SupplierPart.objects.filter(
                 supplier=company, active=True
             )
-            if _read_mark(supplier_part)
+            if read_mark(supplier_part)
         ]
         unused = [item for item in created if item.pk not in ordered]
         for supplier_part in unused:
             supplier_part.active = False
-            _write_mark(supplier_part, PAUSED)
+            write_mark(supplier_part, PAUSED)
             supplier_part.save()
 
         if (
-            _read_mark(company, MADE_SUPPLIER)
+            read_mark(company, MADE_SUPPLIER)
             and not PurchaseOrder.objects.filter(supplier=company).exists()
             and not SupplierPart.objects.filter(supplier=company, active=True).exists()
         ):
             company.is_supplier = False
-            _write_mark(company, False, MADE_SUPPLIER)
+            write_mark(company, False, MADE_SUPPLIER)
             company.save()
 
     return {
@@ -246,6 +256,30 @@ def turn_off(company_id: int) -> dict:
         "in_open_orders": len(created) - len(unused),
         "is_supplier": company.is_supplier,
     }
+
+
+def set_state(source, target) -> None:
+    """Give the target the state of a source that is merged into it. Saves nothing."""
+    suppliers = [item for item in (source, target) if item.is_supplier]
+    by_smartparts = suppliers and all(
+        read_mark(item, MADE_SUPPLIER) for item in suppliers
+    )
+    write_mark(target, bool(by_smartparts), MADE_SUPPLIER)
+    write_mark(target, is_enabled(source) or is_enabled(target))
+    write_mark(source, False)
+    target.is_supplier = bool(suppliers)
+    target.is_manufacturer = target.is_manufacturer or source.is_manufacturer
+
+
+def combined_state(old, kept) -> dict:
+    """The values of a supplier part that takes the place of another one."""
+    active = old.active or kept.active
+    if read_mark(old) and read_mark(kept):
+        write_mark(kept, CREATED if active else PAUSED)
+    else:
+        # One of them is from the user, so the switch must not turn it off
+        write_mark(kept, None)
+    return {"active": active, "metadata": kept.metadata}
 
 
 def complete(manufacturer_part, user=None):
@@ -325,7 +359,7 @@ def _plan(company, part_id=None) -> Plan:
             linked.add(item.manufacturer_part_id)
         else:
             unlinked.add(item.part_id)
-        if not item.active and _read_mark(item) == PAUSED:
+        if not item.active and read_mark(item) == PAUSED:
             plan.paused.append(item)
 
     manufacturer_parts = (
@@ -360,7 +394,7 @@ def _create(manufacturer_part, user):
         SKU=manufacturer_part.MPN.strip(),
         link=manufacturer_part.link,
     )
-    _write_mark(supplier_part, CREATED)
+    write_mark(supplier_part, CREATED)
     supplier_part.save()
     add_creation_note(supplier_part, user)
     return supplier_part
@@ -373,11 +407,11 @@ def _lock(company_id: int):
     return Company.objects.select_for_update().get(pk=company_id)
 
 
-def _read_mark(item, mark=MARK):
+def read_mark(item, mark=MARK):
     return ((item.metadata or {}).get(KEY) or {}).get(mark)
 
 
-def _write_mark(item, value, mark=MARK) -> None:
+def write_mark(item, value, mark=MARK) -> None:
     metadata = dict(item.metadata or {})
     metadata[KEY] = {**(metadata.get(KEY) or {}), mark: value}
     item.metadata = metadata
@@ -400,7 +434,7 @@ def _similar_companies(company) -> list:
     return [
         {"id": other.pk, "name": other.name}
         for other in others
-        if is_similar(company.name, other.name)
+        if is_similar(company.name, other.name) and not company_merge.is_merged(other)
     ]
 
 

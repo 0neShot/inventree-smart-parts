@@ -124,6 +124,13 @@ export function link(text, href) {
     return item;
 }
 
+/** A small line of text below a name. */
+export function note(text, color = DIMMED) {
+    const root = element('div', text);
+    root.style.cssText = `font-size:.9em;color:${color}`;
+    return root;
+}
+
 /** A list that is closed at first, so that all lists fit on the screen. */
 export function sectionOf(title, description) {
     const root = element('details');
@@ -163,7 +170,7 @@ export function line(name, value, buttons) {
     const parts = value ? [name, value] : [name];
     for (const part of parts) part.style.minWidth = '0';
     const actions = element('div');
-    actions.style.cssText = 'display:flex;gap:8px;flex:0 0 190px';
+    actions.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;flex:0 0 190px';
     for (const item of buttons) item.style.padding = '4px 12px';
     actions.append(...buttons);
     root.append(...parts, ...(buttons.length ? [actions] : []));

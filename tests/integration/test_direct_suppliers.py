@@ -349,6 +349,10 @@ class RouteTest(DirectSupplierTestCase):
         self.assertIn("Würth Elektronik", add("Wurth Elektronik").json()["detail"])
         self.assertEqual(Company.objects.count(), 2)
 
+        # Added by mistake: it is not offered for orders any more
+        self.assertFalse(self.switch(False, company)["is_supplier"])
+        self.switch(True, company)
+
         # What is imported from now on can be ordered
         self.add("A1", company)
         registry.get_plugin("smartparts").process_event(
@@ -414,12 +418,12 @@ class RouteTest(DirectSupplierTestCase):
         self.assertEqual(SupplierPart.objects.count(), 0)
         answer = self.client.post(URL, '{"name": "X"}', content_type="application/json")
         self.assertEqual(answer.status_code, 403)
-        self.assertEqual(self.purchasing_panel()["context"], {"can_change": False})
+        self.assertEqual(self.purchasing_panel()["context"]["can_change"], False)
 
         self.assignRole("purchase_order.add")
         self.assignRole("purchase_order.change")
         self.assertEqual(self.switch(True)["created"], 1)
-        self.assertEqual(self.purchasing_panel()["context"], {"can_change": True})
+        self.assertEqual(self.purchasing_panel()["context"]["can_change"], True)
         self.clearRoles()
         self.assertIsNone(self.purchasing_panel())
 

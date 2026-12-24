@@ -114,13 +114,13 @@ def _name(manufacturer_part) -> str:
 
 def _is_other(wanted: str, names: List[str]) -> bool:
     """Tell if a part is clearly from another manufacturer. Unknown ones are not."""
+    from .company_merge import current_name
     from .order_check import same_manufacturer
 
-    return bool(
-        wanted
-        and names
-        and all(name and not same_manufacturer(name, wanted) for name in names)
-    )
+    if not wanted or not names:
+        return False
+    wanted = current_name(wanted)
+    return all(name and not same_manufacturer(name, wanted) for name in names)
 
 
 def check_duplicates_batch(mpn_list: List[str]) -> Dict[str, DuplicateResult]:

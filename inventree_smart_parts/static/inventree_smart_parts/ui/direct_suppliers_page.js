@@ -4,8 +4,9 @@
  * page of a manufacturer does the same for one, see direct_supplier_panel.js.
  */
 
+import { mergeView } from './company_merge_view.js';
 import { addParts } from './direct_supplier_panel.js';
-import { button, count, DIMMED, element, input, line, link, onEnter, openPanel, pageOf, request, WARNING } from './panel_helpers.js';
+import { button, count, DIMMED, element, input, line, link, note, onEnter, openPanel, pageOf, request, WARNING } from './panel_helpers.js';
 
 const URL = '/plugin/smartparts/api/v1/direct-suppliers/';
 
@@ -18,16 +19,16 @@ const TYPING_MS = 250;
 export function renderDirectSuppliersPage(target, context) {
     if (!target) return;
     openPanel(target, 'direct-suppliers', (show) => {
-        const root = directSuppliers(Boolean(context?.context?.can_change));
+        const root = directSuppliers(context?.context);
         const draw = () => show(root);
         draw();
         return draw;
     });
 }
 
-export function directSuppliers(canChange) {
-    const root = element('div');
-    root.style.cssText = 'max-width:900px;padding:8px 0;line-height:1.5;overflow-wrap:anywhere';
+export function directSuppliers({ can_change: canChange = false, can_merge: canMerge = false } = {}) {
+    const page = element('div');
+    page.style.cssText = 'max-width:900px;padding:8px 0;line-height:1.5;overflow-wrap:anywhere';
     const status = element('p');
     status.setAttribute('role', 'status');
     status.style.cssText = 'min-height:1.5em;margin:8px 0;font-weight:600';
@@ -39,7 +40,7 @@ export function directSuppliers(canChange) {
 
     let companies = null;
     let matches = null; // { text, companies } of the last search
-    let page = 0;
+    let shown = 0; // page of the list
     let busy = false;
     let timer;
     let asked = 0;
@@ -127,6 +128,22 @@ export function directSuppliers(canChange) {
             status.textContent = text.join(' ');
         });
 
+    /** Show the merge in place of the page, until it is done or cancelled. */
+    function openMerge(company) {
+        const view = mergeView(company, async (text) => {
+            page.replaceChildren(...content);
+            if (!text) return;
+            clearSearch();
+            status.textContent = text;
+            await load();
+        });
+        page.replaceChildren(view);
+    }
+
+    function mergeButton(company) {
+        return canMerge ? [action('Merge', false, () => openMerge(company), company.name)] : [];
+    }
+
     function action(label, primary, does, name) {
         const item = button(label, primary, does);
         item.disabled = busy;
@@ -143,8 +160,8 @@ export function directSuppliers(canChange) {
             list.replaceChildren(note('There are none yet.'));
         } else {
             list.replaceChildren(
-                ...pageOf(companies, page, PAGE_SIZE, drawCompany, (wanted) => {
-                    page = wanted;
+                ...pageOf(companies, shown, PAGE_SIZE, drawCompany, (wanted) => {
+                    shown = wanted;
                     draw();
                 })
             );
@@ -157,9 +174,12 @@ export function directSuppliers(canChange) {
             line(
                 nameOf(company, count(company.manufacturer_parts, 'part')),
                 null,
-                company.enabled
-                    ? [element('span', 'Already in the list')]
-                    : [action('Add', true, () => add(company), company.name)]
+                [
+                    company.enabled
+                        ? element('span', 'Already in the list')
+                        : action('Add', true, () => add(company), company.name),
+                    ...mergeButton(company),
+                ]
             )
         );
         if (!hits.some((company) => company.same_name)) {
@@ -193,16 +213,17 @@ export function directSuppliers(canChange) {
             buttons.push(action(`Add ${company.missing}`, true, () => add(company), company.name));
         }
         if (canChange) buttons.push(action('Remove', false, () => remove(company), company.name));
+        buttons.push(...mergeButton(company));
         return line(name, null, buttons);
     }
 
-    root.append(
+    const content = [
         element(
             'p',
             'Companies that sell their parts to you themselves, for example sponsors. You can choose them as supplier in a purchase order. All their parts get a supplier part with the MPN as order number, new ones too.'
         ),
-        hint
-    );
+        hint,
+    ];
     if (canChange) {
         field.addEventListener('input', () => {
             clearTimeout(timer);
@@ -214,23 +235,18 @@ export function directSuppliers(canChange) {
         const label = element('label', 'Add a company');
         label.style.cssText = 'display:block;font-weight:600;max-width:420px';
         label.append(field);
-        root.append(label, found);
+        content.push(label, found);
     }
     const title = element('strong', 'Your direct suppliers');
     title.style.cssText = 'display:block;margin-bottom:4px';
-    root.append(status, title, list);
+    content.push(status, title, list);
+    page.append(...content);
     load();
-    return root;
+    return page;
 }
 
 function nameOf(company, text) {
     const root = element('div');
     root.append(link(company.name, `/web/purchasing/manufacturer/${company.id}/`), note(text));
-    return root;
-}
-
-function note(text, color = DIMMED) {
-    const root = element('div', text);
-    root.style.cssText = `font-size:.9em;color:${color}`;
     return root;
 }

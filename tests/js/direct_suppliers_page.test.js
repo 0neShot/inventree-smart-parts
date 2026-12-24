@@ -16,10 +16,10 @@ const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((reso
 const button = (label) => target.all('button').find((item) => item.textContent === label);
 const click = async (label) => { button(label).listeners.click(); await settle(); };
 
-async function show(canChange = true) {
+async function show(rights = { can_change: true, can_merge: true }) {
   const { directSuppliers } = await import(PAGE);
   target = new Node('div');
-  target.append(directSuppliers(canChange));
+  target.append(directSuppliers(rights));
   await settle();
 }
 
@@ -63,7 +63,7 @@ it('lists only direct suppliers and what is wrong with them', async () => {
 });
 
 it('shows no buttons without the rights', async () => {
-  await show(false);
+  await show({});
   assert.ok(target.textContent.includes('Würth'));
   assert.equal(target.all('button').length + target.all('input').length, 0);
 });
@@ -112,4 +112,52 @@ it('keeps the reason if something fails', async () => {
   await click('Create and add');
   assert.ok(target.textContent.includes('but it is inactive'));
   assert.ok(button('Create and add'), 'the search stays open');
+});
+
+const plan = (source, target, more) => ({
+  source, target, manufacturer_parts: 3, combined_manufacturer_parts: 1, supplier_parts: 0, addresses: 2, problems: [], ...more,
+});
+const WURTH = { id: 1, name: 'Würth' };
+const OLD = { id: 7, name: 'Wuerth' };
+
+async function openMerge(more) {
+  answers['GET ?search=Würth'] = { companies: [company(1, 'Würth'), company(7, 'Wuerth')] };
+  answers['GET 1/merge/?source=7'] = plan(OLD, WURTH, more);
+  answers['GET 7/merge/?source=1'] = plan(WURTH, OLD);
+  await show();
+  await click('Merge');
+  assert.equal(target.all('button').filter((item) => item.textContent === 'Choose').length, 1, 'not itself');
+  await click('Choose');
+}
+
+it('merges the similar company after a preview', async () => {
+  answers['POST 1/merge/'] = { enabled: true, missing: 0 };
+  await openMerge();
+  for (const part of ['Wuerth is merged into Würth.', '3 manufacturer parts, 1 of them', '2 addresses', 'set inactive']) {
+    assert.ok(target.textContent.includes(part), part);
+  }
+  assert.ok(!target.textContent.includes('0 supplier'));
+  assert.deepEqual(sent, []);
+
+  await click('Merge into Würth');
+  assert.deepEqual(sent, [['POST 1/merge/', { source: 7 }]]);
+  assert.ok(target.textContent.includes('Wuerth is merged into Würth.'));
+  assert.ok(button('Remove'), 'the list is back');
+});
+
+it('can keep the other company', async () => {
+  answers['POST 7/merge/'] = { enabled: true, missing: 2 };
+  answers['POST 7/'] = { created: 2, reactivated: 0, missing: 0 };
+  await openMerge();
+  await click('Keep Wuerth instead');
+  await click('Merge into Wuerth');
+  assert.deepEqual(sent, [['POST 7/merge/', { source: 1 }], ['POST 7/', { enabled: true }]]);
+});
+
+it('does not merge while there is a problem', async () => {
+  await openMerge({ problems: ['A1 has different pack quantities'] });
+  assert.ok(target.textContent.includes('A1 has different pack quantities.'));
+  assert.ok(button('Merge into Würth').disabled);
+  await click('Cancel');
+  assert.ok(button('Remove'));
 });

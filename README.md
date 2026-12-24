@@ -80,6 +80,7 @@ With the plugin [inventree-mcp](https://github.com/inventree/inventree-mcp), a l
 | `smartparts_check_bom`, `smartparts_complete_bom` | Which parts of an assembly cannot be ordered, and adds those of direct suppliers |
 | `smartparts_read_bom`, `smartparts_create_bom_parts`, `smartparts_get_job`, `smartparts_write_bom` | Reads a BOM file, creates the missing parts and adds the lines to the assembly. A line in doubt is never written, but named |
 | `smartparts_find_offers`, `smartparts_add_offers` | Searches order numbers for a part and adds the chosen ones |
+| `smartparts_preview_company_merge`, `smartparts_merge_companies` | Merge two companies that are the same, such as "Wuerth" and "Würth" |
 | `smartparts_list_direct_suppliers`, `smartparts_add_direct_supplier`, `smartparts_set_direct_supplier` | Manufacturers that sell their parts themselves |
 | `smartparts_start_value_check`, `smartparts_get_value_check` | Lists values that SmartParts 1.2.0 and older saved without their unit. Changes nothing |
 
