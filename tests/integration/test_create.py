@@ -10,7 +10,7 @@ from django.db import connection
 from django_q.models import OrmQ
 
 from common.models import Attachment, Note
-from company.models import Company
+from company.models import Company, ManufacturerPart
 from part.models import Part, PartCategory
 from plugin import registry
 from stock.models import StockItem, StockLocation
@@ -120,6 +120,27 @@ class ImageTest(CreateTestCase):
             create_part_from_data(data)
 
         self.assertEqual(levels, [level])
+
+
+class CompanySpellingTest(CreateTestCase):
+    def manufacturer(self, name):
+        create_part_from_data(replace(found(), manufacturer=name))
+        return ManufacturerPart.objects.get(MPN=found().mpn).manufacturer
+
+    def test_another_spelling_uses_the_same_company(self):
+        company = Company.objects.create(name="Würth Elektronik", is_supplier=True)
+        self.assertEqual(self.manufacturer("WURTH ELECTRONICS"), company)
+        company.refresh_from_db()
+        self.assertTrue(company.is_manufacturer)
+
+    def test_it_does_not_guess_between_two_companies(self):
+        for name in ("Würth Elektronik", "Wuerth Elektronik"):
+            Company.objects.create(name=name, is_manufacturer=True)
+        self.assertEqual(self.manufacturer("Wurth Elektronik").name, "Wurth Elektronik")
+
+    def test_a_longer_name_is_another_company(self):
+        Company.objects.create(name="Würth", is_manufacturer=True)
+        self.assertEqual(self.manufacturer("Wurth Elektronik").name, "Wurth Elektronik")
 
 
 class CreatorTest(CreateTestCase):

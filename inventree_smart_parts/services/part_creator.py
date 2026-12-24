@@ -716,6 +716,7 @@ def _get_or_create_company(
 
     # Try exact match first
     company = Company.objects.filter(name__iexact=name.strip()).first()
+    company = company or _find_other_spelling(name)
     if company:
         # Update flags if needed
         changed = False
@@ -743,6 +744,21 @@ def _get_or_create_company(
         f"Created company: {name} (manufacturer={is_manufacturer}, supplier={is_supplier})"
     )
     return company
+
+
+def _find_other_spelling(name: str) -> Optional["Company"]:
+    """Return "Würth Elektronik" for "WURTH ELECTRONICS" if no other company fits."""
+    from company.models import Company
+
+    from .direct_suppliers import name_words
+
+    words = name_words(name)
+    matches = [
+        pk
+        for pk, other in Company.objects.values_list("pk", "name")
+        if words and name_words(other) == words
+    ]
+    return Company.objects.get(pk=matches[0]) if len(matches) == 1 else None
 
 
 def _create_parameters(
