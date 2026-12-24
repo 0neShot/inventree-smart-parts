@@ -966,7 +966,7 @@ const STYLE = `
 .sp-scan .sp-link { border: 0; padding: 0; background: none; text-decoration: underline; font-weight: 600; }
 .sp-cards {
     flex: 1 0 auto; display: grid; gap: clamp(12px, 1.6vw, 28px); min-height: 0;
-    grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); grid-auto-rows: minmax(150px, 1fr) auto; row-gap: 12px;
+    grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); grid-auto-rows: 1fr auto auto 1fr; row-gap: 12px;
 }
 .sp-cards:empty { display: none; }
 .sp-card {
@@ -974,22 +974,25 @@ const STYLE = `
     min-width: 0; padding: 16px; text-align: center;
     border: 1px solid var(--line); border-radius: 10px; background: transparent;
 }
-/* All QR codes in a row have the same size, whatever the text below them */
+/* All QR codes and texts in a row are at the same height, with the free space above and below */
 .sp-cards .sp-card {
-    display: grid; grid-row: span 2; grid-template: subgrid / minmax(0, 1fr); align-items: start; justify-content: stretch;
+    display: grid; grid-row: span 4; grid-template: subgrid / minmax(0, 1fr); row-gap: 0;
+    align-items: start; justify-content: stretch;
 }
+.sp-cards .sp-code { grid-row: 2; height: auto; aspect-ratio: 1; max-height: max(150px, 34vh); }
+.sp-cards .sp-words { grid-row: 3; }
 .sp-card:hover { border-color: var(--accent); }
 .sp-main { border: 3px solid var(--accent); padding: 14px; }
 .sp-code { min-height: 0; height: 100%; width: 100%; display: flex; justify-content: center; align-items: center; position: relative; }
 .sp-code svg { position: absolute; width: 100%; height: 100%; }
-.sp-words { display: flex; flex-direction: column; gap: 3px; max-width: 100%; min-width: 0; }
+.sp-words { display: flex; flex-direction: column; gap: clamp(8px, 1.3vh, 14px); max-width: 100%; min-width: 0; }
 .sp-words strong { font-size: clamp(21px, calc(3.3 * var(--unit)), 38px); line-height: 1.2; text-wrap: balance; }
 .sp-words span { color: var(--quiet); font-size: clamp(17px, calc(2.4 * var(--unit)), 27px); text-wrap: balance; }
 .sp-menu footer { display: flex; flex-wrap: wrap; gap: 12px; }
 .sp-small { flex: 1 1 210px; max-width: max(420px, 25%); flex-direction: row; justify-content: flex-start; text-align: left; padding: 10px; }
 .sp-small .sp-code { flex: none; width: 92px; height: 92px; min-height: 0; }
 .sp-small strong { font-size: clamp(20px, calc(2.7 * var(--unit)), 30px); }
-.sp-small .sp-words { min-width: 0; }
+.sp-small .sp-words { min-width: 0; gap: 4px; }
 .sp-small .sp-words span { text-wrap: wrap; }
 .sp-menu form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; }
 .sp-menu form .sp-hint { flex-basis: 100%; }
@@ -1028,10 +1031,13 @@ const STYLE = `
     .sp-two-rows { grid-auto-rows: minmax(118px, 1fr); }
     .sp-two-rows .sp-card {
         grid-row: auto; grid-template: minmax(0, 1fr) / minmax(0, 9fr) minmax(0, 11fr);
-        align-items: center; text-align: left; padding: 8px;
+        align-items: center; text-align: left; padding: 4px 8px;
     }
+    .sp-two-rows .sp-code { grid-row: 1; height: 100%; aspect-ratio: auto; max-height: none; }
+    .sp-two-rows .sp-words { grid-row: 1; }
 }
 @media (max-height: 850px) and (min-width: 801px) {
+    .sp-cards:not(.sp-two-rows) .sp-code { max-height: max(150px, 30vh); }
     .sp-small { padding: 4px 8px; }
     .sp-small .sp-code { width: 76px; height: 76px; }
 }
