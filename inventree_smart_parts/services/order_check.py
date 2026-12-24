@@ -11,6 +11,7 @@ from ..api_clients.base import PartData, PriceBreak
 from . import direct_suppliers
 from .creator import add_creation_note
 from .data_merger import split_by_part
+from .links import usable
 
 # Searches per part, if it has several manufacturer parts
 MAX_MPNS = 3
@@ -148,7 +149,7 @@ def add_offers(part, offers: list, user) -> list:
                 {
                     "name": offer["supplier"],
                     "sku": offer["sku"],
-                    "url": offer["url"],
+                    "url": usable(offer["url"]),
                     "price_breaks": [PriceBreak(**pb) for pb in offer["price_breaks"]],
                 },
             )

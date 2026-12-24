@@ -11,7 +11,7 @@ from django.db.models.signals import post_save
 from django_q.models import OrmQ
 
 from common.models import Attachment, Note
-from company.models import Company, ManufacturerPart
+from company.models import Company, ManufacturerPart, SupplierPart
 from part.models import Part, PartCategory
 from plugin import registry
 from stock.models import StockItem, StockLocation
@@ -99,6 +99,52 @@ class CreateTestCase(SmartPartsTestCase):
 
     def job(self, job_id):
         return self.client.get(f"{URL}batch/status/{job_id}/").json()
+
+
+class LinkTest(CreateTestCase):
+    def test_wrong_links_do_not_stop_a_part(self):
+        good = "https://example.com/lm358.pdf"
+        for address, expected in (
+            (
+                "https://example.com/data sheet.pdf ",
+                "https://example.com/data%20sheet.pdf",
+            ),
+            (
+                "https://example.com/a%20b.pdf?x=1&y=2",
+                "https://example.com/a%20b.pdf?x=1&y=2",
+            ),
+            ("//example.com/a.pdf", "https://example.com/a.pdf"),
+            ("https://", good),
+            ("https://wrong_host/a.pdf", good),
+        ):
+            with self.subTest(address):
+                data = found(f"X{len(address)}")
+                data.datasheet_url = data.supplier_url = address
+                data.supplier_name, data.supplier_sku = "LCSC", f"C{len(address)}"
+                data.raw_data = {
+                    "source_datasheet_urls": [{"source": "lcsc", "url": good}],
+                    "supplier_data": [
+                        {
+                            "supplier_name": "LCSC",
+                            "supplier_sku": data.supplier_sku,
+                            "supplier_url": address,
+                        }
+                    ],
+                }
+                result = create_part_from_data(data, self.category.pk)
+                self.assertTrue(result.success, result.message)
+                part = Part.objects.get(pk=result.part_id)
+                self.assertEqual(part.link, expected)
+                usable = "" if expected == good else expected
+                self.assertEqual(SupplierPart.objects.get(part=part).link, usable)
+                self.assertEqual(ManufacturerPart.objects.get(part=part).link, usable)
+
+    def test_a_wrong_link_without_another_one_is_left_out(self):
+        data = found("LM358")
+        data.datasheet_url = "https://"
+        result = create_part_from_data(data, self.category.pk)
+        self.assertTrue(result.success, result.message)
+        self.assertEqual(Part.objects.get().link, "")
 
 
 class ImageTest(CreateTestCase):

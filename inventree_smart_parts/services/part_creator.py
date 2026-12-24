@@ -15,6 +15,7 @@ from ..api_clients.base import PartData
 from . import category_learning, category_parameters, direct_suppliers
 from .creator import add_creation_note
 from .duplicate_checker import DuplicateResult, check_duplicate
+from .links import with_usable_links
 
 logger = logging.getLogger("inventree_smart_parts.services.creator")
 
@@ -165,6 +166,8 @@ def create_part_from_data(
                     category_id,
                 )
                 category_id = None
+
+        part_data = with_usable_links(part_data)
 
         # Others wait during the transaction, so everything slow comes before it
         image = _download_image(
