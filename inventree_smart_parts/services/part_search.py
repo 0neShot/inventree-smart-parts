@@ -11,7 +11,7 @@ from concurrent.futures import Executor, ThreadPoolExecutor
 from typing import Callable, Dict, List, NamedTuple, Optional, Tuple, Union
 
 from ..api_clients.base import ApiError, BaseApiClient, PartData
-from . import mapping_store
+from . import api_usage, mapping_store
 from .category_mapper import find_category, get_default_category
 from .data_merger import merge_part_data, split_by_part
 from .order_check import same_manufacturer
@@ -177,6 +177,7 @@ def _start(plugin, sources: List[str], method: str, term: str, pool: Executor):
                 message = _without_keys(plugin, str(e) or type(e).__name__)
                 logger.warning(f"Search for {term} at {source} failed: {message}")
                 answers[source] = message
+        api_usage.save(plugin)
         return answers
 
     return wait

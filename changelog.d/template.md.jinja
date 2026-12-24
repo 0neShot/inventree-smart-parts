@@ -1,0 +1,10 @@
+{% for section in sections %}
+{% for category in definitions if category in sections[section] %}
+### {{ definitions[category]["name"] }}
+{% for text, issues in sections[section][category].items() %}
+- {{ text }}{% if issues %} ({{ issues | join(", ") }}){% endif %}
+
+{% endfor %}
+
+{% endfor %}
+{% endfor %}
