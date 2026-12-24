@@ -5,8 +5,6 @@ All notable changes to SmartParts are documented in this file.
 ## [Unreleased]
 
 ### Added
-- Scanning a label on any page of InvenTree opens a menu that fills the screen and shows what can be done with the bag: receive it on an open order (also partly, or with the rest as free stock), add it to existing stock, book it as new stock, or create the part and book it. Every choice has a QR code, and scanning it does the same as clicking it. Scanning a shelf sets the location. Nothing is booked before the choice, and the label is printed only if that is switched on in the menu. Codes of InvenTree and bags that are already booked open directly, also those that were added to existing stock. The menu is in German or English, as set in InvenTree. (#76)
-- InvenTree's app can receive a distributor's label on a purchase order, with quantity and batch. The label is linked to the stock item, so the next scan finds the bag. (#76)
 - The new setting "Complete New Parts" completes parts from InvenTree's "Import from File" in the background: manufacturer, supplier parts, parameters, image and, if there is none, the category. It is off by default and applies to every new part that SmartParts did not create. Only a name or IPN that is exactly an MPN of one manufacturer is used. Existing values are kept, and parts that were left alone are listed in Recent Activity with the reason. Needs "Enable event integration". (#60)
 - A BOM can be imported through inventree-mcp as well: the model reads the file and shows each line, creates the missing parts, and adds the lines to the assembly. A line in doubt is never written, but named in the answer. (#72)
 - Language models can use SmartParts through the plugin [inventree-mcp](https://github.com/inventree/inventree-mcp): look up and import a part, check an existing one, receive stock, and make a BOM orderable. An import needs the code of a lookup, and a category that is not certain has to be chosen first. Every call is in Recent Activity with its user. The same as an API: `api/v1/part-lookup/`, `part-import/`, `part-check/` and `receive-stock/`. (#70)
@@ -38,7 +36,6 @@ All notable changes to SmartParts are documented in this file.
 - Distributor keys are hidden in InvenTree's settings API.
 
 ### Fixed
-- Categories named "Analog-Digital-Wandler", "Analog-Digital-Umsetzer" or "Analog-Digital Converters" are found for ADCs, and the same names the other way round for DACs. (#78)
 - An error at element14, such as a wrong key, is shown instead of "no result". (#65)
 - Parts from element14 get a category. The API sends none, so it is read from the product name. (#15)
 - "Auto-create Suppliers" also decides about the suppliers of an imported part. Until now "Auto-create Manufacturers" decided about both. If a company is missing, the result says which one. (#52)

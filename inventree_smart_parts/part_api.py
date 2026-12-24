@@ -17,23 +17,29 @@ from .api import StrictBoolean, _log, _visible_part
 from .services import part_check, part_preview
 
 
+def usable_category(category) -> None:
+    """Refuse a category that cannot hold parts."""
+    if category.structural:
+        raise ValidationError(
+            f"'{category.pathstring}' is structural and cannot hold parts"
+        )
+
+
 class LookupRequest(serializers.Serializer):
     mpn = serializers.CharField(max_length=100)
     manufacturer = serializers.CharField(max_length=100, default="", allow_blank=True)
     category = serializers.PrimaryKeyRelatedField(
-        queryset=PartCategory.objects.all(), default=None, allow_null=True
+        queryset=PartCategory.objects.all(),
+        default=None,
+        allow_null=True,
+        validators=[usable_category],
     )
-
-    def validate_category(self, category):
-        if category and category.structural:
-            raise ValidationError(
-                f"'{category.pathstring}' is structural and cannot hold parts"
-            )
-        return category
 
 
 class ImportRequest(LookupRequest):
-    category = serializers.PrimaryKeyRelatedField(queryset=PartCategory.objects.all())
+    category = serializers.PrimaryKeyRelatedField(
+        queryset=PartCategory.objects.all(), validators=[usable_category]
+    )
     code = serializers.CharField()
     update_existing = StrictBoolean(default=False)
 
