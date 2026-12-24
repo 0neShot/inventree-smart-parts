@@ -69,6 +69,7 @@ def describe(user, code: str, part=None, another: bool = False) -> dict:
         # Several manufacturers can use the same MPN
         "parts": [_part(item) for item in parts],
         "can": _permissions(user),
+        "another": another,
         **(_details(user, parts[0], label) if len(parts) == 1 else {}),
     }
 
@@ -264,6 +265,17 @@ def receive_by_label(
     return answer
 
 
+def check_not_booked(code: str) -> None:
+    """
+    Raise an error if the bag with this label is booked already.
+
+    The browser can ask twice, if the answer to the first request got lost.
+    """
+    item = _booked_item(clean(code))
+    if item:
+        raise ScanError("already_booked", f"The bag is stock item {item.pk} already.")
+
+
 def default_location(part) -> Optional[dict]:
     """Return where stock of the part goes, if the part or its category says it."""
     return _place(part.get_default_location())
@@ -394,14 +406,19 @@ def _linkable(code: str) -> str:
     A code that is only an MPN is on every bag of the part. A second bag can also
     have exactly the same label, and InvenTree links a code only once.
     """
-    from InvenTree.helpers import hash_barcode
-    from stock.models import StockItem
-
     code = clean(code)
     label = parse_barcode(code)
     if not (label.quantity or label.batch or label.po_number):
         return ""
-    return "" if StockItem.lookup_barcode(hash_barcode(code)) else code
+    return "" if _booked_item(code) else code
+
+
+def _booked_item(code: str):
+    """Return the stock item that the label is linked to."""
+    from InvenTree.helpers import hash_barcode
+    from stock.models import StockItem
+
+    return StockItem.lookup_barcode(hash_barcode(code)) if code else None
 
 
 def _is_order_of(label: BarcodeData, order) -> bool:

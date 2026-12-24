@@ -311,7 +311,9 @@ class BookTest(ScanTestCase):
         self.assertEqual(self.scan()["orders"][0]["location"]["path"], "Dock")
 
         self.book("receive", line=line.pk, quantity=10)
-        self.book("receive", line=line.pk, quantity=10, location=self.shelf.pk)
+        self.book(
+            "receive", line=line.pk, quantity=10, location=self.shelf.pk, another=True
+        )
         self.assertEqual(
             [item.location.name for item in StockItem.objects.order_by("pk")],
             ["Dock", "Shelf"],
@@ -354,10 +356,40 @@ class BookTest(ScanTestCase):
         first = StockItem.objects.get()
 
         self.assertEqual(self.scan(another=True)["type"], "menu")
-        self.book("new", part=part.pk)
+        self.book("new", part=part.pk, another=True)
 
         self.assertEqual(StockItem.objects.count(), 2)
         self.assertEqual(self.scan()["id"], first.pk)
+
+    def test_the_same_bag_is_not_booked_twice(self):
+        """The answer to the first try can get lost, or a second tab can be open."""
+        part = self.known_part()
+        line = self.order(quantity=300)
+        self.book("receive", line=line.pk)
+        item = StockItem.objects.get()
+
+        for action, options in (
+            ("receive", {"line": line.pk}),
+            ("new", {"part": part.pk}),
+            ("add", {"stock": item.pk}),
+        ):
+            answer = self.book(action, status=400, **options)
+            self.assertEqual(answer["code"], "already_booked")
+        line.refresh_from_db()
+        self.assertEqual(line.received, 100)
+        self.assertEqual(StockItem.objects.get().quantity, 100)
+
+        self.book("receive", line=line.pk, another=True)
+        self.assertEqual(StockItem.objects.count(), 2)
+
+    def test_part_that_cannot_have_stock(self):
+        part = self.known_part()
+        Part.objects.filter(pk=part.pk).update(virtual=True)
+
+        answer = self.book("new", part=part.pk, status=400)
+
+        self.assertIn(answer["code"], ("not_booked", "inventree"))
+        self.assertFalse(StockItem.objects.exists())
 
     def test_code_that_is_only_an_mpn_is_not_linked(self):
         part = self.known_part()

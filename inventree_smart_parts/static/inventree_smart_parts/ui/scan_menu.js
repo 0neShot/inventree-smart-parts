@@ -15,6 +15,8 @@ const MENU_CODE = /^SPM\d{8}$/i;
 const PRINT_KEY = 'smartparts-print-label';
 const CODES_PER_REQUEST = 40;
 const RESULTS = 8; // of a search for a location or category
+const PER_SCREEN = 9; // choices that fit on the screen, with large QR codes
+const ORDERS = 5; // next to the other choices, the rest is one step away
 const TYPING_MS = 250;
 const SOURCES = { mouser: 'Mouser', digikey: 'DigiKey', lcsc: 'LCSC', element14: 'element14', tme: 'TME' };
 
@@ -45,7 +47,9 @@ export async function ask(path, body) {
     try {
         return await request(path.startsWith('/') ? path : API + path, body, language());
     } catch (error) {
-        const key = error.status === 403 ? 'error_403' : `error_${error.code}`;
+        // Without a status there was no answer, 404 is while InvenTree loads its plugins
+        const reason = !error.status || [404, 502, 503, 504].includes(error.status) ? 'offline' : error.status;
+        const key = error.code ? `error_${error.code}` : `error_${reason}`;
         error.shown = has(key) ? text(key) : text('error', { reason: error.message });
         throw error;
     }
@@ -134,17 +138,21 @@ class ScanMenu {
         this.onKey = (event) => {
             if (event.key === 'Escape') this.close();
         };
+        this.onLeave = () => this.close(); // The menu belongs to the page behind it
     }
 
     use(answer) {
         this.answer = answer;
         this.label = answer.label;
+        // A second bag with the code of one that is booked already
+        this.another ||= answer.another;
         this.quantity ??= answer.label.quantity;
     }
 
     start() {
         document.body.append(this.root);
         document.addEventListener('keydown', this.onKey);
+        window.addEventListener('popstate', this.onLeave);
         // Not a choice: the Enter at the end of a scan would press it
         this.root.focus();
         this.showStart();
@@ -153,6 +161,7 @@ class ScanMenu {
     close() {
         this.root.remove();
         document.removeEventListener('keydown', this.onKey);
+        window.removeEventListener('popstate', this.onLeave);
         clearTimeout(this.typing);
         this.closed = true;
         if (menu === this) menu = null;
@@ -224,7 +233,7 @@ class ScanMenu {
         const choices = [];
 
         if (placed.length === 1) choices.push(...this.receiveChoices(placed[0]));
-        else placed.forEach((line) => choices.push(this.orderChoice(line)));
+        else choices.push(...this.orderChoices(placed));
 
         const add = this.addChoices(stock, placed.length > 0);
         const addNew = {
@@ -252,6 +261,23 @@ class ScanMenu {
             settings: can.book,
             again: () => this.showKnown(),
         });
+    }
+
+    orderChoices(lines) {
+        const choices = lines.map((line) => this.orderChoice(line));
+        if (choices.length <= ORDERS + 1) return choices;
+        const rest = choices.slice(ORDERS);
+        const more = {
+            title: text('other_order'),
+            hint: text('more', { count: rest.length }),
+            action: () =>
+                this.show({
+                    question: text('choose_order'),
+                    choices: rest,
+                    back: () => this.showKnown(),
+                }),
+        };
+        return [...choices.slice(0, ORDERS), more];
     }
 
     /** The choices for the only order: as it is, or how to split what is too much. */
@@ -360,6 +386,7 @@ class ScanMenu {
                 quantity: this.quantity,
                 batch: this.label.batch,
                 barcode: this.code,
+                another: Boolean(this.another),
                 location: place?.id ?? null,
             });
             const values = {
@@ -630,6 +657,7 @@ class ScanMenu {
             // Something else can have been typed or chosen in the meantime
             if (this.screen !== screen || (screen.field?.value ?? '').trim() !== term) return;
             screen.choices = choices;
+            screen.page = 0;
             this.drawChoices();
             this.say(choices.length ? '' : text('nothing_found'));
         } catch (error) {
@@ -806,16 +834,33 @@ class ScanMenu {
             return item;
         };
 
-        const choices = screen.choices || [];
+        const choices = this.choicesOnPage(screen);
         this.cards.replaceChildren(...choices.map((choice) => card(choice)));
         this.cards.style.setProperty('--columns', columns(choices.length));
-        this.cards.className = `sp-cards${columns(choices.length) < choices.length ? ' sp-two-rows' : ''}`;
+        this.cards.className = `sp-cards${columns(choices.length) < choices.length ? ' sp-rows' : ''}${choices.length > 6 ? ' sp-many' : ''}`;
 
         const settings = screen.settings ? this.settings() : [];
         if (screen.back) settings.push({ title: text('back'), action: screen.back });
         if (!screen.final) settings.push({ title: text('cancel'), action: () => this.close() });
         this.footer.replaceChildren(...settings.map((choice) => card(choice, true)));
         this.assignCodes(wanted);
+    }
+
+    /** Not more than fit, with a last one that shows the next. */
+    choicesOnPage(screen) {
+        const { choices = [], page = 0 } = screen;
+        if (choices.length <= PER_SCREEN) return choices;
+        const size = PER_SCREEN - 1;
+        const rest = choices.length - (page + 1) * size;
+        const turn = (to) => () => {
+            screen.page = to;
+            this.drawChoices();
+        };
+        const next =
+            rest > 0
+                ? { title: text('show_more'), hint: text('more', { count: rest }), action: turn(page + 1) }
+                : { title: text('show_first'), action: turn(0) };
+        return [...choices.slice(page * size, (page + 1) * size), next];
     }
 
     settings() {
@@ -869,9 +914,9 @@ class ScanMenu {
     }
 }
 
-/** Two rows from five cards on, so that the QR codes stay large. */
+/** Rows of three from five cards on, so that the QR codes and texts stay large. */
 export function columns(count) {
-    return count <= 4 ? Math.max(count, 1) : Math.ceil(count / 2);
+    return count <= 4 ? Math.max(count, 1) : 3;
 }
 
 /** A QR code from rows of 0 and 1, with the white margin that scanners need. */
@@ -995,7 +1040,7 @@ const STYLE = `
 .sp-cards .sp-code { grid-row: 2; height: auto; aspect-ratio: 1; max-height: max(150px, 34vh); }
 .sp-cards .sp-words { grid-row: 3; }
 /* In the dark theme the white margin of the QR code is no distance to the text */
-[data-mantine-color-scheme=dark] .sp-cards:not(.sp-two-rows) .sp-words { padding-top: 14px; }
+[data-mantine-color-scheme=dark] .sp-cards:not(.sp-rows) .sp-words { padding-top: 14px; }
 .sp-card:hover { border-color: var(--accent); }
 .sp-main { border: 3px solid var(--accent); padding: 14px; }
 .sp-code { min-height: 0; height: 100%; width: 100%; display: flex; justify-content: center; align-items: center; position: relative; }
@@ -1003,6 +1048,9 @@ const STYLE = `
 .sp-words { display: flex; flex-direction: column; gap: clamp(8px, 1.3vh, 14px); max-width: 100%; min-width: 0; }
 .sp-words strong { font-size: clamp(21px, calc(3.3 * var(--unit)), 38px); line-height: 1.2; text-wrap: balance; }
 .sp-words span { color: var(--quiet); font-size: clamp(17px, calc(2.4 * var(--unit)), 27px); text-wrap: balance; }
+.sp-many .sp-words { gap: 4px; }
+.sp-many .sp-words strong { font-size: clamp(18px, calc(2.4 * var(--unit)), 30px); }
+.sp-many .sp-words span { font-size: clamp(15px, calc(1.9 * var(--unit)), 22px); }
 .sp-menu footer { display: flex; flex-wrap: wrap; gap: 12px; }
 .sp-small { flex: 1 1 210px; max-width: max(420px, 25%); flex-direction: row; justify-content: flex-start; text-align: left; padding: 10px; }
 .sp-small .sp-code { flex: none; width: 92px; height: 92px; min-height: 0; }
@@ -1041,23 +1089,23 @@ const STYLE = `
 .sp-offer svg { width: 120px; flex: none; }
 .sp-offer { font-size: 19px; }
 .sp-offer div { display: flex; flex-direction: column; gap: 4px; }
-/* In two rows and on a low screen the text goes next to the QR code, so that both stay large */
+/* From two rows on, the text goes next to the QR code, so that both stay large */
 @media (min-width: 801px) {
-    .sp-two-rows { grid-auto-rows: minmax(118px, 1fr); }
-    .sp-two-rows .sp-card {
+    .sp-rows { grid-auto-rows: minmax(112px, 1fr); }
+    .sp-rows .sp-card {
         grid-row: auto; grid-template: minmax(0, 1fr) / minmax(0, 9fr) minmax(0, 11fr);
         align-items: center; text-align: left; padding: 4px 8px;
     }
-    .sp-two-rows .sp-code { grid-row: 1; height: 100%; aspect-ratio: auto; max-height: none; }
-    .sp-two-rows .sp-words { grid-row: 1; }
+    .sp-rows .sp-code { grid-row: 1; height: 100%; aspect-ratio: auto; max-height: none; }
+    .sp-rows .sp-words { grid-row: 1; }
 }
 @media (max-height: 850px) and (min-width: 801px) {
-    .sp-cards:not(.sp-two-rows) .sp-code { max-height: max(150px, 30vh); }
+    .sp-cards:not(.sp-rows) .sp-code { max-height: max(150px, 30vh); }
     .sp-small { padding: 4px 8px; }
     .sp-small .sp-code { width: 76px; height: 76px; }
 }
 @media (min-width: 801px) and (max-width: 1050px) {
-    .sp-two-rows .sp-card { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+    .sp-rows .sp-card { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
     .sp-words strong { font-size: 18px; }
     .sp-small { flex-basis: 190px; gap: 6px; }
     .sp-small strong { font-size: 17px; }

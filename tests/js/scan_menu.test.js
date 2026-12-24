@@ -66,6 +66,8 @@ describe('scan menu', () => {
       getElementById: () => null, querySelector: () => null,
       addEventListener() {}, removeEventListener() {},
     };
+    globalThis.addEventListener = () => {};
+    globalThis.removeEventListener = () => {};
     globalThis.fetch = async (url, options) => {
       const body = options?.body && JSON.parse(options.body);
       requests.push({ url, body });
@@ -114,7 +116,7 @@ describe('scan menu', () => {
 
     assert.deepStrictEqual(booked(), [clicked]);
     assert.deepStrictEqual(clicked, {
-      action: 'receive', line: 7, rest_free: false, quantity: 100, batch: 'B1', barcode: 'LABEL', location: 3,
+      action: 'receive', line: 7, rest_free: false, quantity: 100, batch: 'B1', barcode: 'LABEL', location: 3, another: false,
     });
   });
 
@@ -158,6 +160,28 @@ describe('scan menu', () => {
     assert.strictEqual(booked()[0].rest_free, true);
   });
 
+  it('says so when InvenTree does not answer, and can book again', async () => {
+    await open(known());
+    const { fetch } = globalThis;
+    globalThis.fetch = async () => { throw new TypeError('Failed to fetch'); };
+    card('Receive on').listeners.click();
+    await tick();
+    globalThis.fetch = fetch;
+    assert.match(screen().textContent, /InvenTree does not answer/);
+
+    card('Receive on').listeners.click();
+    await tick();
+    assert.strictEqual(booked().length, 1);
+    assert.ok(!screen());
+  });
+
+  it('names a second bag with the same label', async () => {
+    await open(known({ another: true }));
+    card('Receive on').listeners.click();
+    await tick();
+    assert.strictEqual(booked()[0].another, true);
+  });
+
   it('asks for a missing quantity and location before it books', async () => {
     const answer = known({ orders: [], location: null });
     answer.label.quantity = null;
@@ -182,7 +206,22 @@ describe('scan menu', () => {
     for (const key of Object.keys(en)) assert.deepStrictEqual(placeholders(de[key]), placeholders(en[key]), key);
   });
 
-  it('uses two rows from five choices on', () => {
-    assert.deepStrictEqual([1, 4, 5, 6, 9].map(menu.columns), [1, 4, 3, 3, 5]);
+  it('uses rows of three from five choices on', () => {
+    assert.deepStrictEqual([1, 4, 5, 6, 9].map(menu.columns), [1, 4, 3, 3, 3]);
+  });
+
+  it('never shows more choices than fit, but all can be reached', async () => {
+    const orders = Array.from({ length: 20 }, (_, i) => line(`PO-${100 + i}`, 100, { line: i }));
+    await open(known({ orders }));
+    const cards = () => screen().all('sp-cards')[0].all('sp-card').map((item) => item.textContent);
+    assert.strictEqual(cards().length, 8);
+    card('Another order').listeners.click();
+    const seen = [];
+    for (let page = 0; page < 2; page += 1) {
+      assert.ok(cards().length <= 9);
+      seen.push(...cards().filter((words) => words.includes('Receive on')));
+      card(page ? 'Back to the first' : 'Show more').listeners.click();
+    }
+    assert.strictEqual(new Set(seen).size, 15);
   });
 });

@@ -64,6 +64,7 @@ class BookRequest(StockRequest):
         queryset=StockItem.objects.all(), required=False
     )
     rest_free = StrictBoolean(default=False)
+    another = StrictBoolean(default=False)
 
     def validate(self, data):
         needed = {"receive": "line", "new": "part", "add": "stock"}[data["action"]]
@@ -150,7 +151,8 @@ class ScanBook(APIView):
 
     "receive" needs the "line" of an order, "new" a "part", and "add" a "stock" item.
     With "rest_free", what is more than the open quantity becomes stock without an
-    order. The answer has the stock items, the one with the label first.
+    order. A label that is linked to stock already needs "another", for a second bag
+    with the same label. The answer has the stock items, the one with the label first.
     """
 
     role_required = "stock"
@@ -167,6 +169,8 @@ class ScanBook(APIView):
         }
         order = None
         try:
+            if not options["another"]:
+                scan.check_not_booked(options["barcode"])
             if action == "receive":
                 _need(request, "purchase_order", "add")
                 line = options["line"]

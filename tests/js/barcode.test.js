@@ -182,6 +182,29 @@ describe('browser', () => {
     });
   }
 
+  it('reads a second scan only after the first', async () => {
+    const answers = [];
+    requests = [];
+    globalThis.fetch = (url) => {
+      requests.push(url);
+      return new Promise((resolve) => answers.push(() => resolve({
+        ok: true, headers: { get: () => 'application/json' }, json: async () => ({ type: 'unknown' }),
+      })));
+    };
+    await wait(20);
+    scan(listeners[0], 'INV-SI1');
+    clock += 1000;
+    scan(listeners[0], 'INV-SI2');
+    await wait(20);
+    assert.strictEqual(requests.length, 1);
+
+    answers[0]();
+    await wait(20);
+    assert.strictEqual(requests.length, 2);
+    answers[1]();
+    await wait(20);
+  });
+
   it('sends a label from a German scanner on a German Mac', () => {
     serverAnswers({ type: 'unknown' });
     scan(listeners[0], sample('DigiKey, NETUM'));

@@ -62,8 +62,18 @@ const BAG_KEY = 'smartparts-booked-bag';
     window.location.assign(`/web/${ROUTES[model]}/${id}/`);
   }
 
+  let _reading = null;
+
+  /** Handle scans one after the other, so that a fast second one does not replace the first. */
+  function handleBarcodeScan(code) {
+    const mine = (_reading ? _reading.then(() => readScan(code)) : readScan(code)).finally(() => {
+      if (_reading === mine) _reading = null;
+    });
+    _reading = mine;
+  }
+
   /** Pass a scan to the open menu, or find out what the code stands for. */
-  async function handleBarcodeScan(code) {
+  async function readScan(code) {
     if (scanInOffer(code)) return;
     if (isOpen()) {
       await scanInMenu(code);
@@ -80,9 +90,7 @@ const BAG_KEY = 'smartparts-booked-bag';
       answer = await ask('', { barcode: code });
     } catch (error) {
       console.warn('SmartParts: scan failed:', error);
-      // 404: InvenTree is loading its plugins again, which takes a moment
-      const unreachable = !error.status || error.status === 404;
-      toast(unreachable ? text('no_connection') : error.shown, 'error');
+      toast(error.shown, 'error');
       return;
     }
     if (answer.type === 'menu') {
