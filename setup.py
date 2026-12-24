@@ -3,8 +3,8 @@ import setuptools
 with open("README.md", "r", encoding="utf-8") as fh:
     # PyPI has no files of the repository, so it needs full addresses of the images
     long_description = fh.read().replace(
-        "](docs/images/",
-        "](https://raw.githubusercontent.com/0neShot/inventree-smart-parts/main/docs/images/",
+        'src="docs/images/',
+        'src="https://raw.githubusercontent.com/0neShot/inventree-smart-parts/main/docs/images/',
     )
 
 setuptools.setup(
