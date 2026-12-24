@@ -62,7 +62,8 @@ class SearchAhead:
             mpn, manufacturer = mpns[number], _manufacturer(rows[number])
             if not mpn or mpn.lower() in [m.lower() for m in mpns[:number]]:
                 continue  # the second time it exists
-            if update_existing or not check_duplicate(mpn, manufacturer).is_duplicate:
+            duplicate = check_duplicate(mpn, manufacturer)
+            if not _is_left_alone(duplicate, rows[number], update_existing):
                 self._started[number] = start_search(
                     self._plugin, mpn, self._pool, manufacturer
                 )
@@ -77,6 +78,13 @@ class SearchAhead:
 
 def _manufacturer(row: Dict[str, str]) -> str:
     return str(row.get("manufacturer") or "").strip()
+
+
+def _is_left_alone(duplicate, row: Dict[str, str], update_existing: bool) -> bool:
+    """Tell if the part exists and the row does not change it."""
+    if duplicate.other_manufacturer:
+        return not row.get("separate_part")
+    return duplicate.is_duplicate and not update_existing
 
 
 def _process_single_row(
@@ -113,10 +121,17 @@ def _process_single_row(
     update_existing = plugin_instance.get_setting("DUPLICATE_ACTION") == "update"
     manufacturer = _manufacturer(row)
     duplicate = check_duplicate(mpn, manufacturer)
-    if duplicate.is_duplicate and not update_existing:
+    if _is_left_alone(duplicate, row, update_existing):
         # Saves the search
         result.status = "duplicate"
         result.message = f"Duplicate: exists as '{duplicate.existing_part_name}'"
+        if duplicate.other_manufacturer:
+            result.message = (
+                f"'{duplicate.existing_part_name}' from "
+                f"{duplicate.existing_manufacturer} has the same MPN. Create the one "
+                f"from {manufacturer} in the import dialog, if you want "
+                f"a separate part."
+            )
         result.part_id = duplicate.existing_part_id
         return result
 
@@ -148,8 +163,8 @@ def _process_single_row(
         part_data=merged,
         category_id=category["id"] if category else None,
         update_existing=update_existing,
-        existing_part_id=duplicate.existing_part_id,
         user=user,
+        separate_part=bool(row.get("separate_part")),
     )
 
     result.status = "success" if creation.success else "error"

@@ -39,6 +39,8 @@ class Line:
     references: list = field(default_factory=list)
     rows: list = field(default_factory=list)  # their numbers, to correct them
     doubt: str = ""
+    # The user agreed to a new part, although another manufacturer has the same MPN
+    separate_part: bool = False
 
     def add(self, other: "Line") -> None:
         """Take over a line for the same part. Both amounts must be numbers."""
@@ -46,6 +48,7 @@ class Line:
         self.references += other.references
         self.rows += other.rows
         self.doubt = self.doubt or other.doubt
+        self.separate_part = self.separate_part or other.separate_part
 
 
 @dataclass
@@ -62,7 +65,8 @@ def read(name: str, content: bytes, columns: dict = None, edits: dict = None) ->
 
     Args:
         columns: What the user chose instead of the columns that were recognised
-        edits:   {row number: {"mpn": ..., "manufacturer": ...}} from the user
+        edits:   {row number: {"mpn": ..., "manufacturer": ...}} from the user, also
+                 "separate_part": "yes"
 
     Raises ValueError with a reason for the user if the file cannot be used.
     """
@@ -239,7 +243,9 @@ def _read_lines(columns: dict, headers: list, rows: list, edits: dict) -> list:
         if edit:
             line.mpn = edit.get("mpn", line.mpn).strip()
             line.manufacturer = edit.get("manufacturer", line.manufacturer).strip()
-            line.doubt = ""
+            line.separate_part = edit.get("separate_part", "").lower() == "yes"
+            if "mpn" in edit or "manufacturer" in edit:
+                line.doubt = ""
         lines.append(line)
     return lines
 

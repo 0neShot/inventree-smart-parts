@@ -240,4 +240,33 @@ describe('scan menu', () => {
     await tick();
     assert.match(screen().textContent, /No exact match/);
   });
+
+  it('asks before a part is created whose MPN another manufacturer has', async () => {
+    shelf = {
+      found: true, candidates: [], mpn: '1N4148', manufacturer: 'onsemi', code: 'C',
+      category: { id: 5, path: 'Diodes' }, location: null,
+      existing_part: { id: 2, name: '1N4148', manufacturer: 'Vishay', other_manufacturer: true },
+    };
+    const unknown = known({ parts: [], orders: [], location: null });
+    const created = () => requests.filter(({ url }) => url.endsWith('/create/')).map(({ body }) => body.separate_part);
+    await open(unknown);
+    await tick();
+    assert.match(screen().textContent, /InvenTree has 1N4148 from Vishay/);
+    assert.ok(!card('Only create'));
+
+    card('Yes, create a separate part').listeners.click();
+    await tick();
+    card('Only create').listeners.click();
+    await tick();
+    assert.deepStrictEqual(created(), [true]);
+
+    await open(unknown);
+    await tick();
+    shelf = known();
+    card('No, use the existing part').listeners.click();
+    await tick();
+    assert.deepStrictEqual(created(), [true]);
+    assert.ok(requests.some(({ body }) => body?.part === 2));
+    assert.ok(card('Receive on'));
+  });
 });

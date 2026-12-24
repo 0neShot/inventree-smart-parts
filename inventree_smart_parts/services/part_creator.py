@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from ..api_clients.base import PartData
 from . import category_learning, category_parameters, direct_suppliers
 from .creator import add_creation_note
-from .duplicate_checker import check_duplicate
+from .duplicate_checker import DuplicateResult, check_duplicate
 
 logger = logging.getLogger("inventree_smart_parts.services.creator")
 
@@ -66,6 +66,8 @@ class CreationResult:
     supplier_parts_created: List[int] = field(default_factory=list)
     supplier_parts_existing: List[int] = field(default_factory=list)
     errors: List[str] = field(default_factory=list)
+    # Of the part with the same MPN, if a separate part needs the user's consent
+    other_manufacturer: str = ""
     # Audit list of parameters excluded by LIMIT_PARAMETERS_TO_CATEGORY
     dropped_parameters: List[Dict] = field(default_factory=list)
 
@@ -85,6 +87,7 @@ def create_part_from_data(
     update_existing: bool = False,
     existing_part_id: Optional[int] = None,
     user=None,
+    separate_part: bool = False,
 ) -> CreationResult:
     """
     Create or update an InvenTree Part from merged PartData.
@@ -101,10 +104,16 @@ def create_part_from_data(
         existing_part_id: The part to update, if it is known. Otherwise the part
             with the same MPN is updated.
         user: Who imports the part, recorded on everything that is created
+        separate_part: The user has agreed to a separate part, although there is one
+            with the same MPN from another manufacturer
 
     A part that exists already is never created again. Without update_existing the
     result is then not successful, its action is "skipped" and part_id is the
     existing part. Callers need no check of their own.
+
+    A part with the same MPN from another manufacturer is a different one. It is only
+    updated if existing_part_id names it. Without separate_part the result is
+    "skipped" too, and other_manufacturer is set.
 
     Missing companies are created if the settings allow it, see
     _get_or_create_company. The message names those that are missing.
@@ -158,7 +167,9 @@ def create_part_from_data(
                 category_id = None
 
         # Others wait during the transaction, so everything slow comes before it
-        image = _download_image(part_data, update_existing, existing_part_id)
+        image = _download_image(
+            part_data, update_existing, existing_part_id, separate_part
+        )
 
         with transaction.atomic():
             # ── Step 1: Get or create the Part ──
@@ -167,16 +178,27 @@ def create_part_from_data(
                 PluginConfig.objects.select_for_update().filter(
                     key="smartparts"
                 ).first()
-                duplicate = check_duplicate(part_data.mpn, part_data.manufacturer)
+                duplicate = _find_existing(part_data, separate_part)
                 existing_part_id = duplicate.existing_part_id
-                if duplicate.is_duplicate and not update_existing:
+                if duplicate.other_manufacturer or (
+                    duplicate.is_duplicate and not update_existing
+                ):
                     result.action = "skipped"
                     result.part_id = duplicate.existing_part_id
                     result.part_name = duplicate.existing_part_name
-                    result.message = (
-                        f"'{result.part_name}' (ID {result.part_id}) already exists, "
-                        f"so no second part was created."
-                    )
+                    if duplicate.other_manufacturer:
+                        result.other_manufacturer = duplicate.existing_manufacturer
+                        result.message = (
+                            f"'{result.part_name}' (ID {result.part_id}) from "
+                            f"{result.other_manufacturer} has the same MPN. The one "
+                            f"from {part_data.manufacturer} is only created as a "
+                            f"separate part if you agree to it."
+                        )
+                    else:
+                        result.message = (
+                            f"'{result.part_name}' (ID {result.part_id}) already "
+                            f"exists, so no second part was created."
+                        )
                     result.errors.append(result.message)
                     return result
 
@@ -301,15 +323,27 @@ def create_part_from_data(
     return result
 
 
-def _download_image(data: PartData, update_existing: bool, part_id: Optional[int]):
+def _find_existing(data: PartData, separate_part: bool) -> DuplicateResult:
+    """Return the part that stands in the way of a new one."""
+    duplicate = check_duplicate(data.mpn, data.manufacturer)
+    if separate_part and duplicate.other_manufacturer:
+        return DuplicateResult()
+    return duplicate
+
+
+def _download_image(
+    data: PartData, update_existing: bool, part_id: Optional[int], separate_part: bool
+):
     """Return the image for attach_image_to_part, or None if the part needs none."""
     from part.models import Part
 
     from .image_handler import download_part_image
 
     if not (update_existing and part_id):
-        duplicate = check_duplicate(data.mpn, data.manufacturer)
+        duplicate = _find_existing(data, separate_part)
         part_id = duplicate.existing_part_id
+        if duplicate.other_manufacturer:
+            return None
     if part_id and not update_existing:
         return None
     part = Part.objects.filter(pk=part_id).first()
