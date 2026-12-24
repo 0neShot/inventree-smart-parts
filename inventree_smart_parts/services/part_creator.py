@@ -259,8 +259,11 @@ def create_part_from_data(
             # ── Step 5: Media Import (Image & Datasheet) ──
             from .image_handler import attach_datasheet_to_part, attach_image_to_part
 
-            if image and not part.image:
-                attach_image_to_part(part, *image)
+            if image:
+                # Saves the whole part, so with what others have changed meanwhile
+                part = Part.objects.select_for_update().get(pk=part.pk)
+                if not part.image:
+                    attach_image_to_part(part, *image)
 
             if part_data.datasheet_url:
                 attach_datasheet_to_part(part, part_data.datasheet_url, user)

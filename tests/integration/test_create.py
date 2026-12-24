@@ -1,5 +1,6 @@
 """What is recorded and checked when SmartParts creates something."""
 
+import base64
 import json
 from dataclasses import replace
 from unittest.mock import patch
@@ -7,6 +8,7 @@ from unittest.mock import patch
 from django.contrib.contenttypes.models import ContentType
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
+from django.db.models.signals import post_save
 from django_q.models import OrmQ
 
 from common.models import Attachment, Note
@@ -27,6 +29,12 @@ except ImportError:  # before InvenTree 1.7 the stock has its own history
     AuditLogEntry = None
 
 URL = "/plugin/smartparts/"
+
+# One transparent pixel
+PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgAAIAAAUAAeImBZsA"
+    "AAAASUVORK5CYII="
+)
 
 
 def stock_history(stock):
@@ -120,6 +128,31 @@ class ImageTest(CreateTestCase):
             create_part_from_data(data)
 
         self.assertEqual(levels, [level])
+
+    def update_while_edited(self, mpn, **changes):
+        """Import into a part that another user saves in the middle of it."""
+        part = add_part(mpn)
+
+        def edit(**kwargs):
+            Part.objects.filter(pk=part.pk).update(**changes)
+
+        post_save.connect(edit, sender=ManufacturerPart)
+        self.addCleanup(post_save.disconnect, edit, sender=ManufacturerPart)
+        name = "inventree_smart_parts.services.image_handler.download_best_image"
+        with patch(name, return_value=(PNG, ".png", "lcsc", "")):
+            data = replace(found(mpn), image_url="https://example.com/a.png")
+            create_part_from_data(data, update_existing=True)
+        post_save.disconnect(edit, sender=ManufacturerPart)
+        part.refresh_from_db()
+        return part
+
+    def test_changes_made_meanwhile_are_kept(self):
+        part = self.update_while_edited("LM358", keywords="edited")
+        self.assertEqual(part.keywords, "edited")
+        self.assertIn(f"part_{part.pk}", part.image.name)
+
+        part = self.update_while_edited("LM324", image="part_images/own.png")
+        self.assertEqual(part.image.name, "part_images/own.png")
 
 
 class CompanySpellingTest(CreateTestCase):
