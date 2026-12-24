@@ -467,11 +467,15 @@ class ScanMenu {
             if (failed.length) this.show({ question: text('not_searched', { mpn }), notice, choices });
             else this.showMpn(text('not_found', { mpn }), wanted.mpn);
         } else if (!found.found) {
+            // Several manufacturers can use the same number
+            const isExact = (part) => part.mpn.toUpperCase() === wanted.mpn.toUpperCase();
+            const exact = found.candidates.filter(isExact);
+            const similar = found.candidates.filter((part) => !isExact(part));
             this.show({
-                question: text('choose_similar'),
+                question: text(exact.length ? 'choose_part' : 'choose_similar'),
                 notice,
                 choices: [
-                    ...found.candidates.slice(0, RESULTS).map((part) => ({
+                    ...[...exact, ...similar].slice(0, RESULTS).map((part) => ({
                         title: part.mpn,
                         hint: [part.manufacturer, part.description].filter(Boolean).join(', '),
                         action: () => this.search({ mpn: part.mpn, manufacturer: part.manufacturer }),

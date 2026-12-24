@@ -224,4 +224,20 @@ describe('scan menu', () => {
     }
     assert.strictEqual(new Set(seen).size, 15);
   });
+
+  it('asks which part it is if several manufacturers use the number', async () => {
+    const part = (mpn, manufacturer) => ({ mpn, manufacturer, description: '' });
+    shelf = { found: false, candidates: [part('1N4148W', 'Vishay'), part('1n4148', 'onsemi'), part('1N4148', 'Vishay')] };
+    const unknown = known({ parts: [], orders: [], location: null });
+    unknown.label.mpn = '1N4148';
+    await open(unknown);
+    await tick();
+    assert.match(screen().textContent, /Several parts have this number/);
+    assert.match(screen().all('sp-card')[0].textContent, /1n4148 onsemi/);
+
+    shelf = { found: false, candidates: [part('1N4148W', 'Vishay')] };
+    await open(unknown);
+    await tick();
+    assert.match(screen().textContent, /No exact match/);
+  });
 });
