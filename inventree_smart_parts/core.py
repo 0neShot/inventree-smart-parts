@@ -10,9 +10,9 @@ from django.urls import path
 
 from plugin import InvenTreePlugin
 from plugin.mixins import (
-    BarcodeMixin,
     EventMixin,
     SettingsMixin,
+    SupplierBarcodeMixin,
     UrlsMixin,
     UserInterfaceMixin,
 )
@@ -32,7 +32,7 @@ def _print_plugin_choices():
 
 class SmartPartsPlugin(
     UserInterfaceMixin,
-    BarcodeMixin,
+    SupplierBarcodeMixin,
     EventMixin,
     SupplierImportMixin,
     SettingsMixin,
@@ -462,10 +462,55 @@ class SmartPartsPlugin(
             logger.warning(f"SmartParts: scan error: {exc}")
         return None
 
+    def extract_barcode_fields(self, barcode_data):
+        """Return what the label contains, with InvenTree's names for the fields."""
+        from .services.barcode_decoder import parse_barcode
+
+        label = parse_barcode(str(barcode_data))
+        fields = {
+            self.MANUFACTURER_PART_NUMBER: label.mpn,
+            self.SUPPLIER_PART_NUMBER: label.supplier_sku,
+            self.CUSTOMER_ORDER_NUMBER: label.po_number,
+            self.LOT_CODE: label.batch,
+            self.QUANTITY: label.quantity,
+        }
+        return {name: value for name, value in fields.items() if value}
+
+    def scan_receive_item(
+        self,
+        barcode_data,
+        user,
+        supplier=None,
+        line_item=None,
+        purchase_order=None,
+        location=None,
+        auto_allocate=True,
+        **kwargs,
+    ):
+        """
+        Receive a label on an order, for /api/barcode/po-receive/ and InvenTree's app.
+
+        The mixin needs one supplier per plugin. SmartParts reads labels of all.
+        """
+        from .services import scan
+
+        try:
+            return scan.receive_by_label(
+                user,
+                barcode_data,
+                supplier=supplier,
+                purchase_order=purchase_order,
+                line_item=line_item,
+                location=location,
+                book=auto_allocate,
+            )
+        except scan.ScanError as e:
+            return {"error": str(e), "no_match": False}
+
     # ── URL Routing ──────────────────────────────────────────────────
     def setup_urls(self):
         """Define custom URL patterns for the plugin."""
-        from . import api, mcp_tools, part_api, views
+        from . import api, mcp_tools, part_api, scan_api, views
 
         # InvenTree has loaded the current code of all plugins at this point
         mcp_tools.register()
@@ -604,6 +649,33 @@ class SmartPartsPlugin(
                 "api/v1/receive-stock/<int:pk>/",
                 part_api.ReceiveStock.as_view(),
                 name="api-v1-receive-stock",
+            ),
+            # ── Scan menu ───────────────────────────────────────────────
+            path("api/v1/scan/", scan_api.Scan.as_view(), name="api-v1-scan"),
+            path(
+                "api/v1/scan/search/",
+                scan_api.ScanSearch.as_view(),
+                name="api-v1-scan-search",
+            ),
+            path(
+                "api/v1/scan/create/",
+                scan_api.ScanCreate.as_view(),
+                name="api-v1-scan-create",
+            ),
+            path(
+                "api/v1/scan/book/",
+                scan_api.ScanBook.as_view(),
+                name="api-v1-scan-book",
+            ),
+            path(
+                "api/v1/scan/print/",
+                scan_api.ScanPrint.as_view(),
+                name="api-v1-scan-print",
+            ),
+            path(
+                "api/v1/scan/codes/",
+                scan_api.ScanCodes.as_view(),
+                name="api-v1-scan-codes",
             ),
             # ── Category Parameter Template API ─────────────────────────
             path(
