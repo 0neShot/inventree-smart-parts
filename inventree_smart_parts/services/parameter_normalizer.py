@@ -352,9 +352,32 @@ def parameter_text(value: str, unit: str, template_unit: str) -> str:
     to be part of the text: 100 nF is "100 nF" if the template is in F.
     """
     value, unit = str(value).strip(), str(unit or "").strip()
+    if template_unit and (quantity := _quantity_in(value)):
+        # InvenTree refuses other texts if the template has a unit
+        normalized = normalize_parameter("", quantity, unit)
+        value, unit = normalized.value, normalized.unit
     if not unit or unit == template_unit or not is_number(value):
         return value
     return f"{value} {unit}"
+
+
+def _quantity_in(value: str) -> str:
+    """Return "10%" for "±10%", and "0.1W" for "0.1W, 1/10W", otherwise nothing."""
+    first, _, fraction = value.partition(",")
+    if re.fullmatch(r"\s*\d+/\d+\s*[^\W\d]+", fraction):
+        return first.strip()
+    tolerance = re.fullmatch(r"(?:±|\+/-)\s*(\d.*)", value)
+    return tolerance[1] if tolerance else ""
+
+
+def is_stored(text: str, template_unit: str, value: str, unit: str) -> bool:
+    """True if the text of a parameter is this value, in any form."""
+    return same_quantity(
+        parameter_text(text, template_unit, template_unit),
+        template_unit,
+        parameter_text(value, unit, template_unit),
+        template_unit,
+    )
 
 
 def same_quantity(value_a: str, unit_a: str, value_b: str, unit_b: str) -> bool:

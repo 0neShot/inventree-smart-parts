@@ -3,6 +3,7 @@
 import pytest
 
 from inventree_smart_parts.services.parameter_normalizer import (
+    is_stored,
     normalize_parameter,
     parameter_text,
     same_quantity,
@@ -57,10 +58,25 @@ def test_small_m_is_milli():
         ("100", "", "F", "100"),
         ("100 nF", "F", "nF", "100 nF"),  # the text has its own unit
         ("X7R", "", "", "X7R"),
+        # InvenTree only accepts a quantity if the template has a unit (#86)
+        ("±10%", "", "%", "10"),
+        ("+/- 5 %", "", "%", "5"),
+        ("±10%", "", "", "±10%"),
+        ("±0.1pF", "", "F", "0.1 pF"),
+        ("0.1W, 1/10W", "", "W", "100 mW"),
+        ("0.1W, 1/10W", "", "", "0.1W, 1/10W"),
+        ("10V, 16V", "", "V", "10V, 16V"),
     ],
 )
 def test_text_to_store(value, unit, template_unit, expected):
     assert parameter_text(value, unit, template_unit) == expected
+
+
+def test_a_stored_value_is_recognised():
+    for text in ("10", "10%", "±10%"):
+        assert is_stored(text, "%", "±10%", "")
+    assert is_stored("0.1 W", "W", "0.1W, 1/10W", "")
+    assert not is_stored("5", "%", "±10%", "")
 
 
 def test_same_quantity():
