@@ -34,7 +34,9 @@ class PluginLoadTest(SmartPartsTestCase):
         for page in ("search/", "create/", "batch/", "batch/upload/", "api/search/"):
             with self.subTest(page=page):
                 response = self.client.get(f"/plugin/smartparts/{page}")
-                self.assertEqual(response.status_code, 404)
+                # InvenTree 1.6 sends unknown addresses to its start page
+                self.assertIn(response.status_code, (302, 404))
+                self.assertNotIn("smartparts", response.get("Location", ""))
 
         plugin = registry.get_plugin("smartparts")
         request = Mock(user=self.user)
