@@ -17,9 +17,9 @@ Scan the label on a bag, enter an MPN or choose a BOM. SmartParts creates the pa
 * **Uniform data:** `4k7` and `4700 Ω` both become `4.7 kΩ`, and each part lands in [your category](#it-learns-your-categories).
 * **AI assistants** can do most of this through [MCP](https://github.com/0neShot/inventree-smart-parts/wiki/Language-Models), with the rights of their user.
 
-<img src="docs/images/demo.gif" width="496" alt="Scanning a label, importing a part and importing a BOM">
-
 If something is not certain, you are asked. Nothing is guessed.
+
+<img src="docs/images/demo.gif" width="496" alt="Scanning a label, importing a part and importing a BOM">
 
 ## It learns your categories
 
@@ -30,11 +30,11 @@ Every distributor sorts its parts differently, and none like you. SmartParts fin
 3. **The kind of part**, in English and German: "Multilayer Ceramic Capacitors MLCC" belongs in "Capacitors" or "Keramikkondensatoren".
 4. **The most words in common.**
 
-<img src="docs/images/learning.gif" width="496" alt="Finding and learning a category, assigning a parameter, status and log">
-
 If two fit equally well, or none does, you choose. The category also decides which [parameters](https://github.com/0neShot/inventree-smart-parts/wiki/Parameter-Engine) a part gets.
 
 Administrators see and change all of this on one page in the **Admin Center**: learned categories, parameter names, the state of each distributor, and a log of who did what.
+
+<img src="docs/images/learning.gif" width="496" alt="Finding and learning a category, assigning a parameter, status and log">
 
 ## Why rules, and not just AI
 
