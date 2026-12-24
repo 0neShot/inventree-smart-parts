@@ -61,9 +61,6 @@ class SmartPartsPlugin(
     MIN_VERSION = "1.6.0"
     AUTHOR = "StarkStrom Engineering"
 
-    # Shown to administrators below the settings of the plugin
-    ADMIN_SOURCE = "inventree_smart_parts/ui/admin_settings.js"
-
     # ── Plugin Settings (Admin-configurable) ─────────────────────────
     SETTINGS = {
         # ── Mouser ──
@@ -315,11 +312,7 @@ class SmartPartsPlugin(
     # ── PUI Integration (Modern React UI) ──────────────────────────────
     STATIC_URL_BASE = "/static/plugins/smartparts/inventree_smart_parts/ui"
 
-    def get_admin_context(self):
-        """Return what the page in the Admin Center shows without the plugin's API."""
-        from .services import status
-
-        return {"checks": status.checks(self)}
+    ADMIN_PAGE = "smartparts-admin"
 
     def get_ui_panels(self, request, context, **kwargs):
         """Add Smart Parts panels to Part detail and Category pages."""
@@ -327,13 +320,27 @@ class SmartPartsPlugin(
 
         panels = []
 
+        # A page of its own in the Admin Center, under "Plugin Provided"
+        if context.get("target_model") == "admincenter" and request.user.is_staff:
+            from .services import status
+
+            panels.append(
+                {
+                    "key": self.ADMIN_PAGE,
+                    "title": "SmartParts",
+                    "icon": "ti:cpu:outline",
+                    "source": f"{self.STATIC_URL_BASE}/admin_page.js:renderAdminPage",
+                    "context": {"checks": status.checks(self)},
+                }
+            )
+
         # Panel on Part detail pages – quick MPN search & supplier data
         if context.get("target_model") in ("part", "partcategory"):
             panels.append(
                 {
                     "key": "smartparts-panel",
                     "title": "Smart Parts",
-                    "icon": "ti:cpu",
+                    "icon": "ti:cpu:outline",
                     "source": f"{self.STATIC_URL_BASE}/smartparts_panel.js:renderSmartPartsPanel",
                 }
             )
@@ -346,7 +353,7 @@ class SmartPartsPlugin(
                     {
                         "key": "smartparts-bom-import",
                         "title": "Import BOM",
-                        "icon": "ti:file-import",
+                        "icon": "ti:file-import:outline",
                         "source": f"{self.STATIC_URL_BASE}/bom_import_panel.js:renderBomImportPanel",
                     }
                 )
@@ -354,7 +361,7 @@ class SmartPartsPlugin(
                 {
                     "key": "smartparts-order-check",
                     "title": "Order Check",
-                    "icon": "ti:shopping-cart",
+                    "icon": "ti:shopping-cart:outline",
                     "source": f"{self.STATIC_URL_BASE}/order_check_panel.js:renderOrderCheckPanel",
                 }
             )
@@ -366,7 +373,7 @@ class SmartPartsPlugin(
                 {
                     "key": "smartparts-direct-supplier",
                     "title": "Direct Supplier",
-                    "icon": "ti:truck-delivery",
+                    "icon": "ti:truck-delivery:outline",
                     "source": f"{self.STATIC_URL_BASE}/direct_supplier_panel.js:renderDirectSupplierPanel",
                 }
             )
@@ -398,7 +405,7 @@ class SmartPartsPlugin(
                 "key": "smartparts-dashboard-widget",
                 "title": "Smart Parts",
                 "description": "Quick MPN search across Mouser, DigiKey, LCSC, Farnell & TME",
-                "icon": "ti:cpu",
+                "icon": "ti:cpu:outline",
                 "source": f"{self.STATIC_URL_BASE}/smartparts_dashboard.js:renderSmartPartsDashboard",
                 "options": {
                     "width": 4,

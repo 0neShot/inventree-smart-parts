@@ -3,8 +3,6 @@
 from importlib.resources import files
 from unittest.mock import patch
 
-from django.test import Client
-
 from common.models import InvenTreeSetting
 from part.models import PartCategory
 from plugin import registry
@@ -18,6 +16,8 @@ WORKER = "InvenTree.status.is_worker_running"
 class StatusTest(SmartPartsTestCase):
     def setUp(self):
         super().setUp()
+        self.user.is_staff = True
+        self.user.save()
         self.plugin = registry.get_plugin("smartparts")
         PartCategory.objects.create(name="Uncategorized")
         # The settings of the test environment are fixed, so they are replaced
@@ -44,8 +44,16 @@ class StatusTest(SmartPartsTestCase):
         self.addCleanup(patcher.stop)
         return patcher.start()
 
+    def admin_page(self):
+        """Return the page in the Admin Center as InvenTree gets it, or None."""
+        pages = self.client.get(
+            "/api/plugins/ui/features/panel/", {"target_model": "admincenter"}
+        ).json()
+        found = [page for page in pages if page["plugin_name"] == "smartparts"]
+        return found[0] if found else None
+
     def problems(self):
-        checks = self.plugin.get_admin_context()["checks"]
+        checks = self.admin_page()["context"]["checks"]
         return [check["name"] for check in checks if not check["ok"]]
 
     def test_everything_works(self):
@@ -76,31 +84,27 @@ class StatusTest(SmartPartsTestCase):
         answer = self.client.get(PAGE)
         self.assertContains(answer, "Scanner Diagnostic Tool")
         self.assertContains(answer, "testApi('mouser', this)")
-        self.assertNotContains(answer, "Settings and Lists")
+        self.assertNotContains(answer, "Learned Lists")
 
         self.user.is_staff = True
         self.user.save()
-        self.assertContains(self.client.get(PAGE), "Settings and Lists")
+        self.assertContains(self.client.get(PAGE), "Learned Lists")
 
     def test_admin_center(self):
-        url = "/api/plugins/smartparts/admin/"
         self.user.is_staff = self.user.is_superuser = False
         self.user.save()
-        self.assertEqual(self.client.get(url).status_code, 403)
-        self.assertIn(Client().get(url).status_code, (302, 401, 403))
+        self.assertIsNone(self.admin_page())
 
         self.user.is_staff = True
         self.user.save()
-        answer = self.client.get(url).json()
-        self.assertTrue(answer["source"].endswith("/ui/admin_settings.js"))
-        self.assertTrue(answer["context"]["checks"])
-        path = answer["source"].split("/plugins/smartparts/")[1]
+        source = self.admin_page()["source"].split(":")[0]
+        path = source.split("/plugins/smartparts/")[1]
         self.assertTrue((files("inventree_smart_parts") / "static" / path).is_file())
 
     def test_old_address_of_the_parameters(self):
         answer = self.client.get("/plugin/smartparts/parameters/")
         self.assertRedirects(
             answer,
-            "/web/settings/admin/plugin/smartparts/",
+            "/web/settings/admin/smartparts-admin/",
             fetch_redirect_response=False,
         )

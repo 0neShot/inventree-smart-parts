@@ -1,6 +1,6 @@
 /**
- * The lists of SmartParts in InvenTree's Admin Center, below the settings of the
- * plugin. InvenTree only shows them to administrators.
+ * The page of SmartParts in InvenTree's Admin Center, under "Plugin Provided": what
+ * is missing, and the lists that SmartParts learns. Only for administrators.
  */
 
 import { button, element, openPanel, request } from './panel_helpers.js';
@@ -49,14 +49,14 @@ const LISTS = [
     },
 ];
 
-export function renderPluginSettings(target, context) {
+export function renderAdminPage(target, context) {
     if (!target) return;
     openPanel(target, 'smartparts', (show) => start(context?.context?.checks || [], show));
 }
 
 function start(checks, showNode) {
     const root = element('div');
-    root.style.cssText = 'line-height:1.5;overflow-wrap:anywhere';
+    root.style.cssText = 'max-width:1100px;padding:8px 0;line-height:1.5;overflow-wrap:anywhere';
     const message = element('p');
     message.setAttribute('role', 'status');
     message.style.cssText = 'font-weight:600;margin:8px 0';

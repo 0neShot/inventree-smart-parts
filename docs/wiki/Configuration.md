@@ -1,6 +1,6 @@
 # Configuration
 
-The settings are in InvenTree's **Admin Center** under **Plugins**, **SmartParts**. Below them, under **Plugin Configuration**, are what is missing and the [lists that SmartParts learns](#lists-that-smartparts-learns). Only administrators can open this page.
+The settings are in InvenTree's **Admin Center** under **Plugins**, **SmartParts**. The [lists that SmartParts learns](#lists-that-smartparts-learns) have a page of their own there. Only administrators can open both.
 
 Start with the keys of your distributors. The other settings have useful defaults.
 
@@ -66,7 +66,7 @@ If the distributor's limit is reached, searches go on with the other distributor
 
 ## Lists that SmartParts learns
 
-They are in the **Admin Center** under **Plugins**, **SmartParts**, **Plugin Configuration**, below the settings.
+They are in the **Admin Center** on the page **SmartParts**, at the bottom left under "Plugin Provided". At the top, it says what is missing for SmartParts to work completely.
 
 | List | What it is for |
 | :--- | :--- |

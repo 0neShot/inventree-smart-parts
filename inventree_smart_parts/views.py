@@ -1082,7 +1082,8 @@ def plugin_settings(request):
     context = {
         "problems": [check for check in checks if not check["ok"]],
         "working": [check["name"] for check in checks if check["ok"]],
-        "admin_url": _admin_url(),
+        "settings_url": _admin_url("plugin/smartparts"),
+        "lists_url": _admin_url(plugin.ADMIN_PAGE) if plugin else "",
         "plugin": plugin,
         "mouser_enabled": plugin.get_setting("MOUSER_ENABLED") if plugin else False,
         "requests_left": _requests_left(plugin),
@@ -1115,16 +1116,16 @@ def plugin_settings(request):
     return render(request, "inventree_smart_parts/settings_page.html", context)
 
 
-def _admin_url() -> str:
-    """Return the page of the plugin in InvenTree's Admin Center."""
+def _admin_url(page: str) -> str:
+    """Return the address of a page in InvenTree's Admin Center."""
     from django.conf import settings
 
-    return f"/{settings.FRONTEND_URL_BASE}/settings/admin/plugin/smartparts/"
+    return f"/{settings.FRONTEND_URL_BASE}/settings/admin/{page}/"
 
 
 def parameter_dashboard(request):
     """The lists of parameters moved to the Admin Center."""
-    return redirect(_admin_url())
+    return redirect(_admin_url(_get_plugin().ADMIN_PAGE))
 
 
 @browser_or_token

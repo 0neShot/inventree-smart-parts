@@ -326,7 +326,8 @@
         <h3><i class="fas fa-link" style="color:var(--sp-info)"></i> Quick Links</h3>
         <div style="display:flex;gap:.75rem;flex-wrap:wrap">
             {% if user.is_staff %}
-            <a href="{{ admin_url }}" class="sp-btn sp-btn-primary"><i class="fas fa-sliders-h"></i> Settings and Lists</a>
+            <a href="{{ settings_url }}" class="sp-btn sp-btn-primary"><i class="fas fa-sliders-h"></i> Settings</a>
+            <a href="{{ lists_url }}" class="sp-btn sp-btn-primary"><i class="fas fa-list"></i> Learned Lists</a>
             {% endif %}
             <a href="../" class="sp-btn sp-btn-outline"><i class="fas fa-arrow-left"></i> Back to Dashboard</a>
             <a href="../logs/" class="sp-btn sp-btn-outline"><i class="fas fa-list-alt"></i> View Logs</a>

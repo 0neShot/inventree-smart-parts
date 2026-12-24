@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const { beforeEach, it } = require('node:test');
 const path = require('node:path');
 
-const PANEL = path.join(__dirname, '../../inventree_smart_parts/static/inventree_smart_parts/ui/admin_settings.js');
+const PANEL = path.join(__dirname, '../../inventree_smart_parts/static/inventree_smart_parts/ui/admin_page.js');
 
 /** Just enough of a page for the panel. */
 class Node {
@@ -59,9 +59,9 @@ beforeEach(async () => {
     return { ok, status: ok ? 200 : 400, headers: new Map([['content-type', 'application/json']]), json: async () => body };
   };
   target = new Node('div');
-  const { renderPluginSettings } = await import(PANEL);
+  const { renderAdminPage } = await import(PANEL);
   const checks = [{ name: 'Event integration', ok: false, text: 'It is off' }, { name: 'Distributors', ok: true, text: '' }];
-  renderPluginSettings(target, { context: { checks } });
+  renderAdminPage(target, { context: { checks } });
   await settle();
 });
 
