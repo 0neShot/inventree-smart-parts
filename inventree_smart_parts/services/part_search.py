@@ -29,6 +29,9 @@ _KEYS = {
     "tme": ("TME_API_TOKEN", "TME_API_SECRET"),
 }
 
+# Instead of the data of a source that has a different part, see find_part
+OTHER_PART = "found another part"
+
 # The client of each source with the options it was created with
 _clients: Dict[str, Tuple[Tuple[type, dict], BaseApiClient]] = {}
 _clients_lock = threading.Lock()
@@ -101,6 +104,15 @@ def is_ready(plugin, source: str) -> bool:
     return bool(plugin.get_setting(f"{source.upper()}_ENABLED")) and all(
         plugin.get_setting(key) for key in _KEYS[source]
     )
+
+
+def failures(plugin, errors: Dict[str, str]) -> Dict[str, str]:
+    """Return the errors of a search that are worth a second try."""
+    return {
+        source: message
+        for source, message in errors.items()
+        if is_ready(plugin, source) and not message.startswith(OTHER_PART)
+    }
 
 
 def search_all(plugin, source: str, term: str) -> List[PartData]:
@@ -223,7 +235,7 @@ def find_part(
     if any(part.is_exactly(mpn) for part in parts):
         same, others = split_by_part(parts, mpn, priority_order)
         for other in others:
-            results[other.source] = f"found another part: {other.mpn}"
+            results[other.source] = f"{OTHER_PART}: {other.mpn}"
         return SearchResult(merge_part_data(same, priority_order), results, [])
 
     hits = []

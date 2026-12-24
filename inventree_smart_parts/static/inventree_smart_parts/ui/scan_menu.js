@@ -16,6 +16,7 @@ const PRINT_KEY = 'smartparts-print-label';
 const CODES_PER_REQUEST = 40;
 const RESULTS = 8; // of a search for a location or category
 const TYPING_MS = 250;
+const SOURCES = { mouser: 'Mouser', digikey: 'DigiKey', lcsc: 'LCSC', element14: 'element14', tme: 'TME' };
 
 let menu = null;
 
@@ -423,13 +424,17 @@ class ScanMenu {
     }
 
     showFound(found, wanted, learn) {
-        const failed = Object.keys(found.errors || {});
-        const notice = failed.length ? text('source_failed', { sources: failed.join(', ') }) : '';
+        const failed = Object.entries(found.failed || {});
+        const nothing = !found.found && !found.candidates.length;
+        const notice = failed
+            .map(([source, reason]) => text('source_failed', { source: SOURCES[source] || source, reason }))
+            .concat(failed.length && !nothing ? text('source_others') : [])
+            .join(' ');
         const again = { title: text('search_again'), action: () => this.search(wanted, learn) };
         const retry = failed.length ? [again] : [];
         const other = { title: text('type_mpn'), action: () => this.showMpn('', wanted.mpn) };
 
-        if (!found.found && !found.candidates.length) {
+        if (nothing) {
             const mpn = whole(wanted.mpn);
             const choices = [{ ...again, main: true }, other];
             if (failed.length) this.show({ question: text('not_searched', { mpn }), notice, choices });
@@ -449,7 +454,7 @@ class ScanMenu {
                 ],
             });
         } else if (!found.code) {
-            this.showCategories(found, notice);
+            this.showCategories(found, notice, retry);
         } else {
             this.show({
                 question: text('choose_create'),
@@ -479,7 +484,7 @@ class ScanMenu {
         }
     }
 
-    showCategories(found, notice) {
+    showCategories(found, notice, retry = []) {
         const { candidates, id, path } = found.category;
         const choose = (category, name, hint = '', learn = true) => ({
             title: name,
@@ -493,6 +498,7 @@ class ScanMenu {
                 ...candidates.slice(0, RESULTS).map((item) => choose(item.id, item.path)),
                 { title: text('other_category'), action: () => this.showCategorySearch(found) },
                 ...(id ? [choose(id, path, text('default_category'), false)] : []),
+                ...retry,
             ],
         });
     }
@@ -503,7 +509,7 @@ class ScanMenu {
 
     showCategorySearch(found) {
         this.showSearch({
-            question: text('choose_category'),
+            question: text('find_category'),
             placeholder: text('search_category'),
             url: '/api/part/category/',
             choose: (item) => this.chooseCategory(found, item.id, true),

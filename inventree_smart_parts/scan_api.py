@@ -30,6 +30,7 @@ from .part_api import (
     _read,
 )
 from .services import scan
+from .services.part_search import failures
 
 # Codes in the menu. Only characters that every keyboard layout types alike, and
 # InvenTree has no such codes itself.
@@ -101,7 +102,11 @@ class Scan(APIView):
 
 
 class ScanSearch(PartLookup):
-    """GET like part-lookup/, and where stock of the new part would go."""
+    """
+    GET like part-lookup/, and where stock of the new part would go.
+
+    "failed" has the distributors that could not be asked, and why.
+    """
 
     def get(self, request):
         response = super().get(request)
@@ -109,6 +114,7 @@ class ScanSearch(PartLookup):
         response.data["location"] = (
             scan.default_location(Part(category_id=category)) if category else None
         )
+        response.data["failed"] = failures(_plugin(), response.data["errors"])
         return response
 
 

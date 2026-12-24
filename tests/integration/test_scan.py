@@ -411,6 +411,21 @@ class CreateTest(ScanTestCase):
         client.return_value.search_by_mpn.return_value = offer
         client.return_value.search.return_value = [offer]
 
+    def test_only_real_failures_are_named(self):
+        url = f"/plugin/smartparts/{URL}search/"
+        self.plugin.set_setting("TME_ENABLED", True)
+        self.assertEqual(self.client.get(url, {"mpn": "LM358"}).json()["failed"], {})
+
+        self.plugin.set_setting("TME_API_TOKEN", "token")
+        self.plugin.set_setting("TME_API_SECRET", "secret")
+        tme = patch("inventree_smart_parts.api_clients.TMEClient").start().return_value
+        tme.search_by_mpn.return_value = found("LM358DR")
+        self.assertEqual(self.client.get(url, {"mpn": "LM358"}).json()["failed"], {})
+
+        tme.search_by_mpn.side_effect = OSError("no connection")
+        failed = self.client.get(url, {"mpn": "LM358"}).json()["failed"]
+        self.assertEqual(failed, {"tme": "no connection"})
+
     def test_search_create_and_learn(self):
         self.category.default_location = self.shelf
         self.category.save()
