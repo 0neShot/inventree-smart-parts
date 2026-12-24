@@ -155,6 +155,30 @@ class MoveTest(MoveMixin, CreateTestCase):
 
         self.assertNotIn("Tolerance", parameters(part))
 
+    def test_empty_parameters_are_filled_in(self):
+        """InvenTree adds the parameters of the category without a value (#85)."""
+        part = self.create_part(self.resistors)
+        self.set_value("Resistance", "")
+        other = add_category("Special", Resistance="", Color="")
+
+        self.save(part, category=other)
+
+        self.assertEqual(
+            parameters(part),
+            {"Resistance": "10 kΩ", "Color": "red"},
+        )
+        logs = self.client.get("/plugin/smartparts/api/logs/").json()["logs"]
+        log = next(log for log in logs if log["message"] == "Parameters added: R1")
+        self.assertIn("Color, Resistance", str(log))
+
+    def test_empty_parameters_of_the_wrong_category_are_removed(self):
+        part = self.create_part(self.resistors)
+        self.set_value("Resistance", "")
+
+        self.save(part, category=self.default)
+
+        self.assertEqual(parameters(part), {})
+
     def test_no_default_for_a_value_that_must_be_unique(self):
         if not hasattr(ParameterTemplate, "unique"):
             self.skipTest("Needs a newer InvenTree")

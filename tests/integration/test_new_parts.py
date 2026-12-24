@@ -3,6 +3,7 @@
 from dataclasses import replace
 from unittest.mock import patch
 
+from common.models import Parameter, ParameterTemplate
 from company.models import SupplierPart
 from part.models import Part
 
@@ -80,6 +81,24 @@ class NewPartsTest(MoveMixin, CreateTestCase):
         self.assertEqual(part.link, "https://example.com/mine")
         self.assertEqual(part.category, self.default)
         self.assertTrue(part.manufacturer_parts.exists())
+
+    def test_empty_category_parameters_are_filled_in(self):
+        """InvenTree adds them to a new part without a value (#85)."""
+        part = Part.objects.create(
+            name="LM358",
+            description="From the file",
+            purchaseable=True,
+            category=self.resistors,
+        )
+        for name, value in (("Resistance", ""), ("Tolerance", "2%")):
+            Parameter.objects.create(
+                content_object=part,
+                template=ParameterTemplate.objects.get(name=name),
+                data=value,
+            )
+        self.plugin.process_event("part_part.created", id=part.pk)
+
+        self.assertEqual(parameters(part), {"Resistance": "10 kΩ", "Tolerance": "2%"})
 
     def test_the_mpn_can_be_the_ipn(self):
         part = self.add(name="Amplifier", IPN="LM358")

@@ -752,7 +752,7 @@ def _create_parameters(
     solely by this rule are collected in the returned audit list.
 
     Parameters that already exist on the part are never deleted. Their values
-    are kept as well, unless ``overwrite`` is set.
+    are kept as well, unless they are empty or ``overwrite`` is set.
 
     Returns:
         List of dropped-parameter audit dicts
@@ -777,8 +777,8 @@ def _create_parameters(
         is_parameter_ignored,
         load_learned_parameters,
         normalize_parameter,
+        is_stored,
         parameter_text,
-        same_quantity,
     )
 
     learned = load_learned_parameters()
@@ -879,11 +879,12 @@ def _create_parameters(
             existing = Parameter.objects.filter(
                 model_type=part_type, model_id=part.pk, template=template
             ).first()
-            if existing and (
-                not overwrite
-                or same_quantity(existing.data, template.units, value, unit)
-            ):
-                continue
+            # InvenTree adds the parameters of the category without a value
+            if existing and existing.data.strip():
+                if not overwrite or is_stored(
+                    existing.data, template.units, value, unit
+                ):
+                    continue
 
             parameter = existing or Parameter(
                 model_type=part_type, model_id=part.pk, template=template

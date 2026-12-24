@@ -100,7 +100,7 @@ def _remove(part, parameters, old: dict, new: dict, limited: bool) -> List[str]:
     A parameter goes only if it still has the value of the distributor or the default
     of the category. Everything else comes from the user.
     """
-    from .parameter_normalizer import normalize_parameter, same_quantity
+    from .parameter_normalizer import is_stored, normalize_parameter
 
     values = {p.name: p for p in _fitting(parameters, old)}
     removed = []
@@ -109,9 +109,11 @@ def _remove(part, parameters, old: dict, new: dict, limited: bool) -> List[str]:
         if name not in old:
             continue
         default = old[name].default_value
-        if name in values:
+        if not item.data.strip():
+            goes = name not in new
+        elif name in values:
             value = normalize_parameter(name, values[name].value, values[name].unit)
-            unchanged = same_quantity(
+            unchanged = is_stored(
                 item.data, item.template.units, value.value, value.unit
             )
             # Without the limit a part has all values, whatever its category is
@@ -162,7 +164,12 @@ def _add(part, parameters: List[PartParameter], templates: dict) -> List[str]:
 
 
 def _names(part) -> set:
-    return set(part.parameters_list.values_list("template__name", flat=True))
+    """Return the names of the parameters that have a value."""
+    return {
+        item.template.name
+        for item in part.parameters_list.select_related("template")
+        if item.data.strip()
+    }
 
 
 def _is_empty_import(part, noted: dict) -> bool:
@@ -171,7 +178,7 @@ def _is_empty_import(part, noted: dict) -> bool:
 
     from common.models import Note
 
-    if part.parameters_list.exists():
+    if _names(part):
         return False
     return (
         bool(noted)
