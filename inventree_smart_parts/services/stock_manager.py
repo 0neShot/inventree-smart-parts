@@ -61,6 +61,8 @@ def create_stock_item(
     batch: str = "",
     delete_on_deplete: bool = True,
     user=None,
+    barcode: str = "",
+    supplier_part=None,
 ) -> dict:
     """
     Create a new StockItem for the given Part.
@@ -68,6 +70,8 @@ def create_stock_item(
     Args:
         location_id: See resolve_location
         user: The user who books the stock, shown in the stock history
+        barcode: The label on the bag, by which InvenTree finds the item again
+        supplier_part: Where the stock is from
 
     Returns a dict with keys:
         success (bool), stock_id (int|None), message (str)
@@ -88,7 +92,10 @@ def create_stock_item(
             location=location,
             batch=(batch or "")[:100],
             delete_on_deplete=delete_on_deplete,
+            supplier_part=supplier_part,
         )
+        if barcode:
+            stock_item.assign_barcode(barcode_data=barcode, save=False)
         stock_item.save(user=user, notes=created_by(user))
     except Exception as e:
         logger.error(

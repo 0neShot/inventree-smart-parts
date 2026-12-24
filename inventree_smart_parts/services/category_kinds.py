@@ -693,6 +693,18 @@ KINDS: Dict[str, Kind] = {
 # Different ways to write the same, also for words that do not name a kind.
 # They are replaced in this order, before the text is split into words.
 SAME: List[Tuple[str, str]] = [
+    ("analog digital wandler", "adc"),
+    ("digital analog wandler", "dac"),
+    ("analog digital umsetzer", "adc"),
+    ("digital analog umsetzer", "dac"),
+    ("analog digital converters", "adc"),
+    ("digital analog converters", "dac"),
+    ("analog digital converter", "adc"),
+    ("digital analog converter", "dac"),
+    ("analogdigitalwandler", "adc"),
+    ("digitalanalogwandler", "dac"),
+    ("analogdigitalumsetzer", "adc"),
+    ("digitalanalogumsetzer", "dac"),
     ("a d", "adc"),
     ("d a", "dac"),
     ("analog to digital", "adc"),

@@ -82,6 +82,22 @@ def test_the_direction_of_a_converter(use_tree):
     assert category_mapper.find_category("Digital to Analog Converters").id == 2
 
 
+@pytest.mark.parametrize(
+    "adc, dac",
+    [
+        ("Analog-Digital-Wandler", "Digital-Analog-Wandler"),
+        ("Analog/Digital-Umsetzer", "Digital/Analog-Umsetzer"),
+        ("Analogdigitalwandler", "Digitalanalogwandler"),
+        ("Analog-Digital Converters", "Digital-Analog Converters"),
+    ],
+)
+def test_long_names_of_converters(use_tree, adc, dac):
+    use_tree([dac, "Analog/Digital ICs", adc])
+
+    assert category_mapper.find_category("Analog-in-Digital-Wandler - ADC").path == adc
+    assert category_mapper.find_category("Digital to Analog Converters").path == dac
+
+
 def test_a_structural_category_is_never_used(use_tree):
     paths = ["Resistors", "Resistors > SMD", "Resistors > THT"]
     use_tree(paths, structural=["Resistors"])

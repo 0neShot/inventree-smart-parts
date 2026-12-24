@@ -25,9 +25,15 @@ function setUpBrowser() {
   globalThis.window = globalThis;
   globalThis.requestAnimationFrame = () => {};
   globalThis.location = { pathname: '/web/home', hash: '', search: '' };
+  const node = () => ({
+    style: {}, dataset: {}, append() {}, appendChild() {}, setAttribute() {}, remove() {},
+  });
   globalThis.document = {
+    cookie: '',
+    head: node(),
+    body: node(),
     getElementById: () => ({ appendChild() {} }),
-    createElement: () => ({ style: {}, appendChild() {} }),
+    createElement: node,
     activeElement: null,
     addEventListener: (_type, listener) => listeners.push(listener),
     removeEventListener: () => {},
@@ -135,7 +141,7 @@ describe('browser', () => {
   }
 
   it('finishes a label without Enter on any InvenTree page', async () => {
-    serverAnswers({ is_native: true });
+    serverAnswers({ type: 'unknown' });
     clock += 1000;
     scan(listeners[0], withoutEnter[0][1], CONTROL_KEYS, false);
     await wait(400);
@@ -161,43 +167,49 @@ describe('browser', () => {
     assert.deepStrictEqual(kept, []);
   });
 
-  it('asks for the MPN when the code has none', async () => {
-    serverAnswers({ mpn: '', barcode_data: { quantity: 200, batch: '202040DE' } });
-    let html = '';
-    const createElement = document.createElement;
-    document.body = { appendChild() {} };
-    document.createElement = () => ({
-      style: {}, appendChild() {}, addEventListener() {}, querySelector: () => null,
-      set innerHTML(value) { html += value; },
-    });
-    scan(listeners[0], sample('Vishay'));
-    await wait(20);
-    document.createElement = createElement;
-
-    assert.match(html, /sp-modal-mpn/);
-    assert.match(html, /202040DE/);
-  });
-
   // These go to SmartParts at once instead of being looked up in InvenTree first
-  const LOOKUP = '/plugin/smartparts/api/barcode/lookup/';
+  const SCAN = '/plugin/smartparts/api/v1/scan/';
   for (const [name, typed, sent] of [
     ['a label with Ctrl keys', digikey.text, digikey.text],
     ['an LCSC QR code', sample('LCSC QR'), sample('LCSC QR')],
     ['an LCSC QR code from a German scanner on a German Mac', sample('LCSC QR, scanner'), sample('LCSC QR')],
   ]) {
     it(`sends ${name} to the server from any InvenTree page`, () => {
-      serverAnswers({ is_native: true });
+      serverAnswers({ type: 'unknown' });
       scan(listeners[0], typed);
 
-      assert.deepStrictEqual(requests, [{ url: LOOKUP, body: { barcode: sent } }]);
+      assert.deepStrictEqual(requests, [{ url: SCAN, body: { barcode: sent } }]);
     });
   }
 
+  it('reads a second scan only after the first', async () => {
+    const answers = [];
+    requests = [];
+    globalThis.fetch = (url) => {
+      requests.push(url);
+      return new Promise((resolve) => answers.push(() => resolve({
+        ok: true, headers: { get: () => 'application/json' }, json: async () => ({ type: 'unknown' }),
+      })));
+    };
+    await wait(20);
+    scan(listeners[0], 'INV-SI1');
+    clock += 1000;
+    scan(listeners[0], 'INV-SI2');
+    await wait(20);
+    assert.strictEqual(requests.length, 1);
+
+    answers[0]();
+    await wait(20);
+    assert.strictEqual(requests.length, 2);
+    answers[1]();
+    await wait(20);
+  });
+
   it('sends a label from a German scanner on a German Mac', () => {
-    serverAnswers({ is_native: true });
+    serverAnswers({ type: 'unknown' });
     scan(listeners[0], sample('DigiKey, NETUM'));
 
-    assert.strictEqual(requests[0].url, LOOKUP);
+    assert.strictEqual(requests[0].url, SCAN);
     assert.match(requests[0].body.barcode, /^\[\)>06\x1dP1210L005/);
   });
 

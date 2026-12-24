@@ -68,7 +68,9 @@ SmartParts contains a robust Keyboard Wedge parsing pipeline designed to interpr
 
 * **GS character handling:** Translates raw hardware keyboard wedge streams containing non-printable **GS (Group Separator, ASCII 29)** characters.
 * **Intelligent Splitting:** Splits multi-field DataMatrix codes containing Supplier PN, Manufacturer PN (MPN), Lot Code, Date Code, and exact packaging quantities in a single trigger pull.
-* **Instant Creation:** Automatically checks InvenTree for duplicates, creates the part if missing, creates the stock record, and fires a print job to the physical label printer.
+* **Scan anywhere:** On every page of InvenTree, codes of InvenTree and bags that are already booked open directly.
+* **Menu for everything else:** A menu fills the screen with the choices for this bag: receive it on an open order, add it to existing stock, book it as new stock, or create the part first. Each choice has a QR code, and scanning it does the same as clicking it. Nothing is booked before you choose, and printing a label is a switch in the menu.
+* **Your language:** The menu is in German or English, as set in InvenTree.
 
 ---
 
