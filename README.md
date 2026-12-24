@@ -6,7 +6,7 @@
 
 Scan the label on a bag, enter an MPN or choose a BOM. SmartParts creates the parts in [InvenTree](https://inventree.org/) with category, parameters, datasheet, image and supplier parts from **Mouser, DigiKey, LCSC, element14 / Farnell and TME**.
 
-⚠️ **The next release, 1.3, has breaking changes.** Much of the code was refactored, the old pages and PureScan are gone, and it needs InvenTree 1.6. Read [what changes](https://github.com/0neShot/inventree-smart-parts/blob/main/CHANGELOG.md#breaking-changes) before you update. This README describes 1.3.
+⚠️ **Version 1.3 has breaking changes.** Much of the code was refactored, the old pages and PureScan are gone, and it needs InvenTree 1.6. Read [what changes](https://github.com/0neShot/inventree-smart-parts/blob/main/CHANGELOG.md#breaking-changes) before you update. This README describes 1.3.
 
 ## What it does
 
@@ -60,7 +60,7 @@ An AI assistant could look up a part and fill in the fields. SmartParts is deter
 
 | SmartParts | InvenTree | Python |
 | :--- | :--- | :--- |
-| **1.3** (next) | ![1.6: tested](https://img.shields.io/badge/1.6-tested-brightgreen) ![1.7: tested](https://img.shields.io/badge/1.7-tested-brightgreen) ![older: not supported](https://img.shields.io/badge/older-not%20supported-red) | 3.12 or newer |
+| **1.3** | ![1.6: tested](https://img.shields.io/badge/1.6-tested-brightgreen) ![1.7: tested](https://img.shields.io/badge/1.7-tested-brightgreen) ![older: not supported](https://img.shields.io/badge/older-not%20supported-red) | 3.12 or newer |
 | **1.2** | ![0.15 or newer: not tested automatically](https://img.shields.io/badge/%E2%89%A5%200.15-not%20tested%20automatically-lightgrey) | 3.9 or newer |
 
 
