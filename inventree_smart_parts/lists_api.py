@@ -27,9 +27,14 @@ class EntryRequest(serializers.Serializer):
         return data
 
 
+class ListRequest(serializers.Serializer):
+    list = serializers.ChoiceField(choices=mapping_lists.SHOWN, required=False)
+
+
 class MappingLists(APIView):
     """
-    GET: the learned categories, the synonyms and the names of parameters.
+    GET: the learned categories, the synonyms and the names of parameters. With
+    "?list=synonyms" only one of them, and what can be chosen in it.
 
     POST {"list": "synonyms", "name": "MLCC", "value": "Ceramic Capacitor"}: add or
     change one entry. With "remove": true it is removed. A parameter with
@@ -40,21 +45,22 @@ class MappingLists(APIView):
     serializer_class = EntryRequest
 
     def get(self, request):
-        return Response(mapping_lists.overview())
+        options = _read(ListRequest, request.query_params)
+        return Response(mapping_lists.overview(options.get("list")))
 
     def post(self, request):
         entry = _read(EntryRequest, request.data)
         list_name, name = entry["list"], entry["name"]
-        if entry["remove"]:
-            mapping_lists.remove_entry(list_name, name)
-            result = "removed"
-        else:
-            try:
+        try:
+            if entry["remove"]:
+                mapping_lists.remove_entry(list_name, name)
+                result = "removed"
+            else:
                 mapping_lists.set_entry(
                     list_name, name, entry["value"], entry["ignored"]
                 )
-            except ValueError as e:
-                raise ValidationError({"detail": str(e)}) from None
-            result = "ignored" if entry["ignored"] else entry["value"]
+                result = "ignored" if entry["ignored"] else entry["value"]
+        except ValueError as e:
+            raise ValidationError({"detail": str(e)}) from None
         _log(request, f"Mapping list changed: {list_name}", f"{name}: {result}")
         return Response(mapping_lists.overview())

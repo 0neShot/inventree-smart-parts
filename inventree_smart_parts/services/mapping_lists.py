@@ -15,9 +15,19 @@ _STORED_AS = {
 }
 NAMES = tuple(_STORED_AS)
 
+# What belongs to each list in the overview
+_UNKNOWN = "unknown_parameters"
+_PARTS = {
+    CATEGORIES: (CATEGORIES, "category_choices"),
+    SYNONYMS: (SYNONYMS,),
+    PARAMETERS: (PARAMETERS, "parameter_choices"),
+    _UNKNOWN: (_UNKNOWN, "parameter_choices"),
+}
+SHOWN = tuple(_PARTS)
 
-def overview() -> dict:
-    """Return all lists, and what can be chosen in them."""
+
+def overview(only: str = "") -> dict:
+    """Return all lists or one of SHOWN, and what can be chosen in them."""
     from common.models import ParameterTemplate
 
     tree = get_category_tree()
@@ -30,7 +40,7 @@ def overview() -> dict:
     learned = mapping_store.load(mapping_store.LEARNED_CATEGORIES)
     templates = ParameterTemplate.objects.values_list("name", flat=True)
     unknown = mapping_store.load(mapping_store.UNKNOWN_PARAMETERS)
-    return {
+    lists = {
         CATEGORIES: [
             {
                 **entry,
@@ -42,7 +52,7 @@ def overview() -> dict:
         SYNONYMS: _entries(mapping_store.load(mapping_store.CATEGORY_SYNONYMS)),
         PARAMETERS: _entries(mapping_store.load(mapping_store.LEARNED_PARAMETERS)),
         # The most frequent ones first
-        "unknown_parameters": [
+        _UNKNOWN: [
             {"name": name, "count": count}
             for name, count in sorted(
                 unknown.items(), key=lambda item: (-item[1], item[0].lower())
@@ -53,6 +63,7 @@ def overview() -> dict:
         ),
         "parameter_choices": sorted({*templates, *PARAMETER_MAP.values()}),
     }
+    return {key: lists[key] for key in _PARTS[only]} if only else lists
 
 
 def set_entry(list_name: str, name: str, value: str = "", ignored=False) -> None:
@@ -72,10 +83,14 @@ def set_entry(list_name: str, name: str, value: str = "", ignored=False) -> None
 
 
 def remove_entry(list_name: str, name: str) -> None:
-    _change(
-        list_name,
-        lambda entries: {key: entries[key] for key in entries if key != name},
-    )
+    """Remove one entry. Raises ValueError if there is none."""
+
+    def remove(entries: dict) -> dict:
+        if name not in entries:
+            raise ValueError(f"There is no entry '{name}'")
+        return {key: entries[key] for key in entries if key != name}
+
+    _change(list_name, remove)
 
 
 def _change(list_name: str, change) -> None:
