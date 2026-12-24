@@ -15,7 +15,7 @@ class PluginLoadTest(SmartPartsTestCase):
         self.assertTrue(plugin.is_active())
 
     def test_pages_open(self):
-        pages = ["", "batch/", "parameters/", "settings/", "logs/", "purescan/"]
+        pages = ["", "batch/", "parameters/", "settings/", "logs/"]
 
         for page in pages:
             with self.subTest(page=page):

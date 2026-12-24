@@ -4,8 +4,6 @@
  * Captures rapid keystroke bursts from USB/Bluetooth hardware barcode scanners
  * on every page of InvenTree. Codes of InvenTree open what they stand for. For a
  * label, scan_menu.js shows what can be done with it.
- *
- * Coexists cleanly with the dedicated PureScan terminal (/plugin/smartparts/purescan/).
  */
 
 import './barcode_input.js';
@@ -16,11 +14,6 @@ const BAG_KEY = 'smartparts-booked-bag';
 
 (function () {
   'use strict';
-
-  // ── Coexistence Guard: Never intercept on dedicated PureScan route ────────
-  if (typeof window !== 'undefined' && window.location.pathname.includes('/purescan')) {
-    return;
-  }
 
   // ── Idempotency Guard: Ensure single listener registration ────────────────
   if (window._smartparts_global_scanner_initialized) return;
@@ -156,11 +149,6 @@ const BAG_KEY = 'smartparts-booked-bag';
   }
 
   function onKeydown(e) {
-    // PureScan exclusion check
-    if (typeof window !== 'undefined' && window.location.pathname && window.location.pathname.includes('/purescan')) {
-      return;
-    }
-
     // De-duplication: If another listener already handled this event
     if (e && e._handledBySmartParts) {
       return;

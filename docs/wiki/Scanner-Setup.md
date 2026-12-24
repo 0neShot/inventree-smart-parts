@@ -66,18 +66,28 @@ A scanner set to German on a German Mac sends some wrong characters. SmartParts 
 
 ## What happens after a scan
 
-You can scan on every page of InvenTree that shows a SmartParts tab or widget, or after you have opened one. You do not have to click into a field first.
+You can scan on every page of InvenTree. You do not have to click into a field first.
 
 | You scan | What happens |
 | :--- | :--- |
 | a code of InvenTree, such as a location or a stock item | its page opens |
-| a bag with a part that is in InvenTree | the page of the part opens |
-| a bag with a new part | SmartParts asks whether to import it, and takes over quantity and batch |
-| a bag on the SmartParts page | the search starts |
+| a bag that is booked already | its stock item opens |
+| any other bag | a menu shows what can be done with it |
 
-If the label has no MPN, SmartParts asks for it and keeps the quantity and the batch.
+The menu can receive the bag on an open order, add it to existing stock, book it as new stock, or create the part first. Each choice has a QR code: scan it or click it, both do the same. Nothing is booked before that.
 
-To book stock only with the scanner, use the [PureScan Terminal](PureScan-Terminal).
+If the label has no MPN, the menu asks for it and keeps the quantity and the batch.
+
+## Move, add, remove and count stock
+
+InvenTree does this itself:
+
+* **Move one item:** scan it, choose **Scan into location** in the barcode menu of its page, and scan the location.
+* **Move several items:** scan the location, choose **Scan in stock items**, and scan the items.
+* **Add, remove, count:** scan the item and use the stock actions of its page.
+* **Many items at once:** open **Scan Barcode** in the navigation menu, scan them, select them and choose the action.
+
+InvenTree has no undo. The tab **History** of the item shows what was booked, so that you can book it back.
 
 ## Labels that are read
 

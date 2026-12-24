@@ -42,12 +42,6 @@ export function renderSmartPartsDashboard(target, context) {
                 >
                     Open Full Dashboard →
                 </a>
-                <a href="/plugin/smartparts/purescan/" 
-                   style="font-size:.8rem;color:#f59e0b;text-decoration:none;font-weight:600;"
-                   target="_blank"
-                >
-                    🎯 PureScan Terminal →
-                </a>
             </div>
         </div>
     `;

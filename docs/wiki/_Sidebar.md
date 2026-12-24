@@ -9,7 +9,6 @@
 * [[Creating Parts|Creating-Parts]]
 * [[Importing a BOM|Importing-a-BOM]]
 * [[Ordering|Ordering]]
-* [[PureScan Terminal|PureScan-Terminal]]
 * [[Parameters|Parameter-Engine]]
 * [[Language Models|Language-Models]]
 * [[Troubleshooting|Troubleshooting]]
