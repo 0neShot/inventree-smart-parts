@@ -23,18 +23,19 @@ DAY = 24 * HOUR
 LOW = 0.1
 
 
-def save() -> None:
+def save(plugin) -> None:
     """Add what the clients of this process have counted. Never stops a search."""
     seen = usage.take()
     if not seen:
         return
+    limits = {source: _own_limit(plugin, source) for source in seen}
     warnings = []
 
     def add(saved: dict) -> dict:
         warnings.clear()
         for source, new in seen.items():
             saved[source] = _add(saved.get(source) or {}, new)
-            if text := _warning(source, saved[source]):
+            if text := _warning(saved[source], limits[source]):
                 warnings.append((source, text))
         return saved
 
@@ -47,11 +48,19 @@ def save() -> None:
         log_activity("WARNING", f"Requests to {source}: {text}")
 
 
-def overview(sources) -> dict:
+def overview(plugin, sources) -> dict:
     """Return the state of each source, see _state."""
-    save()
+    save(plugin)
     saved = mapping_store.load(API_USAGE)
-    return {source: _state(source, saved.get(source) or {}) for source in sources}
+    return {
+        source: _state(saved.get(source) or {}, _own_limit(plugin, source))
+        for source in sources
+    }
+
+
+def _own_limit(plugin, source: str) -> int:
+    """Return the limit in the settings, 0 for that of the distributor if it sends one."""
+    return int(plugin.get_setting(f"{source.upper()}_DAILY_LIMIT") or 0)
 
 
 def _add(entry: dict, new: dict) -> dict:
@@ -72,7 +81,7 @@ def _add(entry: dict, new: dict) -> dict:
     return entry
 
 
-def _state(source: str, entry: dict) -> dict:
+def _state(entry: dict, own_limit: int) -> dict:
     """
     Return the requests of the last 24 hours, the limit and what is left of it (None if
     unknown), whether it is reached, until when (seconds since 1970) and a text.
@@ -88,11 +97,15 @@ def _state(source: str, entry: dict) -> dict:
     is_reached = bool(reached) and now < (until or reached + DAY)
     is_over = bool(reached) and not is_reached
 
-    limit = entry.get("limit") or usage.DAILY_LIMITS.get(source)
+    told = entry.get("told", 0) > now - DAY and not is_over
+    limit = own_limit or entry.get("limit")
+    if told:
+        limit = min(limit, entry["limit"])
     if is_reached:
         remaining = 0
-    elif entry.get("told", 0) > now - DAY and not is_over:
-        remaining = entry["remaining"]  # also knows the requests of other programs
+    elif told:
+        # The distributor also knows the requests of other programs
+        remaining = max(0, entry["remaining"] - (entry["limit"] - limit))
     elif limit and not is_over:
         remaining = max(0, limit - used)
     else:
@@ -124,9 +137,9 @@ def _describe(state: dict) -> str:
     return f"{state['requests']} requests in the last 24 hours"
 
 
-def _warning(source: str, entry: dict) -> str:
+def _warning(entry: dict, own_limit: int) -> str:
     """Return a text the first time that little is left, and that nothing is."""
-    state = _state(source, entry)
+    state = _state(entry, own_limit)
     kind = "reached" if state["reached"] else "low" if state["low"] else None
     warned = entry.get("warned") or {}
     if not kind or warned.get(kind, 0) > time.time() - DAY:

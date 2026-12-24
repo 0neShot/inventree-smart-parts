@@ -24,13 +24,15 @@ Each has a switch as well: `MOUSER_ENABLED`, `DIGIKEY_ENABLED` and `LCSC_ENABLED
 
 The SmartParts page and **API Settings** show it for each distributor. Recent Activity has a warning when less than a tenth is left, and when the limit is reached.
 
-| Distributor | Limit per day | Where the number comes from |
+| Setting | Default | Where the number of requests comes from |
 | :--- | :--- | :--- |
-| DigiKey | 1000 | DigiKey sends it with each answer. It also knows the requests of your other programs. |
-| Mouser, element14 | 1000 | SmartParts counts its own requests of the last 24 hours. |
-| LCSC, TME | not published | SmartParts only shows how many requests it has sent. |
+| `DIGIKEY_DAILY_LIMIT` | `0` | DigiKey sends its limit and what is left with each answer. It also knows the requests of your other programs. |
+| `MOUSER_DAILY_LIMIT`, `ELEMENT14_DAILY_LIMIT` | `1000` | SmartParts counts its own requests of the last 24 hours. |
+| `LCSC_DAILY_LIMIT`, `TME_DAILY_LIMIT` | `0` | The same. They publish no limit, so only the number of requests is shown. |
 
-If a limit is reached, searches go on with the other distributors.
+Change a limit if your key allows more, or if you want to leave a part of it to other programs. With `0`, SmartParts uses the limit that the distributor sends, or none. These settings are for the display and the warnings. SmartParts does not stop searching by itself.
+
+If the distributor's limit is reached, searches go on with the other distributors.
 
 ## Categories
 

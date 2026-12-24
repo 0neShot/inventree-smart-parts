@@ -6,6 +6,7 @@ Plugin class definition with all InvenTree mixins, settings, and URL routing.
 
 import logging
 
+from django.core.validators import MinValueValidator
 from django.urls import path
 
 from plugin import InvenTreePlugin
@@ -75,6 +76,15 @@ class SmartPartsPlugin(
             "default": True,
             "validator": bool,
         },
+        "MOUSER_DAILY_LIMIT": {
+            "name": "Mouser Requests per Day",
+            "description": (
+                "How many requests your key allows per day. SmartParts shows what is "
+                "left and warns before the end. 0 = no limit."
+            ),
+            "default": 1000,
+            "validator": [int, MinValueValidator(0)],
+        },
         # ── DigiKey ──
         "DIGIKEY_CLIENT_ID": {
             "protected": True,  # InvenTree's API only shows ***
@@ -94,12 +104,30 @@ class SmartPartsPlugin(
             "default": True,
             "validator": bool,
         },
+        "DIGIKEY_DAILY_LIMIT": {
+            "name": "DigiKey Requests per Day",
+            "description": (
+                "How many requests your key allows per day. SmartParts shows what is "
+                "left and warns before the end. 0 = the limit that DigiKey sends itself."
+            ),
+            "default": 0,
+            "validator": [int, MinValueValidator(0)],
+        },
         # ── LCSC ──
         "LCSC_ENABLED": {
             "name": "Enable LCSC",
             "description": "Enable or disable LCSC as a data source (no API key required)",
             "default": True,
             "validator": bool,
+        },
+        "LCSC_DAILY_LIMIT": {
+            "name": "LCSC Requests per Day",
+            "description": (
+                "How many requests your key allows per day. SmartParts shows what is "
+                "left and warns before the end. 0 = no limit."
+            ),
+            "default": 0,
+            "validator": [int, MinValueValidator(0)],
         },
         # ── element14 / Farnell / Newark ──
         "ELEMENT14_API_KEY": {
@@ -126,6 +154,15 @@ class SmartPartsPlugin(
             "description": "Enable or disable element14/Farnell as a data source",
             "default": False,
             "validator": bool,
+        },
+        "ELEMENT14_DAILY_LIMIT": {
+            "name": "element14 Requests per Day",
+            "description": (
+                "How many requests your key allows per day. SmartParts shows what is "
+                "left and warns before the end. 0 = no limit."
+            ),
+            "default": 1000,
+            "validator": [int, MinValueValidator(0)],
         },
         # ── TME ──
         "TME_API_TOKEN": {
@@ -161,6 +198,15 @@ class SmartPartsPlugin(
             "description": "Enable or disable TME as a data source",
             "default": False,
             "validator": bool,
+        },
+        "TME_DAILY_LIMIT": {
+            "name": "TME Requests per Day",
+            "description": (
+                "How many requests your key allows per day. SmartParts shows what is "
+                "left and warns before the end. 0 = no limit."
+            ),
+            "default": 0,
+            "validator": [int, MinValueValidator(0)],
         },
         # ── Data Merging ──
         "API_PRIORITY": {

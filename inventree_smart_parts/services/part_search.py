@@ -177,7 +177,7 @@ def _start(plugin, sources: List[str], method: str, term: str, pool: Executor):
                 message = _without_keys(plugin, str(e) or type(e).__name__)
                 logger.warning(f"Search for {term} at {source} failed: {message}")
                 answers[source] = message
-        api_usage.save()
+        api_usage.save(plugin)
         return answers
 
     return wait

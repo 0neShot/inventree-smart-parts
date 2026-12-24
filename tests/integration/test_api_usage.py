@@ -56,12 +56,36 @@ class ApiUsageTest(LogTestCase):
         self.set_usage(hours={str(hour - 25): 500, str(hour - 3): 40})
         self.assertEqual(self.left()["remaining"], 960)
 
-    def test_numbers_of_the_distributor_come_first(self):
+    def test_numbers_of_the_distributor(self):
         self.set_usage()
+        self.plugin.set_setting("MOUSER_DAILY_LIMIT", 0)
         self.answer({}, **{"X-RateLimit-Limit": "5000", "X-RateLimit-Remaining": "70"})
         self.search()
         left = self.left()
         self.assertEqual((left["limit"], left["remaining"]), (5000, 70))
+        self.assertTrue(left["low"])
+
+    def test_limits_can_be_set(self):
+        hour = str(int(time.time() // 3600))
+        self.set_usage(hours={hour: 40})
+        self.plugin.set_setting("MOUSER_DAILY_LIMIT", 5000)
+        self.assertEqual(self.left()["text"], "4960 of 5000 requests left today")
+        self.plugin.set_setting("MOUSER_DAILY_LIMIT", 0)
+        left = self.left()
+        self.assertEqual((left["limit"], left["remaining"]), (None, None))
+        self.assertEqual(left["text"], "40 requests in the last 24 hours")
+
+        # More than the distributor allows changes nothing
+        self.set_usage(limit=1000, remaining=700, told=time.time())
+        self.plugin.set_setting("MOUSER_DAILY_LIMIT", 9000)
+        self.assertEqual(self.left()["text"], "700 of 1000 requests left today")
+        self.plugin.set_setting("MOUSER_DAILY_LIMIT", 0)
+
+        # A smaller share than the distributor allows, with 300 already used
+        self.assertEqual(self.left()["remaining"], 700)
+        self.plugin.set_setting("MOUSER_DAILY_LIMIT", 310)
+        left = self.left()
+        self.assertEqual((left["limit"], left["remaining"]), (310, 10))
         self.assertTrue(left["low"])
 
     def test_warning_once_before_the_end(self):

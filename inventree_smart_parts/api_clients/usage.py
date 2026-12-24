@@ -10,10 +10,6 @@ import threading
 import time
 from typing import NamedTuple, Optional
 
-# What distributors allow per day unless they send their own number. TME and LCSC
-# publish none. That of element14 is for its basic plan.
-DAILY_LIMITS = {"mouser": 1000, "digikey": 1000, "element14": 1000}
-
 _LIMIT = re.compile(r"TooManyRequests|OVER_(QPS|RATE)|rate.?limit exceeded", re.I)
 _DAILY = re.compile(r"per day|daily|OVER_RATE", re.I)
 

@@ -1127,7 +1127,7 @@ def _requests_left(plugin) -> dict:
 
     if not plugin:
         return {}
-    return api_usage.overview([s for s in SOURCES if is_ready(plugin, s)])
+    return api_usage.overview(plugin, [s for s in SOURCES if is_ready(plugin, s)])
 
 
 @browser_or_token
@@ -1146,7 +1146,7 @@ def test_connection(request, provider: str):
         return JsonResponse({"error": str(e)}, status=400)
 
     result = client.test_connection()
-    result["usage"] = api_usage.overview([provider])[provider]
+    result["usage"] = api_usage.overview(plugin, [provider])[provider]
 
     _log_activity(
         request,
