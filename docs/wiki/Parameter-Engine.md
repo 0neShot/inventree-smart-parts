@@ -10,7 +10,7 @@ A part only gets the parameters that its **category** asks for:
 2. Add them to a category. Categories below it get them too.
 3. Every part that is created in this category gets their values.
 
-If a category has no templates, its parts get no parameters. What was left out is shown in the editor and in the answers of the API.
+If a category has no templates, its parts get no parameters. What was left out is in the answers of the API.
 
 To get everything that the distributors have, turn off `LIMIT_PARAMETERS_TO_CATEGORY`. Most parts then have dozens of parameters.
 

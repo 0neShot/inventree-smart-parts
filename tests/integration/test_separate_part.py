@@ -106,17 +106,6 @@ class SeparatePartTest(CreateTestCase):
         self.assertTrue(answer["duplicate"]["other_manufacturer"])
         self.assertEqual(self.api_import(separate_part=True)["action"], "created")
 
-    def test_editor(self):
-        def save(**body):
-            return self.client.post(
-                f"{URL}create/",
-                json.dumps({"mpn": "LM358", "manufacturer": "TI", **body}),
-                content_type="application/json",
-            ).json()
-
-        self.assertEqual(save()["other_manufacturer"], "Diodes")
-        self.assertEqual(save(separate_part=True)["action"], "created")
-
     def test_batch(self):
         def run(**row):
             with patch("inventree_smart_parts.api_clients.LCSCClient") as client:

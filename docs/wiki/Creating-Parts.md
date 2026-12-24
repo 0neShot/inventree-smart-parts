@@ -1,11 +1,11 @@
 # Creating Parts
 
-There are three ways. All of them find the same data, and none creates a part twice.
+All ways find the same data, and none creates a part twice.
 
 | You have | Use |
 | :--- | :--- |
 | one part | [InvenTree's import dialog](#one-part) |
-| one part, and you want to check or change every value first | [the SmartParts page](#with-the-editor) |
+| a bag with a label | [your scanner](#from-a-label) |
 | a list of parts | [a file](#from-a-file) |
 
 For the parts of a board, see [Importing a BOM](Importing-a-BOM).
@@ -24,32 +24,13 @@ The same MPN from another manufacturer is a different part. If InvenTree has one
 
 If the category is not certain, the hit names the ones that fit equally well, and the field stays empty.
 
-## With the editor
+## From a label
 
-1. Open **SmartParts** in InvenTree's menu, enter the MPN and press Enter. Or scan the label of a bag.
-2. If there is no exact match, similar parts are listed. Choose one or search again.
-3. Check the values. Category, description, parameters, image and suppliers can be changed.
-4. If you have the parts in your hand, enter quantity and location. A label can be printed as well.
-5. Save.
-
-<img width="80%" alt="The editor with the data of a part" src="https://github.com/user-attachments/assets/fbe0b652-164a-473f-8753-6d5b64043f88" />
-
-The badges in the list of parameters mean:
-
-| Badge | Meaning |
-| :--- | :--- |
-| NEW | The distributor has it, the part in InvenTree does not. |
-| changed | The part has another value. The old one is shown below. |
-| DB | Only the part in InvenTree has it. It is kept. |
-| MANUAL | You added it. It stays, also if you change the category. |
-
-A field that you have changed has an orange border.
+Scan the label of a bag, on any page. SmartParts shows what can be done with it, for example to create the part and book the bag into stock. See [Scanner Setup](Scanner-Setup).
 
 ## From a file
 
-**A few hundred parts with your own columns:** use InvenTree's **Import from File**. Turn on the setting **Complete New Parts** before. SmartParts then adds manufacturer, supplier parts, parameters and image in the background, and the category if there is none. This works for parts whose name or IPN is exactly an MPN that only one manufacturer has. Existing values are kept. Parts that were left alone are in Recent Activity with the reason.
-
-**Only a list of MPNs:** open **Batch Import** on the SmartParts page and choose a CSV or Excel file. The import goes on if you close the page, and there is a report at the end.
+Use InvenTree's **Import from File**. The file needs a column with the MPNs, which you choose as the name of the part. Turn on the setting **Complete New Parts** before. SmartParts then adds manufacturer, supplier parts, parameters and image in the background, and the category if there is none. This works for parts whose name or IPN is exactly an MPN that only one manufacturer has. Existing values are kept. Parts that were left alone are in Recent Activity with the reason.
 
 With Mouser, a long import takes about 3 seconds per part, because Mouser limits the number of requests.
 

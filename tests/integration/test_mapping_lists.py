@@ -155,17 +155,12 @@ class MappingListTest(SmartPartsTestCase):
         with (
             patch(f"{package}.api_clients.LCSCClient.search_by_mpn", lambda *_: found),
         ):
-            for url, field in (
-                ("api/search/", "category_match"),
-                ("api/v1/import/", "category_suggestion"),
-            ):
-                with self.subTest(url=url):
-                    match = self.client.post(
-                        f"/plugin/smartparts/{url}",
-                        {"mpn": "X1", "dry_run": True},
-                        content_type="application/json",
-                    ).json()[field]
-                    self.assertEqual((match["id"], match["score"]), (category.pk, 100))
+            match = self.client.post(
+                "/plugin/smartparts/api/v1/import/",
+                {"mpn": "X1", "dry_run": True},
+                content_type="application/json",
+            ).json()["category_suggestion"]
+            self.assertEqual((match["id"], match["score"]), (category.pk, 100))
 
             row = _process_single_row(
                 {"mpn": "X1"}, 1, registry.get_plugin("smartparts")

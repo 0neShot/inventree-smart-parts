@@ -83,23 +83,6 @@ def get_category_tree() -> List[Dict]:
     return tree
 
 
-def get_all_categories_for_ui() -> List[Dict]:
-    """Return all categories formatted for dropdown/select UI.
-
-    Each entry includes a ``structural`` boolean so the frontend can render
-    structural (group-header) categories as disabled non-selectable options.
-    """
-    categories = get_category_tree()
-    return [
-        {
-            "id": c["id"],
-            "name": c["full_path"],
-            "structural": c.get("structural", False),
-        }
-        for c in sorted(categories, key=lambda x: x["full_path"])
-    ]
-
-
 # -----------------------------------------------------------------------------
 #  Words
 # -----------------------------------------------------------------------------
