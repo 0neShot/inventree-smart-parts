@@ -465,7 +465,7 @@ class SmartPartsPlugin(
     # ── URL Routing ──────────────────────────────────────────────────
     def setup_urls(self):
         """Define custom URL patterns for the plugin."""
-        from . import api, mcp_tools, part_api, views
+        from . import api, category_api, mcp_tools, part_api, views
 
         # InvenTree has loaded the current code of all plugins at this point
         mcp_tools.register()
@@ -584,6 +584,11 @@ class SmartPartsPlugin(
                 "api/v1/find-suppliers/<int:pk>/",
                 api.FindSuppliers.as_view(),
                 name="api-v1-find-suppliers",
+            ),
+            path(
+                "api/v1/category-mapping/",
+                category_api.CategoryMapping.as_view(),
+                name="api-v1-category-mapping",
             ),
             path(
                 "api/v1/part-lookup/",
