@@ -365,6 +365,9 @@ def _duplicate_to_dict(duplicate) -> dict:
         "part_id": duplicate.existing_part_id,
         "part_name": duplicate.existing_part_name,
         "existing_mpn": duplicate.existing_mpn,
+        "existing_manufacturer": duplicate.existing_manufacturer,
+        # Then it is a different part, see "separate_part"
+        "other_manufacturer": duplicate.other_manufacturer,
         "match_type": duplicate.match_type,
         "confidence": duplicate.confidence,
     }
@@ -687,6 +690,7 @@ def create_part(request):
         existing_part_id=existing_part_id,
         overwrite_parameters=True,  # the user has reviewed them in the editor
         user=request.user,
+        separate_part=bool(body.get("separate_part")),
     )
 
     _log_activity(
@@ -734,6 +738,7 @@ def create_part(request):
                 "action": result.action,
                 "message": result.message,
                 "errors": result.errors,
+                "other_manufacturer": result.other_manufacturer,
             }
         )
 
@@ -1729,6 +1734,10 @@ def api_v1_import(request):
                                 existing part alone. A duplicate is never
                                 created: the action is then "skipped" and
                                 part_id is the existing part.
+        separate_part   bool  – default false.  True creates the part although
+                                "duplicate" has "other_manufacturer": the same
+                                MPN from another manufacturer is a different
+                                part. Only send it if a user has agreed.
         full_response   bool  – default false.  When true, includes the full
                                 merged PartData, per-source dicts, and parameters.
 
@@ -1835,7 +1844,13 @@ def api_v1_import(request):
     else:
         effective_update_existing = plugin.get_setting("DUPLICATE_ACTION") == "update"
 
-    if writes and dup_info and dup_info["is_duplicate"] and effective_update_existing:
+    updates = bool(
+        effective_update_existing
+        and dup_info
+        and dup_info["is_duplicate"]
+        and not dup_info["other_manufacturer"]
+    )
+    if writes and updates:
         denied = _check_perm(request, "part.change_part")
         if denied:
             return denied
@@ -1874,9 +1889,9 @@ def api_v1_import(request):
             part_data=merged,
             category_id=category_match["id"] if category_match else None,
             # The role to update was only checked for a duplicate
-            update_existing=effective_update_existing and dup_info["is_duplicate"],
-            existing_part_id=dup_info.get("part_id"),
+            update_existing=updates,
             user=request.user,
+            separate_part=bool(body.get("separate_part")),
         )
         skipped = creation_result.action == "skipped"
 
