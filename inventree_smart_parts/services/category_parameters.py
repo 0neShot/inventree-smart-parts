@@ -12,6 +12,7 @@ from django.core.exceptions import ValidationError
 
 from ..api_clients.base import PartParameter
 from .activity_logger import log_activity
+from .creator import acting_as, moved_by
 
 logger = logging.getLogger("inventree_smart_parts.services.category")
 
@@ -73,14 +74,16 @@ def fill_after_move(plugin, part_id: int) -> None:
     # Not part.save(), which would call this again
     Part.objects.filter(pk=part.pk).update(metadata=part.metadata)
     before = PartCategory.objects.filter(pk=noted.get(FILLED)).first()
-    removed = _remove(
-        part,
-        parameters,
-        get_resolved_category_templates(before),
-        templates,
-        plugin.get_setting("LIMIT_PARAMETERS_TO_CATEGORY"),
-    )
-    added = _add(part, parameters, templates)
+    user = moved_by(part)
+    with acting_as(user):
+        removed = _remove(
+            part,
+            parameters,
+            get_resolved_category_templates(before),
+            templates,
+            plugin.get_setting("LIMIT_PARAMETERS_TO_CATEGORY"),
+        )
+        added = _add(part, parameters, templates, user)
     for action, names in (("removed", removed), ("added", added)):
         if names:
             log_activity(
@@ -88,7 +91,7 @@ def fill_after_move(plugin, part_id: int) -> None:
                 f"Parameters {action}: {part.name}",
                 f"{', '.join(names)}, because it was moved to "
                 f"{part.category.pathstring}",
-                None,
+                user,
                 "InvenTree",
             )
 
@@ -147,7 +150,7 @@ def _fitting(parameters: List[PartParameter], templates: dict) -> List[PartParam
     return [PartParameter(p["name"], p["value"], p.get("unit", "")) for p in accepted]
 
 
-def _add(part, parameters: List[PartParameter], templates: dict) -> List[str]:
+def _add(part, parameters: List[PartParameter], templates: dict, user) -> List[str]:
     """Add what is missing and return the names. Existing parameters are kept."""
     from .part_creator import _create_parameters
 
@@ -159,7 +162,7 @@ def _add(part, parameters: List[PartParameter], templates: dict) -> List[str]:
         for name, item in templates.items()
         if item.default_value and not getattr(item.template, "unique", 0)
     ]
-    _create_parameters(part, values)
+    _create_parameters(part, values, user=user)
     return sorted(_names(part) - before)
 
 
