@@ -71,7 +71,7 @@ They are in the **Admin Center** under **Plugins**, **SmartParts**, **Plugin Con
 | List | What it is for |
 | :--- | :--- |
 | Unknown parameters | Names that distributors sent and SmartParts does not know. Choose one of your parameters or ignore them. |
-| Learned categories | Which category of a distributor belongs to which one of yours. An entry whose category does not exist any more is marked. |
+| Learned categories | Which category of a distributor belongs to which one of yours. They are grouped by your categories. Entries whose category does not exist any more come first. |
 | Synonyms for categories | Words of a distributor and yours, for example `Bead` and `Ferrite`. |
 | Names of parameters | Names of a distributor and yours, and those to ignore. |
 

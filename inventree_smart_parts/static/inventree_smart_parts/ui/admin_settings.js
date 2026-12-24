@@ -7,8 +7,11 @@ import { button, element, openPanel, request } from './panel_helpers.js';
 
 const URL = '/plugin/smartparts/api/v1/mapping-lists/';
 
-// What is shown of long lists
+// What is shown of long lists until someone asks for all
 const MAX_ROWS = 15;
+
+const WARNING = 'var(--mantine-color-orange-text,#d9480f)';
+const PROBLEMS = 'Your category does not exist any more';
 
 const LISTS = [
     {
@@ -20,6 +23,12 @@ const LISTS = [
         name: 'Category of the distributor',
         value: 'Your category',
         choices: 'category_choices',
+        // "Passive > Resistors > Chip" is in the group "Passive", and there in "Resistors > Chip"
+        groupsOf(entry) {
+            if (entry.missing) return [PROBLEMS];
+            const [top, ...below] = entry.value.split(' > ');
+            return below.length ? [top, below.join(' > ')] : [top];
+        },
     },
     {
         key: 'synonyms',
@@ -36,6 +45,7 @@ const LISTS = [
         value: 'Your parameter',
         choices: 'parameter_choices',
         canIgnore: true,
+        groupsOf: (entry) => [entry.ignored ? 'Ignored' : 'Assigned'],
     },
 ];
 
@@ -61,7 +71,7 @@ function start(checks, showNode) {
      * the section that was used. Returns true if it worked.
      */
     async function send(section, change, done) {
-        section.querySelector('p').after(message);
+        section.after(message);
         message.textContent = 'Saving\u2026';
         try {
             state = await request(URL, change);
@@ -110,15 +120,17 @@ function statusOf(checks) {
     return root;
 }
 
-/** One list: a line to add an entry, a filter, and the entries. */
+/** One list: a search, the entries in groups that can be opened, and a line to add one. */
 function listView(list, getState, send) {
-    const root = sectionOf(list.title, list.about);
+    const { root, about, setCount } = sectionOf(list.title, list.about);
     const rows = element('div');
-    const filter = input('Filter');
+    const filter = input('Search');
     const listId = `smartparts-${list.key}`;
     const choices = element('datalist');
     choices.id = listId;
     let changing = null; // name of the entry that is being changed
+    const opened = new Map(); // key of a group -> whether someone opened or closed it
+    const complete = new Set(); // keys of the groups that show all of their rows
 
     const valueInput = (value) => {
         const field = input(list.value, value);
@@ -128,7 +140,7 @@ function listView(list, getState, send) {
 
     const save = async (name, value, ignored = false) => {
         const entry = { list: list.key, name, ...(ignored ? { ignored } : { value }) };
-        return send(root, entry, `Saved: ${name}`);
+        return send(about, entry, `Saved: ${name}`);
     };
 
     const newName = input(list.name);
@@ -165,12 +177,9 @@ function listView(list, getState, send) {
             ]);
         }
 
-        const value = element('div', entry.ignored ? 'Ignored' : entry.value);
-        if (entry.missing) {
-            const note = element('div', 'This category does not exist, the entry has no effect.');
-            note.style.cssText = 'font-size:0.85em;color:var(--mantine-color-orange-text,#d9480f)';
-            value.append(note);
-        }
+        // The group already says it, except in the search
+        const known = list.key === 'categories' && !entry.missing && !filter.value.trim();
+        const value = known || entry.ignored ? null : element('div', entry.value);
         const change = button('Change', false, () => {
             changing = entry.name;
             draw();
@@ -182,16 +191,54 @@ function listView(list, getState, send) {
                 remove.textContent = 'Really?';
                 return;
             }
-            send(root, { list: list.key, name: entry.name, remove: true }, `Removed: ${entry.name}`);
+            send(about, { list: list.key, name: entry.name, remove: true }, `Removed: ${entry.name}`);
         });
         change.setAttribute('aria-label', `Change ${entry.name}`);
         return line(element('div', entry.name), value, [change, remove]);
     }
 
+    /** The rows, and a button for the others if there are many. */
+    function rowsOf(entries, key) {
+        const shown = complete.has(key) ? entries : entries.slice(0, MAX_ROWS);
+        const nodes = shown.map(row);
+        if (entries.length > shown.length) {
+            nodes.push(
+                button(`Show all ${entries.length}`, false, () => {
+                    complete.add(key);
+                    draw();
+                })
+            );
+        }
+        return nodes;
+    }
+
+    /** The entries below their groups. A closed group has no rows yet. */
+    function groupsOf(entries, level = 0, parent = '') {
+        const groups = new Map();
+        const direct = [];
+        for (const entry of entries) {
+            const name = list.groupsOf?.(entry)[level];
+            if (name === undefined) direct.push(entry);
+            else groups.set(name, [...(groups.get(name) || []), entry]);
+        }
+        const names = [...groups.keys()].sort(
+            (a, b) => (b === PROBLEMS) - (a === PROBLEMS) || a.localeCompare(b)
+        );
+        const nodes = names.map((name) => {
+            const inside = groups.get(name);
+            const key = `${parent}\n${name}`;
+            const fill = () => groupsOf(inside, level + 1, key);
+            return group(name, inside.length, opened.get(key) ?? name === PROBLEMS, fill, (open) =>
+                opened.set(key, open)
+            );
+        });
+        return [...rowsOf(direct, parent), ...nodes];
+    }
+
     function draw() {
         const entries = getState()[list.key];
         const wanted = filter.value.trim().toLowerCase();
-        const found = entries.filter((entry) => `${entry.name}\n${entry.value}`.toLowerCase().includes(wanted));
+        setCount(entries.length, entries.filter((entry) => entry.missing).length);
         filter.style.display = entries.length > 10 ? '' : 'none';
         choices.replaceChildren(
             ...(getState()[list.choices] || []).map((choice) => {
@@ -200,23 +247,29 @@ function listView(list, getState, send) {
                 return option;
             })
         );
-        rows.replaceChildren(...found.slice(0, MAX_ROWS).map(row));
-        if (!found.length) rows.append(element('p', entries.length ? 'Nothing found.' : 'No entries yet.'));
-        if (found.length > MAX_ROWS) {
-            rows.append(element('p', `${found.length - MAX_ROWS} more. Use the filter to find them.`));
+        if (wanted) {
+            const found = entries.filter((entry) => `${entry.name}\n${entry.value}`.toLowerCase().includes(wanted));
+            rows.replaceChildren(...rowsOf(found, 'search'));
+            if (!found.length) rows.append(element('p', 'Nothing found.'));
+        } else {
+            rows.replaceChildren(...groupsOf(entries));
+            if (!entries.length) rows.append(element('p', 'No entries yet.'));
         }
     }
 
     filter.style.cssText += ';margin:8px 0';
-    filter.addEventListener('input', draw);
-    root.append(choices, addLine, filter, rows);
+    filter.addEventListener('input', () => {
+        complete.delete('search');
+        draw();
+    });
+    root.append(choices, filter, rows, group('Add an entry', null, false, () => [addLine]));
     draw();
     return { node: root, draw };
 }
 
 /** Parameters that distributors sent and SmartParts does not know. */
 function unknownView(getState, send) {
-    const root = sectionOf(
+    const { root, about, setCount } = sectionOf(
         'Unknown parameters',
         'Distributors sent these, and SmartParts does not know them. Choose one of your parameters, or ignore them.'
     );
@@ -231,17 +284,18 @@ function unknownView(getState, send) {
         const field = input('Your parameter');
         field.setAttribute('list', 'smartparts-parameters');
         const change = { list: 'parameters', name: entry.name };
-        const save = () => send(root, { ...change, value: field.value }, `Saved: ${entry.name}`);
+        const save = () => send(about, { ...change, value: field.value }, `Saved: ${entry.name}`);
         onEnter(field, save);
         return line(name, field, [
             button('Save', true, save),
-            button('Ignore', false, () => send(root, { ...change, ignored: true }, `Ignored: ${entry.name}`)),
+            button('Ignore', false, () => send(about, { ...change, ignored: true }, `Ignored: ${entry.name}`)),
         ]);
     }
 
     function draw() {
         const entries = getState().unknown_parameters;
         root.style.display = entries.length ? '' : 'none';
+        setCount(entries.length);
         rows.replaceChildren(...entries.slice(0, MAX_ROWS).map(row));
         if (entries.length > MAX_ROWS) {
             rows.append(element('p', `${entries.length - MAX_ROWS} more, the most frequent ones are shown first.`));
@@ -252,31 +306,76 @@ function unknownView(getState, send) {
     return { node: root, draw };
 }
 
-function sectionOf(title, about) {
-    const root = element('section');
-    root.style.marginTop = '24px';
-    const heading = element('h4', title);
-    heading.style.cssText = 'margin:0;font-size:1.1em';
-    const text = element('p', about);
-    text.style.cssText = 'margin:0 0 8px;color:var(--mantine-color-dimmed,inherit)';
-    root.append(heading, text);
+/** A list that is closed at first, so that all lists fit on the screen. */
+function sectionOf(title, description) {
+    const root = element('details');
+    root.style.cssText = 'margin-top:8px;padding:8px 0;border-top:1px solid var(--mantine-color-default-border,#ccc)';
+    const heading = element('summary');
+    heading.style.cssText = 'cursor:pointer;font-size:1.1em;font-weight:600';
+    const about = element('p', description);
+    about.style.cssText = 'margin:4px 0 8px;color:var(--mantine-color-dimmed,inherit)';
+    root.append(heading, about);
+    return {
+        root,
+        about,
+        setCount(number, wrong = 0) {
+            heading.replaceChildren(element('span', title), countOf(number));
+            if (!wrong) return;
+            const note = element('span', ` ${wrong} to correct`);
+            note.style.cssText = `font-weight:400;color:${WARNING}`;
+            heading.append(note);
+        },
+    };
+}
+
+/** A group that gets its content when it is opened. */
+function group(name, number, open, fill, onToggle) {
+    const root = element('details');
+    root.style.cssText = 'padding:6px 0 6px 16px;border-top:1px solid var(--mantine-color-default-border,#ccc)';
+    const heading = element('summary');
+    heading.style.cssText = 'cursor:pointer;padding:2px 0';
+    heading.append(element('span', name));
+    if (number !== null) heading.append(countOf(number));
+    if (name === PROBLEMS) heading.style.color = WARNING;
+    const content = element('div');
+    root.append(heading, content);
+    let filled = false;
+    const show = () => {
+        if (root.open && !filled) {
+            filled = true;
+            content.append(...fill());
+        }
+    };
+    root.open = open;
+    show();
+    root.addEventListener('toggle', () => {
+        onToggle?.(root.open);
+        show();
+    });
     return root;
 }
 
-/** Name, value and buttons. They stand below each other if space is short. */
+function countOf(number) {
+    const root = element('span', ` (${number})`);
+    root.style.cssText = 'font-weight:400;color:var(--mantine-color-dimmed,inherit)';
+    return root;
+}
+
+/** Name, value if there is one, and buttons. They stand below each other if space is short. */
 function line(name, value, buttons) {
     const root = element('div');
     root.style.cssText =
         'display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;' +
         'padding:8px 0;border-top:1px solid var(--mantine-color-default-border,#ccc)';
     name.style.flex = '1 1 220px';
-    value.style.flex = '1 1 220px';
-    for (const part of [name, value]) part.style.minWidth = '0';
+    if (value) value.style.flex = '1 1 220px';
+    const parts = value ? [name, value] : [name];
+    for (const part of parts) part.style.minWidth = '0';
     const actions = element('div');
     actions.style.cssText = 'display:flex;gap:8px;flex:0 0 190px';
     for (const item of buttons) item.style.padding = '4px 12px';
     actions.append(...buttons);
-    root.append(name, value, actions);
+    root.append(...parts, actions);
     return root;
 }
 

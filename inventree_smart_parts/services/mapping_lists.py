@@ -14,7 +14,6 @@ _STORED_AS = {
     PARAMETERS: mapping_store.LEARNED_PARAMETERS,
 }
 NAMES = tuple(_STORED_AS)
-_PATHS = ("full_path", "name")
 
 
 def overview() -> dict:
@@ -23,13 +22,21 @@ def overview() -> dict:
 
     tree = get_category_tree()
     # The search accepts the name of a category as well
-    known = {normalize_path(category[key]) for category in tree for key in _PATHS}
+    paths = {
+        normalize_path(category[key]): category["full_path"]
+        for key in ("name", "full_path")
+        for category in tree
+    }
     learned = mapping_store.load(mapping_store.LEARNED_CATEGORIES)
     templates = ParameterTemplate.objects.values_list("name", flat=True)
     unknown = mapping_store.load(mapping_store.UNKNOWN_PARAMETERS)
     return {
         CATEGORIES: [
-            {**entry, "missing": normalize_path(entry["value"]) not in known}
+            {
+                **entry,
+                "value": paths.get(normalize_path(entry["value"]), entry["value"]),
+                "missing": normalize_path(entry["value"]) not in paths,
+            }
             for entry in _entries(learned)
         ],
         SYNONYMS: _entries(mapping_store.load(mapping_store.CATEGORY_SYNONYMS)),

@@ -88,11 +88,12 @@ class MappingListTest(SmartPartsTestCase):
 
     def test_entries_without_their_category_are_marked(self):
         PartCategory.objects.create(name="Diodes")
-        mapping_store.save("LEARNED_CATEGORY_MAPPINGS", {"a": "Diodes", "b": "Gone"})
+        mapping_store.save("LEARNED_CATEGORY_MAPPINGS", {"a": "diodes", "b": "Gone"})
 
         rows = self.client.get(URL).json()["categories"]
 
         self.assertEqual([row["missing"] for row in rows], [False, True])
+        self.assertEqual([row["value"] for row in rows], ["Diodes", "Gone"])
 
     def test_unknown_parameters_are_mapped_or_ignored(self):
         self.merge("Strange (V)", "Useless", "Other")

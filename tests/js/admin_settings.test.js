@@ -42,6 +42,11 @@ let answer;
 let target;
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 const buttons = (label) => target.all('button').filter((item) => item.textContent === label);
+const open = (label) => {
+  const found = target.all('details').find((item) => item.children[0].textContent === label);
+  found.open = true;
+  found.listeners.toggle();
+};
 const click = async (item) => { await item.listeners.click(); await settle(); };
 
 beforeEach(async () => {
@@ -62,9 +67,30 @@ beforeEach(async () => {
 
 it('shows the problems, the lists and entries without an effect', () => {
   const text = target.textContent;
-  for (const part of ['It is off', 'Works: Distributors', 'esr (3×)', 'does not exist', 'Ignored', 'No entries yet.']) {
+  for (const part of ['It is off', 'Works: Distributors', 'esr (3×)', '(1) 1 to correct', 'does not exist', 'Ignored (1)', 'No entries yet.']) {
     assert.ok(text.includes(part), part);
   }
+});
+
+it('opens one group at a time in a long list', async () => {
+  const many = ['Resistors', 'Capacitors > Ceramic', 'Capacitors > Tantalum'].flatMap((value) =>
+    Array.from({ length: 40 }, (_, i) => ({ name: `${value} ${i}`, value, ignored: false, missing: false })));
+  answer = { ok: true, body: { ...STATE, categories: many } };
+  await click(buttons('Ignore')[0]);
+
+  assert.ok(target.textContent.includes('Learned categories (120)'));
+  assert.ok(!target.textContent.includes('Ceramic'));
+  open('Capacitors (80)');
+  open('Ceramic (40)');
+  assert.ok(target.textContent.includes('Capacitors > Ceramic 14'));
+  assert.ok(!target.textContent.includes('Capacitors > Ceramic 15'));
+  await click(buttons('Show all 40')[0]);
+  assert.ok(target.textContent.includes('Capacitors > Ceramic 39'));
+
+  const search = target.all('input').find((input) => input.attributes['aria-label'] === 'Search');
+  search.value = 'tantalum 7';
+  search.listeners.input();
+  assert.ok(target.textContent.includes('Capacitors > Tantalum 7'));
 });
 
 it('maps an unknown parameter', async () => {
