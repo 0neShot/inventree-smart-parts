@@ -79,7 +79,11 @@ def _parameters(part) -> list:
 
 
 def _duplicates(part) -> list:
-    """Return other parts with the same MPN, apart from packaging suffixes."""
+    """
+    Return other parts with the same MPN, apart from packaging suffixes.
+
+    Those of another manufacturer are different parts that someone has agreed to.
+    """
     from company.models import ManufacturerPart
     from part.models import Part
 
@@ -96,4 +100,19 @@ def _duplicates(part) -> list:
         found.update(
             Part.objects.filter(name__iexact=base).values_list("pk", flat=True)
         )
-    return list(Part.objects.filter(pk__in=found - {part.pk}).order_by("pk"))
+    names = _manufacturers(part)
+    return [
+        other
+        for other in Part.objects.filter(pk__in=found - {part.pk}).order_by("pk")
+        if not (names and (others := _manufacturers(other)))
+        or any(
+            order_check.same_manufacturer(name, other_name)
+            for name in names
+            for other_name in others
+        )
+    ]
+
+
+def _manufacturers(part) -> list:
+    items = part.manufacturer_parts.select_related("manufacturer")
+    return [item.manufacturer.name for item in items if item.manufacturer]

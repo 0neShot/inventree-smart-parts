@@ -27,7 +27,7 @@ export function renderBomImportPanel(target, context) {
 
 function start(context, showNode) {
     const failed = new Map(); // MPN -> why its part was not created
-    const edits = {}; // number of a row in the file -> { mpn, manufacturer }
+    const edits = {}; // number of a row in the file -> { mpn, manufacturer, separate_part }
     let columns = {}; // chosen by the user instead of the recognised ones
     let editing = null; // number of the first row of the line, and what was typed
     let file = null;
@@ -90,8 +90,10 @@ function start(context, showNode) {
         }
     }
 
-    async function correct(row, { mpn, manufacturer }) {
-        for (const number of row.rows) edits[number] = { mpn, manufacturer };
+    async function correct(row, { mpn, manufacturer, separate = false }) {
+        for (const number of row.rows) {
+            edits[number] = { mpn, manufacturer, separate_part: separate ? 'yes' : '' };
+        }
         editing = null;
         await send('check');
     }
@@ -330,12 +332,18 @@ function start(context, showNode) {
     function remarkOf(row) {
         const remarks = row.doubt ? [row.doubt] : [];
         if (row.status === 'missing') remarks.push(failed.get(row.mpn.toLowerCase()));
-        if (row.status === 'ambiguous') remarks.push('Several parts have this MPN. Pick one in the import.');
+        if (row.status === 'missing' && row.separate_part) {
+            remarks.push('Will be created as a separate part, because another manufacturer has this MPN too.');
+        }
+        if (row.status === 'ambiguous' && !row.other_manufacturer) {
+            remarks.push('Several parts have this MPN. Pick one in the import.');
+        }
         if (row.status === 'no_mpn') {
             remarks.push('No MPN. Enter it here, pick the part in the import, or delete the row there.');
         }
         if (row.other_manufacturer) {
-            remarks.push(`The file says ${row.manufacturer}, the part is from ${row.other_manufacturer}.`);
+            const parts = row.status === 'ambiguous' ? 'the parts with this MPN are' : 'the part is';
+            remarks.push(`The file says ${row.manufacturer}, ${parts} from ${row.other_manufacturer}.`);
         }
         if (row.in_bom === 'same') remarks.push('Already in this BOM.');
         if (row.in_bom === 'changed') {
@@ -359,13 +367,32 @@ function start(context, showNode) {
             const line = lineOf(row);
             const text = element('div');
             if (remark) text.append(element('div', remark));
-            text.append(editing?.row === row.rows[0] ? editor(row) : changeButton(row));
+            if (editing?.row === row.rows[0]) {
+                text.append(editor(row));
+            } else {
+                const buttons = element('div');
+                buttons.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;margin-top:4px';
+                buttons.append(changeButton(row));
+                if (row.other_manufacturer) buttons.append(separateButton(row));
+                text.append(buttons);
+            }
             line.style.cssText = 'flex:1 1 280px;min-width:0';
             text.style.cssText = 'flex:1 1 280px;min-width:0';
             item.append(line, text);
             root.append(item);
         }
         return root;
+    }
+
+    /** The user agrees that the MPN of another manufacturer is a different part. */
+    function separateButton(row) {
+        const { mpn, manufacturer } = row;
+        const item = button('Create as a separate part', false, () =>
+            run(() => correct(row, { mpn, manufacturer, separate: true }))
+        );
+        item.style.padding = '2px 10px';
+        item.setAttribute('aria-label', `Create ${mpn} from ${manufacturer} as a separate part`);
+        return item;
     }
 
     function changeButton(row) {

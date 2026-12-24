@@ -84,14 +84,22 @@ function renderResults(data) {
     return;
   }
 
-  if (data.duplicate) {
-    fetch(`api/part/${data.duplicate.part_id}/`)
-      .then(r => r.json())
-      .then(existing => { _existingData = existing; renderEditor(data, existing); })
-      .catch(()       => renderEditor(data, null));
+  // The same MPN from another manufacturer is a different part
+  if (data.duplicate && !data.duplicate.other_manufacturer) {
+    updateDuplicate();
   } else {
     renderEditor(data, null);
   }
+}
+
+/** Edit the part that exists already instead of a new one. */
+function updateDuplicate() {
+  const data = _searchData;
+  data.duplicate.other_manufacturer = false;
+  fetch(`api/part/${data.duplicate.part_id}/`)
+    .then(r => r.json())
+    .then(existing => { _existingData = existing; renderEditor(data, existing); })
+    .catch(()       => renderEditor(data, null));
 }
 
 /* ── Editor render ─────────────────────────────────────────────── */
@@ -104,7 +112,24 @@ function renderEditor(data, existing) {
 
   /* ── Duplicate banner ─────────────────────────────────────── */
   let dupBanner = '';
-  if (data.duplicate) {
+  if (data.duplicate?.other_manufacturer) {
+    const d = data.duplicate;
+    dupBanner = `
+      <div class="sp-card" style="border-color:var(--sp-warning);background:rgba(245,158,11,.04);margin-bottom:1rem">
+        <h3><i class="fas fa-exclamation-triangle" style="color:var(--sp-warning)"></i>
+          Another manufacturer has a part with this MPN
+        </h3>
+        <p style="margin:.25rem 0">
+          <a href="/part/${Number(d.part_id)}/" target="_blank"><strong>${escHtml(d.part_name)}</strong></a>
+          (ID: ${Number(d.part_id)}) is from <strong>${escHtml(d.existing_manufacturer)}</strong>,
+          this one is from <strong>${escHtml(m.manufacturer)}</strong>.
+          If you agree, it is created as a separate part.
+        </p>
+        <button type="button" class="sp-btn sp-btn-outline sp-btn-sm" onclick="updateDuplicate()">
+          It is the same part, update it instead
+        </button>
+      </div>`;
+  } else if (data.duplicate) {
     const d = data.duplicate;
     dupBanner = `
       <div class="sp-card" style="border-color:var(--sp-warning);background:rgba(245,158,11,.04);margin-bottom:1rem">
@@ -232,7 +257,11 @@ function renderEditor(data, existing) {
         <button type="button" class="sp-btn sp-btn-outline" onclick="cancelEditor()">
           <i class="fas fa-times"></i> Cancel
         </button>
-        ${data.duplicate
+        ${data.duplicate?.other_manufacturer
+          ? `<button type="button" class="sp-btn sp-btn-success" onclick="saveFromEditor(false,null,true)">
+               <i class="fas fa-plus-circle"></i> Create as a separate part
+             </button>`
+          : data.duplicate
           ? `<button type="button" class="sp-btn sp-btn-success" onclick="saveFromEditor(true,${data.duplicate.part_id})">
                <i class="fas fa-sync"></i> Update existing part
              </button>`
@@ -416,10 +445,11 @@ function collectFormData() {
 }
 
 /* ── Save ──────────────────────────────────────────────────────── */
-function saveFromEditor(updateExisting, existingId) {
+function saveFromEditor(updateExisting, existingId, separatePart = false) {
   const payload = collectFormData();
   payload.update_existing  = !!updateExisting;
   payload.existing_part_id = existingId || null;
+  payload.separate_part    = separatePart;
 
   const saveBtns = document.querySelectorAll('.sp-btn-success');
   saveBtns.forEach(b => { b.disabled = true; b.innerHTML = '<span class="sp-loading"></span> Saving…'; });
@@ -490,9 +520,15 @@ function showSaveError(res) {
   const link = res.action === 'skipped' && res.part_id
     ? ` <a href="/part/${Number(res.part_id)}/" target="_blank">View part</a>`
     : '';
+  // Only if MPN or manufacturer were changed, otherwise the banner has asked before
+  const agree = res.other_manufacturer
+    ? ` <button type="button" class="sp-btn sp-btn-outline sp-btn-sm" onclick="saveFromEditor(false,null,true)">
+          Create as a separate part
+        </button>`
+    : '';
   document.getElementById('editorActions').insertAdjacentHTML('beforebegin',
     `<p id="saveError" style="color:var(--sp-danger)"><i class="fas fa-exclamation-triangle"></i>
-      Saving failed: ${escHtml(res.message || res.error)}${link}</p>`);
+      Saving failed: ${escHtml(res.message || res.error)}${link}${agree}</p>`);
 }
 
 function showError(msg) {

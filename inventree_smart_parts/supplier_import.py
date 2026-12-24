@@ -18,6 +18,7 @@ from .services.activity_logger import log_activity
 from .services.category_mapper import learn_category_mapping
 from .services.creator import add_creation_note
 from .services.data_merger import merge_part_data
+from .services.duplicate_checker import check_duplicate
 from .services.parameter_normalizer import (
     filter_parameters_by_category,
     normalize_parameter,
@@ -96,11 +97,25 @@ class SupplierImportMixin(SupplierMixin):
             else:
                 number, name = hit.supplier_sku, hit.name or hit.mpn
                 hit_id = [hit.supplier_sku, hit.mpn]
+            other = ""
+            if not all(existing):
+                known = check_duplicate(hit.mpn, hit.manufacturer)
+                if known.other_manufacturer:
+                    other = known.existing_manufacturer.replace("|", " ")
+                    text.insert(
+                        0,
+                        f"Another part has this MPN: {known.existing_part_name} "
+                        f"(ID {known.existing_part_id}) from {other}",
+                    )
+            hit_id.append(str(category["id"] if category else ""))
+            if other:
+                hit_id.append(other)
             results.append(
                 supplier.SearchResult(
                     sku=number,
-                    # import_dialog.js reads the category from it
-                    id="|".join([*hit_id, str(category["id"] if category else "")]),
+                    # import_dialog.js reads the category from it, and asks the user
+                    # to agree to a separate part if there is another manufacturer
+                    id="|".join(hit_id),
                     name=name,
                     exact=any(offer.is_exactly(term) for offer in offers),
                     description=" · ".join(filter(None, text)),
@@ -115,6 +130,12 @@ class SupplierImportMixin(SupplierMixin):
         return sorted(results, key=lambda result: not result.exact)
 
     def get_import_data(self, supplier_slug: str, part_id: str) -> PartData:
+        data = self._get_hit(supplier_slug, part_id)
+        # For import_part. The ID only has it if the hit named the other part.
+        data.raw_data["separate_part"] = len(part_id.split("|")) > 3
+        return data
+
+    def _get_hit(self, supplier_slug: str, part_id: str) -> PartData:
         first, second, *_ = [*part_id.split("|"), ""]
         if supplier_slug == ALL:
             mpn, manufacturer = first, second
@@ -178,7 +199,12 @@ class SupplierImportMixin(SupplierMixin):
             ),
             category_id=category_id,
             user=creation_user,
+            separate_part=data.raw_data.get("separate_part", False),
         )
+        if result.other_manufacturer:
+            raise supplier.PartImportError(
+                f"{result.message} Search again to be asked for that."
+            )
         if result.action == "skipped":
             raise supplier.PartImportError(
                 f"{result.message} Open that part and import on its supplier tab."
