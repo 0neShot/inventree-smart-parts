@@ -245,6 +245,7 @@
                         <span style="color:var(--sp-text-muted)">&#9679; Disabled</span>
                         {% endif %}
                     </div>
+                    {% include "inventree_smart_parts/requests_left.html" with left=requests_left.mouser %}
                 </div>
             </div>
             <button class="sp-btn sp-btn-outline" onclick="testApi('mouser', this)"><i class="fas fa-bolt"></i>
@@ -266,6 +267,7 @@
                         <span style="color:var(--sp-text-muted)">&#9679; Disabled</span>
                         {% endif %}
                     </div>
+                    {% include "inventree_smart_parts/requests_left.html" with left=requests_left.digikey %}
                 </div>
             </div>
             <button class="sp-btn sp-btn-outline" onclick="testApi('digikey', this)"><i class="fas fa-bolt"></i>
@@ -285,6 +287,7 @@
                         <span style="color:var(--sp-text-muted)">&#9679; Disabled</span>
                         {% endif %}
                     </div>
+                    {% include "inventree_smart_parts/requests_left.html" with left=requests_left.lcsc %}
                 </div>
             </div>
             <button class="sp-btn sp-btn-outline" onclick="testApi('lcsc', this)"><i class="fas fa-bolt"></i>
@@ -306,6 +309,7 @@
                         <span style="color:var(--sp-text-muted)">&#9679; Disabled</span>
                         {% endif %}
                     </div>
+                    {% include "inventree_smart_parts/requests_left.html" with left=requests_left.element14 %}
                 </div>
             </div>
             <button class="sp-btn sp-btn-outline" onclick="testApi('element14', this)"><i class="fas fa-bolt"></i>
@@ -327,6 +331,7 @@
                         <span style="color:var(--sp-text-muted)">&#9679; Disabled</span>
                         {% endif %}
                     </div>
+                    {% include "inventree_smart_parts/requests_left.html" with left=requests_left.tme %}
                 </div>
             </div>
             <button class="sp-btn sp-btn-outline" onclick="testApi('tme', this)"><i class="fas fa-bolt"></i>

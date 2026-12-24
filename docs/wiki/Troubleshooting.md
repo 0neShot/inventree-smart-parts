@@ -6,7 +6,7 @@ Look at **Activity Log** on the SmartParts page first. It shows what was done by
 | :--- | :--- |
 | A distributor is missing in the import dialog | It is not enabled, or its keys are missing. See [Configuration](Configuration#distributors). |
 | DigiKey: 401 | The keys are wrong, or they belong to a sandbox app. DigiKey needs a **production** app. |
-| Mouser: 403 or no answer after many searches | The key is wrong, or the limit of 1000 requests per day is reached. |
+| Mouser: 403 or no answer after many searches | The key is wrong, or the limit of 1000 requests per day is reached. The SmartParts page shows [how many are left](Configuration#how-many-requests-are-left). |
 | An import waits and does not start | InvenTree's background worker does not run. |
 | The tabs of SmartParts are missing | Turn on "Enable interface integration", see [Installation](Installation#allow-what-the-plugin-needs). |
 | A part has no parameters | Its category has no templates, see [Parameters](Parameter-Engine). |

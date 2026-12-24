@@ -510,6 +510,7 @@ class SmartPartsPlugin(
                 name="test-connection",
             ),
             # Logs
+            path("api/requests/", views.api_requests, name="api-requests"),
             path("logs/", views.logs_view, name="logs"),
             path("api/logs/", views.api_logs, name="api-logs"),
             path("api/logs/clear/", views.api_logs_clear, name="api-logs-clear"),

@@ -121,6 +121,7 @@ def dashboard(request):
         "recent_logs": (
             get_recent(10) if request.user.has_perm("part.view_part") else []
         ),
+        "requests_left": _requests_left(plugin),
         "mouser_enabled": plugin.get_setting("MOUSER_ENABLED") if plugin else False,
         "digikey_enabled": plugin.get_setting("DIGIKEY_ENABLED") if plugin else False,
         "lcsc_enabled": plugin.get_setting("LCSC_ENABLED") if plugin else False,
@@ -1078,6 +1079,7 @@ def plugin_settings(request):
     context = {
         "plugin": plugin,
         "mouser_enabled": plugin.get_setting("MOUSER_ENABLED") if plugin else False,
+        "requests_left": _requests_left(plugin),
         "mouser_has_key": (
             bool(plugin.get_setting("MOUSER_API_KEY")) if plugin else False
         ),
@@ -1108,12 +1110,34 @@ def plugin_settings(request):
 
 
 @browser_or_token
+@requires("part.view_part")
+def api_requests(request):
+    """
+    GET: how many requests are left at each enabled distributor.
+
+    "remaining" is null if the distributor has no known limit. "until" is the end of a
+    reached limit in seconds since 1970, or null if the distributor does not say it.
+    """
+    return JsonResponse(_requests_left(_get_plugin()))
+
+
+def _requests_left(plugin) -> dict:
+    from .services import api_usage
+    from .services.part_search import SOURCES, is_ready
+
+    if not plugin:
+        return {}
+    return api_usage.overview([s for s in SOURCES if is_ready(plugin, s)])
+
+
+@browser_or_token
 def test_connection(request, provider: str):
     """AJAX: Test API connection for a specific provider."""
     plugin = _get_plugin()
     if not plugin:
         return JsonResponse({"error": "Plugin not loaded"}, status=500)
 
+    from .services import api_usage
     from .services.part_search import create_client
 
     try:
@@ -1122,6 +1146,7 @@ def test_connection(request, provider: str):
         return JsonResponse({"error": str(e)}, status=400)
 
     result = client.test_connection()
+    result["usage"] = api_usage.overview([provider])[provider]
 
     _log_activity(
         request,

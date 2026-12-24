@@ -81,6 +81,10 @@ A part that exists is never created again. The `action` is then `skipped` or `up
 | `POST api/barcode/lookup/` | Reads the text of a label as `barcode` and finds the part, or the object of an InvenTree code. |
 | `GET api/category/parameters/?category_id=<category>` | The parameters that a category asks for. With `POST` and `attributes`, also which of them would be used. |
 
+## Distributors
+
+`GET api/requests/` shows for each distributor how many requests are left today. `remaining` is `null` if there is no known limit.
+
 ## Errors
 
 | Status | Meaning |

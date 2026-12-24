@@ -20,6 +20,18 @@ Each has a switch as well: `MOUSER_ENABLED`, `DIGIKEY_ENABLED` and `LCSC_ENABLED
 
 `API_PRIORITY` says which distributor counts if they differ, for example in the description or a parameter. The default is `mouser,digikey,element14,tme,lcsc`.
 
+### How many requests are left
+
+The SmartParts page and **API Settings** show it for each distributor. Recent Activity has a warning when less than a tenth is left, and when the limit is reached.
+
+| Distributor | Limit per day | Where the number comes from |
+| :--- | :--- | :--- |
+| DigiKey | 1000 | DigiKey sends it with each answer. It also knows the requests of your other programs. |
+| Mouser, element14 | 1000 | SmartParts counts its own requests of the last 24 hours. |
+| LCSC, TME | not published | SmartParts only shows how many requests it has sent. |
+
+If a limit is reached, searches go on with the other distributors.
+
 ## Categories
 
 | Setting | Default | Meaning |
