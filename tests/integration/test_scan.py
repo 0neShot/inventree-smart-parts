@@ -426,6 +426,36 @@ class BookTest(ScanTestCase):
         self.book("receive", line=line.pk, another=True)
         self.assertEqual(StockItem.objects.count(), 2)
 
+    def test_two_requests_for_one_bag_at_the_same_time(self):
+        """The second one waits, and must look again when it is its turn."""
+        # Loading the plugins again has replaced the module
+        from inventree_smart_parts.services import scan
+
+        part = self.known_part()
+        line = self.order(quantity=300)
+        stock = StockItem.objects.create(part=part, quantity=1, location=self.shelf)
+
+        def other_request():
+            if not scan.booked_item(label()):
+                scan.add_new(self.user, part, 100, label(), location=self.shelf.pk)
+
+        with patch.object(scan, "_wait_for_turn", side_effect=other_request):
+            for action, options in (
+                ("receive", {"line": line.pk}),
+                ("new", {"part": part.pk}),
+                ("add", {"stock": stock.pk}),
+            ):
+                StockItem.objects.exclude(pk=stock.pk).delete()
+                answer = self.book(action, status=400, **options)
+                self.assertEqual(answer["code"], "already_booked")
+            StockItem.objects.exclude(pk=stock.pk).delete()
+            with self.assertRaises(scan.ScanError):
+                scan.receive_by_label(self.user, label())
+
+        line.refresh_from_db()
+        stock.refresh_from_db()
+        self.assertEqual((line.received, stock.quantity), (0, 1))
+
     def test_part_that_cannot_have_stock(self):
         part = self.known_part()
         Part.objects.filter(pk=part.pk).update(virtual=True)

@@ -7,6 +7,7 @@ The scan menu in the browser and InvenTree's own receiving by scan both use this
 Quantities are in units of the part. An order line counts in packs of its supplier.
 """
 
+from contextlib import contextmanager
 from decimal import Decimal
 from typing import Optional
 
@@ -125,6 +126,38 @@ def find_lines(label: BarcodeData, parts, placed: bool = False, **filters) -> li
     )
 
 
+@contextmanager
+def booking(code: str, another: bool = False):
+    """
+    Book a label in this block, so that no bag is booked twice.
+
+    The browser can ask twice, if the answer to the first request got lost.
+
+    Args:
+        another: It is a second bag with the same label
+    """
+    with transaction.atomic():
+        _wait_for_turn()
+        item = None if another else booked_item(clean(code))
+        if item:
+            raise ScanError(
+                "already_booked", f"The bag is stock item {item.pk} already."
+            )
+        yield
+
+
+def _wait_for_turn() -> None:
+    """
+    Let only one booking run at a time.
+
+    Requests for the same label can name different orders and stock items, so a lock
+    on those is not enough.
+    """
+    from plugin.models import PluginConfig
+
+    PluginConfig.objects.select_for_update().filter(key="smartparts").first()
+
+
 @transaction.atomic
 def receive(user, line, quantity, code="", batch="", location=None, rest_free=False):
     """
@@ -222,7 +255,15 @@ def receive_by_label(
     Returns the same as SupplierBarcodeMixin.scan_receive_item, with a line that is
     not received yet if something is missing or "book" is off.
     """
-    check_not_booked(code)
+    with booking(code):
+        return _receive_by_label(
+            user, code, supplier, purchase_order, line_item, location, book
+        )
+
+
+def _receive_by_label(
+    user, code, supplier, purchase_order, line_item, location, book
+) -> dict:
     label = parse_barcode(clean(code))
     filters = {
         name: value
@@ -273,17 +314,6 @@ def receive_by_label(
     else:
         answer["action_required"] = "Quantity or location is missing"
     return answer
-
-
-def check_not_booked(code: str) -> None:
-    """
-    Raise an error if the bag with this label is booked already.
-
-    The browser can ask twice, if the answer to the first request got lost.
-    """
-    item = booked_item(clean(code))
-    if item:
-        raise ScanError("already_booked", f"The bag is stock item {item.pk} already.")
 
 
 def default_location(part) -> Optional[dict]:

@@ -169,21 +169,22 @@ class ScanBook(APIView):
         }
         order = None
         try:
-            if not options["another"]:
-                scan.check_not_booked(options["barcode"])
-            if action == "receive":
-                _need(request, "purchase_order", "add")
-                line = options["line"]
-                order = line.order.reference
-                items = scan.receive(
-                    user, line, quantity, rest_free=options["rest_free"], **place
-                )
-            elif action == "new":
-                items = [scan.add_new(user, options["part"], quantity, **place)]
-            else:
-                items = [
-                    scan.add_to(user, options["stock"], quantity, options["barcode"])
-                ]
+            with scan.booking(options["barcode"], options["another"]):
+                if action == "receive":
+                    _need(request, "purchase_order", "add")
+                    line = options["line"]
+                    order = line.order.reference
+                    items = scan.receive(
+                        user, line, quantity, rest_free=options["rest_free"], **place
+                    )
+                elif action == "new":
+                    items = [scan.add_new(user, options["part"], quantity, **place)]
+                else:
+                    items = [
+                        scan.add_to(
+                            user, options["stock"], quantity, options["barcode"]
+                        )
+                    ]
         except scan.ScanError as e:
             raise ValidationError({"detail": str(e), "code": e.code}) from None
         except ModelError as e:
