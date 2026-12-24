@@ -57,7 +57,7 @@ class SmartPartsPlugin(
         "Fetches data from Mouser, DigiKey, LCSC, element14/Farnell, and TME. "
         "Maps categories, detects duplicates, and supports batch Excel import."
     )
-    VERSION = "1.2.0"
+    VERSION = "1.3.0"
     MIN_VERSION = "1.6.0"
     AUTHOR = "StarkStrom Engineering"
 
