@@ -19,6 +19,7 @@ from .services.category_mapper import learn_category_mapping
 from .services.creator import add_creation_note
 from .services.data_merger import merge_part_data
 from .services.duplicate_checker import check_duplicate
+from .services.links import with_usable_links
 from .services.parameter_normalizer import (
     filter_parameters_by_category,
     normalize_parameter,
@@ -122,7 +123,7 @@ class SupplierImportMixin(SupplierMixin):
         return sorted(results, key=lambda result: not result.exact)
 
     def get_import_data(self, supplier_slug: str, part_id: str) -> PartData:
-        data = self._get_hit(supplier_slug, part_id)
+        data = with_usable_links(self._get_hit(supplier_slug, part_id))
         # For import_part. The ID only has it if the hit named the other part.
         data.raw_data["separate_part"] = len(part_id.split("|")) > 3
         return data

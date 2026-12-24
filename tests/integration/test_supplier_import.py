@@ -161,6 +161,16 @@ class SupplierImportTest(ImportTestCase):
         )
         self.assertEqual(self.search()[0]["existing_part_id"], part.pk)
 
+    def test_wrong_links_do_not_stop_an_import(self):
+        address = "https://example.com/data sheet"
+        self.hits[1] = hit(datasheet_url="https://", supplier_url=address)
+        self.run_import(category_id=self.category.pk)
+
+        self.assertEqual(Part.objects.get().link, "")
+        self.assertEqual(
+            SupplierPart.objects.get().link, "https://example.com/data%20sheet"
+        )
+
     def test_parameters_with_other_names_go_to_the_category(self):
         """As in the dashboard, "Voltage Rating" is "Rated Voltage" (#84)."""
         units = {"Package": "", "Rated Voltage": "V", "Tolerance": "%", "Height": "mm"}
