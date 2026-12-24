@@ -363,6 +363,8 @@ class PurchasingTest(McpTestCase):
         companies = self.call("list_direct_suppliers")["companies"]
         self.assertIn("Würth", [company["name"] for company in companies])
         self.call("set_direct_supplier", company_id=wurth.pk, enabled=True)
+        self.assertTrue(self.call("add_direct_supplier", name="Molex")["enabled"])
+        self.assertIn("already", self.refused("add_direct_supplier", name="MOLEX"))
         self.call("complete_bom", assembly_id=board.pk)
         self.assertEqual(missing(), {"Amplifier": "no_supplier_part"})
 

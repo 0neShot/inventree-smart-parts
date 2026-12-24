@@ -39,19 +39,50 @@ class DirectSupplierSwitch(serializers.Serializer):
     enabled = StrictBoolean()
 
 
+class NewDirectSupplier(serializers.Serializer):
+    name = serializers.CharField(max_length=100)
+
+
 class DirectSupplierList(APIView):
-    """GET: manufacturers, and which of them are direct suppliers."""
+    """
+    GET: manufacturers, and which of them are direct suppliers.
+    GET ?search=...: companies of any kind that can become one.
+
+    POST {"name": "..."}: create a company that is not in InvenTree yet as a direct
+    supplier. For the others, see DirectSupplierDetail.
+    """
 
     role_required = PURCHASING
     permission_classes = [IsAuthenticatedOrReadScope, RolePermission]
+    serializer_class = NewDirectSupplier
 
     def get(self, request):
-        return Response({"companies": direct_suppliers.list_companies()})
+        text = request.query_params.get("search", "").strip()
+        if text:
+            return Response({"companies": direct_suppliers.search(text)})
+        return Response(
+            {
+                "companies": direct_suppliers.list_companies(),
+                "events_enabled": direct_suppliers.events_enabled(),
+            }
+        )
+
+    def post(self, request):
+        options = NewDirectSupplier(data=request.data)
+        options.is_valid(raise_exception=True)
+        try:
+            answer = direct_suppliers.add_company(
+                options.validated_data["name"], request.user
+            )
+        except ValueError as e:
+            raise ValidationError({"detail": str(e)}) from None
+        _log(request, f"Direct supplier turned on: {answer['name']}", "Company created")
+        return Response(answer)
 
 
 class DirectSupplierDetail(APIView):
     """
-    GET: the state of one manufacturer and which supplier parts are missing.
+    GET: the state of one company and which supplier parts are missing.
 
     POST {"enabled": true}: turn it on and create missing supplier parts. Send it
     again while "missing" is not 0.
@@ -90,7 +121,7 @@ class DirectSupplierDetail(APIView):
 
     @staticmethod
     def _company(pk):
-        return get_object_or_404(Company, pk=pk, is_manufacturer=True)
+        return get_object_or_404(Company, pk=pk)
 
 
 class BomCheck(APIView):

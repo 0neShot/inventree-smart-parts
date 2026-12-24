@@ -16,7 +16,7 @@ SmartParts fills [InvenTree](https://inventree.org/) with electronic components.
 | **Complete parts** that you import from a file | in the background, if the setting "Complete New Parts" is on |
 | **Import a BOM** from Altium or another program and create the missing parts | tab **Import BOM** of an assembly |
 | **Find parts that cannot be ordered yet** and add their supplier parts | tab **Order Check** of an assembly |
-| **Order from the manufacturer itself**, for example a sponsor | tab **Direct Supplier** of a manufacturer |
+| **Order from the manufacturer itself**, for example a sponsor | **Direct Suppliers** under Purchasing |
 | **Scan labels** of distributors with a hardware scanner | no click into a field needed, see below |
 | **Let a language model do it** | through MCP, see below |
 
@@ -80,7 +80,7 @@ With the plugin [inventree-mcp](https://github.com/inventree/inventree-mcp), a l
 | `smartparts_check_bom`, `smartparts_complete_bom` | Which parts of an assembly cannot be ordered, and adds those of direct suppliers |
 | `smartparts_read_bom`, `smartparts_create_bom_parts`, `smartparts_get_job`, `smartparts_write_bom` | Reads a BOM file, creates the missing parts and adds the lines to the assembly. A line in doubt is never written, but named |
 | `smartparts_find_offers`, `smartparts_add_offers` | Searches order numbers for a part and adds the chosen ones |
-| `smartparts_list_direct_suppliers`, `smartparts_set_direct_supplier` | Manufacturers that sell their parts themselves |
+| `smartparts_list_direct_suppliers`, `smartparts_add_direct_supplier`, `smartparts_set_direct_supplier` | Manufacturers that sell their parts themselves |
 | `smartparts_start_value_check`, `smartparts_get_value_check` | Lists values that SmartParts 1.2.0 and older saved without their unit. Changes nothing |
 
 A tool can do what the roles of the user allow, and nothing more. Every call is in **Recent Activity** with the user and "MCP".

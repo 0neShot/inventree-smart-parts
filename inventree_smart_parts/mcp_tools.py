@@ -295,6 +295,26 @@ async def smartparts_list_direct_suppliers() -> dict:
     )
 
 
+async def smartparts_add_direct_supplier(name: str) -> dict:
+    """Create a company that sells its parts itself, for example a new sponsor.
+
+    Only if the user asks for it and the company is not in InvenTree. If it is there,
+    also in another spelling, use smartparts_set_direct_supplier.
+
+    Args:
+        name: Name of the company, as the distributors write the manufacturer.
+    """
+    from .api import DirectSupplierList
+
+    return await _call(
+        "New direct supplier",
+        DirectSupplierList,
+        "POST",
+        "direct-suppliers/",
+        {"name": name},
+    )
+
+
 async def smartparts_set_direct_supplier(company_id: int, enabled: bool) -> dict:
     """Turn on or off that a manufacturer sells its parts itself.
 
@@ -548,6 +568,7 @@ WRITING = (
     smartparts_receive_stock,
     smartparts_complete_bom,
     smartparts_add_offers,
+    smartparts_add_direct_supplier,
     smartparts_set_direct_supplier,
     smartparts_start_value_check,
 )
