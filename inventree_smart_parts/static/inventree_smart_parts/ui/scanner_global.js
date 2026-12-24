@@ -154,7 +154,7 @@ const BAG_KEY = 'smartparts-booked-bag';
       return;
     }
 
-    // Yield if a local dedicated scanner is active on this page (e.g. dashboard with scanner.js)
+    // Yield if a local dedicated scanner is active on this page (the scanner test, with scanner.js)
     if (typeof window !== 'undefined' && window._smartparts_local_scanner_active === true) {
       return;
     }

@@ -39,22 +39,18 @@ class LogTestCase(CreateTestCase):
 
 
 class ActivityTest(LogTestCase):
-    def test_dashboard(self):
+    def test_pages(self):
         shelf = StockLocation.objects.get()
-        answer = self.create(stock_quantity=5, stock_location_id=shelf.pk)
-        self.post(
-            "api/stock/create/",
-            {"part_id": answer["part_id"], "quantity": 2, "location_id": shelf.pk},
-        )
-        self.post("api/settings/synonyms/", {"value": "{}"})
+        part = add_part("LM358")
+        self.receive(part.pk, quantity=2, location=shelf.pk)
+        entry = {"list": "synonyms", "name": "MLCC", "value": "Ceramic Capacitor"}
+        self.post("api/v1/mapping-lists/", entry)
 
         self.assertEqual(
             self.entries(),
             [
-                ("testuser", "Web", "Mapping list saved: CATEGORY_SYNONYMS"),
+                ("testuser", "Web", "Mapping list changed: synonyms"),
                 ("testuser", "Web", "Stock received: 2.0 x LM358"),
-                ("testuser", "Web", "Stock received: 5.0 x LM358"),
-                ("testuser", "Web", "Part created: LM358"),
             ],
         )
         self.assertEqual(self.entries(user="somebody"), [])
@@ -88,7 +84,7 @@ class ActivityTest(LogTestCase):
 
     def test_batch(self):
         add_part("NE555", "NE555")
-        self.batch("LM358", "NE555", assembly_name="Board")
+        self.batch("LM358", "NE555")
 
         self.assertEqual(
             self.entries(),
@@ -98,13 +94,7 @@ class ActivityTest(LogTestCase):
                     "Batch",
                     "Batch finished: 1 created, 0 updated, 1 skipped, 0 failed",
                 ),
-                ("testuser", "Batch", "Assembly created: Board"),
                 ("testuser", "Batch", "Part created: LM358"),
-                (
-                    "testuser",
-                    "Web",
-                    'Batch upload: 2 rows from mpn.csv; assembly="Board" [reviewed]',
-                ),
             ],
         )
 
@@ -163,7 +153,7 @@ class ActivityTest(LogTestCase):
         self.user.save()
         self.assignRole("part.change")
         self.assertEqual(self.post("api/logs/clear/", {}).status_code, 403)
-        self.assertEqual(len(self.entries()), 1)
+        self.assertEqual(len(self.entries()), 2)
 
         self.user.is_staff = True
         self.user.save()

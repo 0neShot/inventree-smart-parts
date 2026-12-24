@@ -83,23 +83,6 @@ def get_category_tree() -> List[Dict]:
     return tree
 
 
-def get_all_categories_for_ui() -> List[Dict]:
-    """Return all categories formatted for dropdown/select UI.
-
-    Each entry includes a ``structural`` boolean so the frontend can render
-    structural (group-header) categories as disabled non-selectable options.
-    """
-    categories = get_category_tree()
-    return [
-        {
-            "id": c["id"],
-            "name": c["full_path"],
-            "structural": c.get("structural", False),
-        }
-        for c in sorted(categories, key=lambda x: x["full_path"])
-    ]
-
-
 # -----------------------------------------------------------------------------
 #  Words
 # -----------------------------------------------------------------------------
@@ -293,9 +276,9 @@ def find_category(
     path = (learned or {}).get(distributor_category)
     if path:
         for cat in tree:
-            if _normalize_path(str(path)) in (
-                _normalize_path(cat["full_path"]),
-                _normalize_path(cat["name"]),
+            if normalize_path(str(path)) in (
+                normalize_path(cat["full_path"]),
+                normalize_path(cat["name"]),
             ):
                 return CategoryMatch(cat["id"], cat["full_path"], 100)
         logger.warning(
@@ -436,7 +419,7 @@ def get_default_category(name: str) -> Tuple[Optional[int], str]:
     return None, name
 
 
-def _normalize_path(path: str) -> str:
+def normalize_path(path: str) -> str:
     """
     Normalize a category path string for separator-independent comparison.
 

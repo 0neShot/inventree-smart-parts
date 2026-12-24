@@ -5,8 +5,8 @@ SmartParts is a plugin for InvenTree in Python. How to start a local InvenTree a
 ```mermaid
 flowchart TD
     A[Import dialog] --> S
-    B[SmartParts page] --> S
-    C[BOM and batch in the worker] --> S
+    B[Scan menu] --> S
+    C[BOM and new parts in the worker] --> S
     D[REST API and MCP] --> S
     S[part_search: ask all distributors, merge, find the category] --> P[part_creator: check for duplicates, write]
     P --> I[(InvenTree)]
@@ -33,6 +33,8 @@ Every way in uses the same services, so that all of them find and create the sam
 | `services/order_check.py`, `direct_suppliers.py` | Supplier parts |
 | `services/value_check.py` | Finds values without a unit |
 | `services/mapping_store.py` | Lists that SmartParts learns |
+| `services/mapping_lists.py` | The same lists for the Admin Center, one entry at a time |
+| `services/status.py` | What is missing for SmartParts to work completely |
 | `services/activity_logger.py` | Recent Activity |
 | `batch/jobs.py` | Long work in the background worker |
 | `static/`, `templates/` | Tabs, scanner and pages |

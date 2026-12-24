@@ -169,6 +169,17 @@ class ImportTest(McpTestCase):
         self.assertEqual(self.import_part(update_existing=True)["action"], "updated")
         self.assertEqual(Part.objects.count(), 1)
 
+    def test_the_same_mpn_from_another_manufacturer(self):
+        other = add_part("LM358", "LM358", "Diodes")
+        shown = self.call("find_part", mpn="LM358")["existing_part"]
+        self.assertEqual(
+            (shown["id"], shown["manufacturer"], shown["other_manufacturer"]),
+            (other.pk, "Diodes", True),
+        )
+        answer = self.import_part(update_existing=True)
+        self.assertEqual((answer["action"], answer["part"]), ("skipped", other.pk))
+        self.assertEqual(self.import_part(separate_part=True)["action"], "created")
+
     def test_the_code_is_only_for_what_was_shown(self):
         other = PartCategory.objects.create(name="Other")
         user = self.other_user("part.add", "part.view")

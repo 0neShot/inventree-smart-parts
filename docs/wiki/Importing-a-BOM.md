@@ -12,7 +12,7 @@ SmartParts reads the BOM of a board, creates the parts that are missing, and han
 
 1. Open the assembly and choose the tab **Import BOM**. Choose the file.
 2. **Check the columns.** SmartParts shows which column it uses for what. Choose another one if that is wrong.
-3. **Check the lines.** Those under **Please check** need a look, and each says why. Press **Change** to correct the MPN or the manufacturer.
+3. **Check the lines.** Those under **Please check** need a look, and each says why. Press **Change** to correct the MPN or the manufacturer. If the part with this MPN is from another manufacturer than in the file, press **Create as a separate part**, or keep the one that exists.
 4. **Create the missing parts.** They come from the distributors, with everything as in [Creating Parts](Creating-Parts). You can close the page, the import goes on.
 5. **Open the import.** InvenTree's importer shows the prepared rows. Check and import them there.
 

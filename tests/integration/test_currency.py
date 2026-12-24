@@ -20,7 +20,7 @@ class CurrencyTest(SmartPartsTestCase):
         plugin.set_setting("DIGIKEY_ENABLED", True)
 
         searches = {
-            "dashboard": lambda: search_sources(plugin, "LM358"),
+            "search": lambda: search_sources(plugin, "LM358"),
             "batch": lambda: _process_single_row({"mpn": "LM358"}, 1, plugin),
         }
         for name, search in searches.items():

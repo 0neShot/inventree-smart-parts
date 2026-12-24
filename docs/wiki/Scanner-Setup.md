@@ -4,7 +4,7 @@ SmartParts works with any 2D scanner that types like a keyboard, by USB or Bluet
 
 ## Test it
 
-1. Open the SmartParts page, then **API Settings**, and go to **Scanner Diagnostic Tool**.
+1. Open the SmartParts page, then **Status and Tests**, and go to **Scanner Diagnostic Tool**.
 2. Click into the field and scan the label of a bag.
 3. The table shows what was read. Compare MPN and quantity with the label.
 
@@ -66,17 +66,16 @@ A scanner set to German on a German Mac sends some wrong characters. SmartParts 
 
 ## What happens after a scan
 
-You can scan on every page of InvenTree. You do not have to click into a field first.
+You can scan on every page of InvenTree and on the SmartParts page. You do not have to click into a field first.
 
 | You scan | What happens |
 | :--- | :--- |
 | a code of InvenTree, such as a location or a stock item | its page opens |
 | a bag that is booked already | its stock item opens |
-| any other bag | a menu shows what can be done with it |
+| a bag with a part that is in InvenTree | a menu: receive it on an open order, add it to existing stock, or book it as new stock |
+| a bag with a new part | a menu: create the part, and book the bag if you want |
 
-The menu can receive the bag on an open order, add it to existing stock, book it as new stock, or create the part first. Each choice has a QR code: scan it or click it, both do the same. Nothing is booked before that.
-
-If the label has no MPN, the menu asks for it and keeps the quantity and the batch.
+Every choice has a QR code. Scanning it does the same as a click. Nothing is booked before. If the label has no MPN, SmartParts asks for it and keeps the quantity and the batch.
 
 ## Move, add, remove and count stock
 

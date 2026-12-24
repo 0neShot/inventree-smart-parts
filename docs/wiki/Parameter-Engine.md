@@ -10,13 +10,13 @@ A part only gets the parameters that its **category** asks for:
 2. Add them to a category. Categories below it get them too.
 3. Every part that is created in this category gets their values.
 
-If a category has no templates, its parts get no parameters. What was left out is shown in the editor and in the answers of the API.
+If a category has no templates, its parts get no parameters. What was left out is in the answers of the API.
 
 To get everything that the distributors have, turn off `LIMIT_PARAMETERS_TO_CATEGORY`. Most parts then have dozens of parameters.
 
 ## Names
 
-"Voltage - Rated" and "Rated Voltage" are the same. SmartParts knows about 500 names of common parameters. Others appear in the **Parameter Dashboard** on the SmartParts page. There you can
+"Voltage - Rated" and "Rated Voltage" are the same. SmartParts knows about 500 names of common parameters. Others appear under **Unknown parameters** in the [lists of the plugin](Configuration#lists-that-smartparts-learns). There an administrator can
 
 * **map** a name to one of your templates, or
 * **ignore** it, and it is never imported again.

@@ -45,9 +45,9 @@ def preview(plugin, mpn: str, manufacturer: str = "", category=None) -> dict:
 
     duplicate = check_duplicate(merged.mpn, merged.manufacturer)
     existing = Part.objects.filter(pk=duplicate.existing_part_id).first()
-    found_category = _category(
-        plugin, merged, category or (existing.category if existing else None)
-    )
+    if not category and existing and not duplicate.other_manufacturer:
+        category = existing.category
+    found_category = _category(plugin, merged, category)
     kept, dropped = choose_parameters(
         plugin,
         [{"name": p.name, "value": p.value, "unit": p.unit} for p in merged.parameters],
@@ -66,6 +66,8 @@ def preview(plugin, mpn: str, manufacturer: str = "", category=None) -> dict:
                 "id": existing.pk,
                 "name": existing.name,
                 "mpn": duplicate.existing_mpn,
+                "manufacturer": duplicate.existing_manufacturer,
+                "other_manufacturer": duplicate.other_manufacturer,
                 "match": duplicate.match_type,
             }
             if existing

@@ -64,6 +64,8 @@ async def smartparts_find_part(
     - found is false: no exact match. Show the candidates to the user, and call this
       again with the mpn and manufacturer of the chosen one. Do not pick one yourself.
     - existing_part: the part is already in InvenTree. Do not import it again.
+      But with other_manufacturer true it is a different part that has the same MPN.
+      Ask the user whether to create a separate part, see smartparts_import_part.
     - category.certain is false: there is no code yet. Choose one of
       category.candidates, or find one with list_categories, ask the user if in
       doubt, and call this again with category_id.
@@ -91,6 +93,7 @@ async def smartparts_import_part(
     category_id: int,
     code: str,
     update_existing: bool = False,
+    separate_part: bool = False,
 ) -> dict:
     """Create a part in InvenTree with manufacturer, suppliers, prices and parameters.
 
@@ -104,6 +107,8 @@ async def smartparts_import_part(
         category_id: category.id from smartparts_find_part.
         code: code from smartparts_find_part.
         update_existing: add what an existing part lacks. Its values are kept.
+        separate_part: create the part although another manufacturer's part has the
+            same MPN. Only after the user has explicitly agreed to that.
     """
     from .part_api import PartImport
 
@@ -113,6 +118,7 @@ async def smartparts_import_part(
         "category": category_id,
         "code": code,
         "update_existing": update_existing,
+        "separate_part": separate_part,
     }
     return await _call("Part import", PartImport, "POST", "part-import/", data)
 
@@ -327,6 +333,9 @@ async def smartparts_read_bom(
     - rows with clear false are never written. Either the MPN is in doubt, several
       parts have it, there is none, or the part is from other_manufacturer. Ask the
       user and correct the line with edits. Do not guess.
+    - other_manufacturer: the part with this MPN is from another manufacturer than in
+      the file, so it is a different one. If the user explicitly agrees to a separate
+      part, add "separate_part": "yes" to the edits of the line.
     - status "missing": smartparts_create_bom_parts creates these parts.
     - in_bom: "" is new, "same" is there already, "changed" is different in the BOM.
     - not_in_file: parts of the BOM that the file does not have. Nothing removes them.
@@ -458,7 +467,68 @@ async def smartparts_correct_category(
     )
 
 
+async def smartparts_get_mapping_list(list_name: str) -> dict:
+    """Show one of the lists that SmartParts uses to translate distributor data.
+
+    Only for administrators. Changes nothing. The lists:
+    - categories: category of a distributor, and the one in InvenTree it belongs to.
+      missing: that category does not exist any more, so the entry needs a new one.
+    - synonyms: words that distributors use for a category, and the user's word.
+    - parameters: what distributors call a parameter, and its name in InvenTree.
+      ignored: it is never imported.
+    - unknown_parameters: sent by distributors, but in no list yet, with how often.
+    category_choices and parameter_choices are what an entry can be set to.
+
+    Args:
+        list_name: categories, synonyms, parameters or unknown_parameters.
+    """
+    from .lists_api import MappingLists
+
+    return await _call(
+        "Mapping list", MappingLists, "GET", "mapping-lists/", {"list": list_name}
+    )
+
+
+async def smartparts_change_mapping_list(
+    list_name: str,
+    name: str,
+    value: str = "",
+    ignored: bool = False,
+    remove: bool = False,
+) -> dict:
+    """Add, change or remove one entry of smartparts_get_mapping_list.
+
+    Only for administrators. Affects every later import, so only after the user has
+    agreed. Existing parts stay as they are; smartparts_correct_category also moves
+    parts. Returns the entry as it is now, null after it was removed.
+
+    Args:
+        list_name: categories, synonyms or parameters. To sort out an unknown
+            parameter, add it to parameters.
+        name: what the distributor calls it. An entry with this name is replaced.
+        value: what it is in InvenTree. A category needs its full path, exactly as in
+            category_choices.
+        ignored: never import this parameter. Only for parameters, without a value.
+        remove: remove the entry.
+    """
+    from .lists_api import MappingLists
+
+    data = {
+        "list": list_name,
+        "name": name,
+        "value": value,
+        "ignored": ignored,
+        "remove": remove,
+    }
+    answer = await _call(
+        "Mapping list change", MappingLists, "POST", "mapping-lists/", data
+    )
+    entries = [entry for entry in answer[list_name] if entry["name"] == name.strip()]
+    return {"entry": entries[0] if entries else None}
+
+
 READING = (
+    smartparts_get_mapping_list,
     smartparts_check_categories,
     smartparts_read_bom,
     smartparts_get_job,
@@ -470,6 +540,7 @@ READING = (
     smartparts_get_value_check,
 )
 WRITING = (
+    smartparts_change_mapping_list,
     smartparts_correct_category,
     smartparts_create_bom_parts,
     smartparts_write_bom,

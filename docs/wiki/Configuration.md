@@ -1,12 +1,12 @@
 # Configuration
 
-The settings are in InvenTree's **Admin Center** under **Plugins**, **SmartParts**. Only the lists that grow are on the pages of SmartParts itself, see [below](#lists-that-smartparts-learns).
+The settings are in InvenTree's **Admin Center** under **Plugins**, **SmartParts**. The [lists that SmartParts learns](#lists-that-smartparts-learns) have a page of their own there. Only administrators can open both.
 
 Start with the keys of your distributors. The other settings have useful defaults.
 
 ## Distributors
 
-A distributor is searched if it is enabled and has its keys. **API Settings** on the SmartParts page shows the state and has a **Test** button for each.
+A distributor is searched if it is enabled and has its keys. **Status and Tests** on the SmartParts page shows the state and has a **Test** button for each. Every user can open it.
 
 | Distributor | Settings | Where to get the keys |
 | :--- | :--- | :--- |
@@ -22,7 +22,7 @@ Each has a switch as well: `MOUSER_ENABLED`, `DIGIKEY_ENABLED` and `LCSC_ENABLED
 
 ### How many requests are left
 
-The SmartParts page and **API Settings** show it for each distributor. Recent Activity has a warning when less than a tenth is left, and when the limit is reached.
+The SmartParts page and **Status and Tests** show it for each distributor. Recent Activity has a warning when less than a tenth is left, and when the limit is reached.
 
 | Setting | Default | Where the number of requests comes from |
 | :--- | :--- | :--- |
@@ -51,7 +51,7 @@ If the distributor's limit is reached, searches go on with the other distributor
 
 | Setting | Default | Meaning |
 | :--- | :--- | :--- |
-| `DUPLICATE_ACTION` | `ask` | What a batch or a program does with a part that exists: `update` adds what is missing, `skip` and `ask` leave it alone. On the SmartParts page you always decide yourself. |
+| `DUPLICATE_ACTION` | `ask` | What the BOM import or a program does with a part that exists: `update` adds what is missing, `skip` and `ask` leave it alone. |
 | `COMPLETE_NEW_PARTS` | off | Completes parts that were created without SmartParts, see [Creating Parts](Creating-Parts#from-a-file). |
 | `AUTO_CREATE_MANUFACTURERS` | on | Creates the manufacturer if it is missing. |
 | `AUTO_CREATE_SUPPLIERS` | on | Creates the distributor if it is missing. |
@@ -66,12 +66,17 @@ If the distributor's limit is reached, searches go on with the other distributor
 
 ## Lists that SmartParts learns
 
-| List | Where |
+They are in the **Admin Center** on the page **SmartParts**, at the bottom left under "Plugin Provided". At the top, it says what is missing for SmartParts to work completely.
+
+| List | What it is for |
 | :--- | :--- |
-| Learned categories: which category of a distributor belongs to which one of yours | **API Settings** on the SmartParts page |
-| Synonyms: words of a distributor and yours, for example `Ferrite` and `Bead` | **API Settings**, "Advanced: Category Synonym Engine" |
-| Parameters: names of a distributor and yours, and those to ignore | **Parameter Dashboard** on the SmartParts page |
+| Unknown parameters | Names that distributors sent and SmartParts does not know. Choose one of your parameters or ignore them. |
+| Learned categories | Which category of a distributor belongs to which one of yours. They are grouped by your categories. Entries whose category does not exist any more come first. |
+| Synonyms for categories | Words of a distributor and yours, for example `Bead` and `Ferrite`. |
+| Names of parameters | Names of a distributor and yours, and those to ignore. |
+
+Each entry is saved on its own. Recent Activity shows who changed it.
 
 ## Roles
 
-SmartParts checks the same roles as InvenTree. Creating a part needs "part add", changing one "part change", and booking stock "stock add". Only administrators can clear the log.
+SmartParts checks the same roles as InvenTree. Creating a part needs "part add", changing one "part change", and booking stock "stock add". Only administrators ("staff" in InvenTree) can clear the log and change the lists above. SmartParts still learns from every user who corrects a category.

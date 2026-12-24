@@ -87,39 +87,6 @@ class ParameterTest(SmartPartsTestCase):
         self.assertEqual(parameter(part, "Voltage").data, "5")
         self.assertEqual(parameter(part, "Channels").data, "2")
 
-    def test_editor_saves_what_the_user_reviewed(self):
-        part = add_part("LM358", "LM358")
-        set_parameter(part, "Voltage", "V", "5")
-        set_parameter(part, "Current", "A", "0.02")
-        set_parameter(part, "Tolerance", "%", "±1%")
-        self.user.is_superuser = True
-        self.user.save()
-
-        shown = self.client.get(f"{URL}api/part/{part.pk}/").json()["parameters"]
-        self.assertIn({"name": "Current", "value": "20", "unit": "mA"}, shown)
-        self.assertIn({"name": "Tolerance", "value": "±1%", "unit": ""}, shown)
-
-        for row in shown:
-            if row["name"] == "Voltage":
-                row["value"] = "32"
-        response = self.client.post(
-            f"{URL}create/",
-            json.dumps(
-                {
-                    "mpn": "LM358",
-                    "update_existing": True,
-                    "existing_part_id": part.pk,
-                    "parameters": shown,
-                }
-            ),
-            content_type="application/json",
-        )
-
-        self.assertTrue(response.json()["success"], response.content)
-        self.assertEqual(parameter(part, "Voltage").data, "32")
-        # The same quantity is not written again in another form
-        self.assertEqual(parameter(part, "Current").data, "0.02")
-
 
 class DuplicateTest(SmartPartsTestCase):
     def test_what_is_a_duplicate(self):
