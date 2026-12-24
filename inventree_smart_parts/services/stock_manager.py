@@ -192,50 +192,6 @@ def default_label_template(configured: int = 0) -> int:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-#  Stock location tree
-# ─────────────────────────────────────────────────────────────────────────────
-
-
-def get_stock_locations() -> list:
-    """
-    Return the full StockLocation tree as a flat list of dicts for a
-    <select> dropdown, showing indented names.
-
-    Uses InvenTree's MPTT tree ordering so the list is already depth-first.
-    """
-    try:
-        from stock.models import StockLocation
-
-        result = []
-        # order_by('tree_id', 'lft') gives correct MPTT pre-order traversal
-        try:
-            qs = StockLocation.objects.all().order_by("tree_id", "lft")
-        except Exception:
-            qs = StockLocation.objects.all().order_by("name")
-
-        for loc in qs:
-            # Calculate depth: count ancestors by checking level attribute (MPTT)
-            depth = getattr(loc, "level", 0)
-            indent = "\u00a0\u00a0" * depth + ("\u2514\u2500 " if depth else "")
-            path = loc.pathstring if hasattr(loc, "pathstring") else loc.name
-            description = getattr(loc, "description", "") or ""
-            result.append(
-                {
-                    "id": loc.pk,
-                    "name": indent + loc.name,
-                    "path": path,
-                    "description": description,
-                }
-            )
-
-        return result
-
-    except Exception as e:
-        logger.error(f"get_stock_locations failed: {e}", exc_info=True)
-        return []
-
-
-# ─────────────────────────────────────────────────────────────────────────────
 #  Label printing
 # ─────────────────────────────────────────────────────────────────────────────
 

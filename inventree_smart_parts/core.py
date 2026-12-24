@@ -313,21 +313,10 @@ class SmartPartsPlugin(
     STATIC_URL_BASE = "/static/plugins/smartparts/inventree_smart_parts/ui"
 
     def get_ui_panels(self, request, context, **kwargs):
-        """Add Smart Parts panels to Part detail and Category pages."""
+        """Add panels to the pages of assemblies and manufacturers."""
         from users.permissions import check_user_role
 
         panels = []
-
-        # Panel on Part detail pages – quick MPN search & supplier data
-        if context.get("target_model") in ("part", "partcategory"):
-            panels.append(
-                {
-                    "key": "smartparts-panel",
-                    "title": "Smart Parts",
-                    "icon": "ti:cpu",
-                    "source": f"{self.STATIC_URL_BASE}/smartparts_panel.js:renderSmartPartsPanel",
-                }
-            )
 
         if context.get("target_model") == "part" and self._is_assembly(
             context.get("target_id")
@@ -383,17 +372,17 @@ class SmartPartsPlugin(
             return False
 
     def get_ui_dashboard_items(self, request, context, **kwargs):
-        """Add Smart Parts quick-access widget to the dashboard."""
+        """Add a widget with links to the pages of the plugin."""
         return [
             {
                 "key": "smartparts-dashboard-widget",
                 "title": "Smart Parts",
-                "description": "Quick MPN search across Mouser, DigiKey, LCSC, Farnell & TME",
+                "description": "Links to the status of the distributors, the activity log and PureScan",
                 "icon": "ti:cpu",
                 "source": f"{self.STATIC_URL_BASE}/smartparts_dashboard.js:renderSmartPartsDashboard",
                 "options": {
                     "width": 4,
-                    "height": 3,
+                    "height": 2,
                 },
             },
         ]
@@ -433,9 +422,9 @@ class SmartPartsPlugin(
         else:
             direct_suppliers.complete_new(kwargs.get("id"))
 
-    # ── Batch Import ─────────────────────────────────────────────────
+    # ── Background jobs ──────────────────────────────────────────────────────────────────────────────────────────────
     def run_batch_step(self, job_id):
-        """Continue a batch import. Runs in the worker."""
+        """Continue to create parts. Runs in the worker."""
         from .batch import jobs
 
         jobs.run_step(self, job_id)
@@ -585,19 +574,8 @@ class SmartPartsPlugin(
         return [
             # Dashboard / Home
             path("", views.dashboard, name="dashboard"),
-            # Single MPN Search
-            path("search/", views.search, name="search"),
-            path("api/search/", views.api_search, name="api-search"),
-            # Part Creation
-            path("create/", views.create_part, name="create-part"),
-            # Part data fetch (for Live-Editor comparison)
-            path("api/part/<int:part_id>/", views.api_get_part, name="api-get-part"),
-            # Batch Import
-            path("batch/", views.batch_import, name="batch-import"),
-            path("batch/upload/", views.batch_upload, name="batch-upload"),
-            path("batch/jobs/", views.batch_jobs, name="batch-jobs"),
+            # Parts that are created in the background
             path("batch/status/<str:job_id>/", views.batch_status, name="batch-status"),
-            path("batch/report/<str:job_id>/", views.batch_report, name="batch-report"),
             # Settings & Admin
             path("settings/", views.plugin_settings, name="settings"),
             path("parameters/", views.parameter_dashboard, name="parameter-dashboard"),
@@ -629,19 +607,6 @@ class SmartPartsPlugin(
                 views.api_canonical_parameters,
                 name="api-canonical-parameters",
             ),
-            # Stock & Label APIs
-            path(
-                "api/stock/locations/",
-                views.api_stock_locations,
-                name="api-stock-locations",
-            ),
-            path(
-                "api/label/templates/",
-                views.api_label_templates,
-                name="api-label-templates",
-            ),
-            path("api/stock/create/", views.api_create_stock, name="api-create-stock"),
-            path("api/label/print/", views.api_print_label, name="api-print-label"),
             # PureScan – Zero-Click Warehouse Terminal
             path("purescan/", views.purescan, name="purescan"),
             path(

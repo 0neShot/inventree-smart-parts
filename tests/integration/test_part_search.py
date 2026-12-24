@@ -1,4 +1,4 @@
-"""Dashboard, API, batch and connection test ask the distributors in the same way."""
+"""API, background jobs and connection test ask the distributors in the same way."""
 
 from unittest.mock import DEFAULT, patch
 
@@ -44,6 +44,11 @@ class SearchTestCase(CreateTestCase):
         self.answer(source, parts[0])
         self.clients[CLIENTS[source]].return_value.search.return_value = list(parts)
 
+    def find(self, mpn, **body):
+        """Search without creating anything, and return the whole answer."""
+        body = {"mpn": mpn, "full_response": True, **body}
+        return self.post("api/v1/import/", body).json()
+
     def run_batch(self, mpn="LM358", **row):
         from inventree_smart_parts.batch.importer import _process_single_row
 
@@ -52,7 +57,7 @@ class SearchTestCase(CreateTestCase):
 
 class PartSearchTest(SearchTestCase):
     def test_every_source_is_asked_everywhere(self):
-        for path in ("api/search/", "api/v1/import/", "api/v1/raw-lookup/"):
+        for path in ("api/v1/import/", "api/v1/raw-lookup/"):
             with self.subTest(path):
                 sources = self.post(path, {"mpn": "LM358", "full_response": True})
                 self.assertEqual(
@@ -68,7 +73,7 @@ class PartSearchTest(SearchTestCase):
 
     def test_disabled_source(self):
         self.plugin.set_setting("TME_ENABLED", False)
-        sources = self.post("api/search/", {"mpn": "LM358"}).json()["sources"]
+        sources = self.find("LM358")["sources"]
         self.assertNotIn("tme", sources)
         sources = self.post("api/v1/raw-lookup/", {"mpn": "LM358"}).json()["sources"]
         self.assertEqual(sources["tme"], {"error": "disabled"})
@@ -86,7 +91,7 @@ class PartSearchTest(SearchTestCase):
             "mouser", ValueError("403 for https://example.com/?apiKey=secret-key")
         )
 
-        answer = self.post("api/search/", {"mpn": "LM358"}).json()
+        answer = self.find("LM358")
         self.assertEqual(
             answer["sources"]["mouser"]["error"],
             "403 for https://example.com/?apiKey=***",
@@ -135,8 +140,8 @@ class SimilarPartsTest(SearchTestCase):
             offer("lcsc", "S29GL256P90TFCR10", "Other"),
         )
 
-    def test_dashboard_offers_the_similar_parts(self):
-        answer = self.post("api/search/", {"mpn": "TFCR"}).json()
+    def test_the_answer_offers_the_similar_parts(self):
+        answer = self.find("TFCR")
 
         self.assertIsNone(answer["merged"])
         self.assertEqual(
@@ -160,13 +165,13 @@ class SimilarPartsTest(SearchTestCase):
         self.clients["LCSCClient"].return_value.search.return_value = []
         self.similar("mouser", offer("mouser", "S29GL256P90TFCR10"))
 
-        answer = self.post("api/search/", {"mpn": "TFCR"}).json()
+        answer = self.find("TFCR")
         self.assertIsNone(answer["merged"])
         self.assertEqual(len(answer["candidates"]), 1)
 
     def test_choice_is_the_part_of_the_manufacturer(self):
         choice = {"mpn": "S29GL256P90TFCR10", "manufacturer": "Other"}
-        answer = self.post("api/search/", choice).json()
+        answer = self.find(**choice)
 
         self.assertEqual(answer["merged"]["manufacturer"], "Other")
         self.assertEqual(answer["candidates"], [])
@@ -174,7 +179,7 @@ class SimilarPartsTest(SearchTestCase):
 
     def test_choice_has_all_distributors(self):
         choice = {"mpn": "S29GL256P90TFCR10", "manufacturer": "Infineon"}
-        merged = self.post("api/search/", choice).json()["merged"]
+        merged = self.find(**choice)["merged"]
 
         self.assertEqual(
             {item["supplier_name"] for item in merged["supplier_data"]},
@@ -184,7 +189,7 @@ class SimilarPartsTest(SearchTestCase):
     def test_exact_match_is_taken(self):
         for number in ("s29gl256p90tfcr10 ", "mouser-S29GL256P90TFCR10"):
             with self.subTest(number):
-                answer = self.post("api/search/", {"mpn": number}).json()
+                answer = self.find(number)
                 self.assertEqual(answer["merged"]["mpn"], "S29GL256P90TFCR10")
                 self.assertEqual(answer["candidates"], [])
 
@@ -204,7 +209,7 @@ class SimilarPartsTest(SearchTestCase):
     def test_failed_source_is_named_and_not_asked_again(self):
         self.answer("tme", ValueError("Wrong token"))
 
-        answer = self.post("api/search/", {"mpn": "TFCR"}).json()
+        answer = self.find("TFCR")
         self.assertEqual(answer["sources"]["tme"], {"error": "Wrong token"})
         self.assertEqual(len(answer["candidates"]), 3)
         self.clients["TMEClient"].return_value.search.assert_not_called()
@@ -223,7 +228,7 @@ class SameMpnTest(SearchTestCase):
         )
 
     def test_parts_of_two_manufacturers_are_not_merged(self):
-        answer = self.post("api/search/", {"mpn": "1N4148"}).json()
+        answer = self.find("1N4148")
 
         self.assertIsNone(answer["merged"])
         self.assertEqual(
@@ -235,17 +240,17 @@ class SameMpnTest(SearchTestCase):
         )
 
     def test_the_order_number_of_one_distributor_is_enough(self):
-        answer = self.post("api/search/", {"mpn": "mouser-1N4148"}).json()
+        answer = self.find("mouser-1N4148")
         self.assertIsNone(answer["merged"])
         self.answer("digikey", None)
-        answer = self.post("api/search/", {"mpn": "mouser-1N4148"}).json()
+        answer = self.find("mouser-1N4148")
         self.assertEqual(answer["merged"]["manufacturer"], "onsemi")
 
     def test_other_spellings_are_the_same_manufacturer(self):
         for name in ("ON Semiconductor", "ONSEMI / FAIRCHILD", ""):
             with self.subTest(name):
                 self.similar("digikey", offer("digikey", "1N4148", name))
-                answer = self.post("api/search/", {"mpn": "1N4148"}).json()
+                answer = self.find("1N4148")
                 self.assertEqual(len(answer["merged"]["supplier_data"]), 2)
 
     def test_batch_names_the_manufacturers(self):

@@ -242,7 +242,7 @@ class SupplierImportMixin(SupplierMixin):
             for parameter in data.parameters
             if not part_creator.is_useless_value(parameter.value)
         ]
-        # The same assignment as in the dashboard: "Package Type" is "Package"
+        # The same assignment as everywhere: "Package Type" is "Package"
         wanted = get_resolved_category_templates(category_id) if category_id else {}
         fitting = {
             item["position"]: wanted[item["name"]].template

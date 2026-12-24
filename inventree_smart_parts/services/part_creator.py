@@ -84,7 +84,6 @@ def create_part_from_data(
     category_id: Optional[int] = None,
     update_existing: bool = False,
     existing_part_id: Optional[int] = None,
-    overwrite_parameters: bool = False,
     user=None,
 ) -> CreationResult:
     """
@@ -101,8 +100,6 @@ def create_part_from_data(
         update_existing: Update the part if it exists already
         existing_part_id: The part to update, if it is known. Otherwise the part
             with the same MPN is updated.
-        overwrite_parameters: Replace parameter values the part already has. Only
-            for values a user has reviewed, as in the dashboard editor.
         user: Who imports the part, recorded on everything that is created
 
     A part that exists already is never created again. Without update_existing the
@@ -251,7 +248,6 @@ def create_part_from_data(
                     part,
                     part_data.parameters,
                     category_id=category_id,
-                    overwrite=overwrite_parameters,
                     user=user,
                 )
                 result.dropped_parameters = dropped
@@ -768,7 +764,6 @@ def _create_parameters(
     part,
     parameters: List[Any],
     category_id: Optional[int] = None,
-    overwrite: bool = False,
     user=None,
 ) -> List[Dict]:
     """Create Parameter entries for the Part.
@@ -783,7 +778,7 @@ def _create_parameters(
     solely by this rule are collected in the returned audit list.
 
     Parameters that already exist on the part are never deleted. Their values
-    are kept as well, unless they are empty or ``overwrite`` is set.
+    are kept as well, unless they are empty.
 
     Returns:
         List of dropped-parameter audit dicts
@@ -808,7 +803,6 @@ def _create_parameters(
         is_parameter_ignored,
         load_learned_parameters,
         normalize_parameter,
-        is_stored,
         parameter_text,
     )
 
@@ -912,10 +906,7 @@ def _create_parameters(
             ).first()
             # InvenTree adds the parameters of the category without a value
             if existing and existing.data.strip():
-                if not overwrite or is_stored(
-                    existing.data, template.units, value, unit
-                ):
-                    continue
+                continue
 
             parameter = existing or Parameter(
                 model_type=part_type, model_id=part.pk, template=template
