@@ -20,6 +20,8 @@ For the parts of a board, see [Importing a BOM](Importing-a-BOM).
 
 With **All distributors**, the part gets a supplier part for each distributor that has it. To add a distributor to an existing part, open the dialog from the supplier tab of that part.
 
+The same MPN from another manufacturer is a different part. If InvenTree has one, the hit names it, and you are asked before a separate part is created. The SmartParts page and the BOM import ask as well. A list of MPNs from a file leaves such a part out and says so in the report. A part without a manufacturer could be the same one, so enter its manufacturer first.
+
 If the category is not certain, the hit names the ones that fit equally well, and the field stays empty.
 
 ## With the editor
