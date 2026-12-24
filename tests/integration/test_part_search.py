@@ -5,6 +5,7 @@ from unittest.mock import DEFAULT, patch
 from part.models import Part
 
 from inventree_smart_parts.api_clients.base import PartData
+from inventree_smart_parts.batch import jobs
 
 from .test_create import CreateTestCase
 from .test_import import found
@@ -43,10 +44,10 @@ class SearchTestCase(CreateTestCase):
         self.answer(source, parts[0])
         self.clients[CLIENTS[source]].return_value.search.return_value = list(parts)
 
-    def run_batch(self, mpn="LM358"):
+    def run_batch(self, mpn="LM358", **row):
         from inventree_smart_parts.batch.importer import _process_single_row
 
-        return _process_single_row({"mpn": mpn}, 1, self.plugin)
+        return _process_single_row({"mpn": mpn, **row}, 1, self.plugin)
 
 
 class PartSearchTest(SearchTestCase):
@@ -207,3 +208,81 @@ class SimilarPartsTest(SearchTestCase):
         self.assertEqual(answer["sources"]["tme"], {"error": "Wrong token"})
         self.assertEqual(len(answer["candidates"]), 3)
         self.clients["TMEClient"].return_value.search.assert_not_called()
+
+
+class SameMpnTest(SearchTestCase):
+    """Different manufacturers use the same MPN, such as 1N4148 (#83)."""
+
+    def setUp(self):
+        super().setUp()
+        self.similar("mouser", offer("mouser", "1N4148", "onsemi"))
+        self.similar(
+            "digikey",
+            offer("digikey", "1N4148", "Vishay Semiconductors"),
+            offer("digikey", "1N4148", "onsemi / Fairchild"),
+        )
+
+    def test_parts_of_two_manufacturers_are_not_merged(self):
+        answer = self.post("api/search/", {"mpn": "1N4148"}).json()
+
+        self.assertIsNone(answer["merged"])
+        self.assertEqual(
+            [
+                (part["manufacturer"], len(part["offers"]))
+                for part in answer["candidates"]
+            ],
+            [("onsemi", 2), ("Vishay Semiconductors", 1)],
+        )
+
+    def test_the_order_number_of_one_distributor_is_enough(self):
+        answer = self.post("api/search/", {"mpn": "mouser-1N4148"}).json()
+        self.assertIsNone(answer["merged"])
+        self.answer("digikey", None)
+        answer = self.post("api/search/", {"mpn": "mouser-1N4148"}).json()
+        self.assertEqual(answer["merged"]["manufacturer"], "onsemi")
+
+    def test_other_spellings_are_the_same_manufacturer(self):
+        for name in ("ON Semiconductor", "ONSEMI / FAIRCHILD", ""):
+            with self.subTest(name):
+                self.similar("digikey", offer("digikey", "1N4148", name))
+                answer = self.post("api/search/", {"mpn": "1N4148"}).json()
+                self.assertEqual(len(answer["merged"]["supplier_data"]), 2)
+
+    def test_batch_names_the_manufacturers(self):
+        row = self.run_batch("1N4148")
+
+        self.assertEqual(row.status, "error")
+        self.assertIn("onsemi, Vishay Semiconductors", row.error)
+        self.assertFalse(Part.objects.exists())
+
+    def test_batch_uses_the_manufacturer_of_the_file(self):
+        row = self.run_batch("1N4148", manufacturer="Vishay")
+
+        self.assertEqual((row.status, row.action), ("success", "created"))
+        part = Part.objects.get()
+        self.assertEqual(
+            [item.SKU for item in part.supplier_parts.all()], ["digikey-1N4148"]
+        )
+        self.assertEqual(
+            part.manufacturer_parts.get().manufacturer.name, "Vishay Semiconductors"
+        )
+
+    def test_batch_does_not_take_the_part_of_another_manufacturer(self):
+        row = self.run_batch("1N4148", manufacturer="Diotec")
+
+        self.assertEqual(row.status, "error")
+        self.assertIn("Diotec", row.error)
+        self.assertIn("onsemi, Vishay Semiconductors", row.error)
+
+    def test_a_batch_searches_each_row_once(self):
+        for source in CLIENTS:
+            self.plugin.set_setting(f"{source.upper()}_ENABLED", source == "digikey")
+        client = self.clients["DigiKeyClient"].return_value
+        client.reset_mock()
+
+        job_id = jobs.start([{"mpn": "1N4148", "manufacturer": "Vishay"}], self.user)
+        self.run_worker()
+
+        self.assertEqual(self.job(job_id)["created"], 1)
+        client.search.assert_called_once_with("1N4148")
+        client.search_by_mpn.assert_not_called()

@@ -15,6 +15,28 @@ from .data_merger import split_by_part
 # Searches per part, if it has several manufacturer parts
 MAX_MPNS = 3
 
+# Manufacturers that were taken over. Distributors use both names for one part.
+NEW_NAMES = {
+    "altera": "intel",
+    "atmel": "microchip",
+    "cypress": "infineon",
+    "dale": "vishay",
+    "fairchild": "onsemi",
+    "freescale": "nxp",
+    "intersil": "renesas",
+    "linear": "analog",
+    "maxim": "analog",
+    "micrel": "microchip",
+    "microsemi": "microchip",
+    "on": "onsemi",
+    "phycomp": "yageo",
+    "siliconix": "vishay",
+    "spansion": "infineon",
+}
+
+# First words that say nothing about the company
+PLACES = "american china general guangdong hong japan jiangsu shanghai shenzhen taiwan"
+
 
 def check(assembly) -> dict:
     """List the parts of the BOM and its sub-assemblies that cannot be ordered."""
@@ -101,6 +123,13 @@ def same_manufacturer(name: str, other_name: str) -> bool:
         direct_suppliers.name_words(name),
         direct_suppliers.name_words(other_name),
     )
+    if words and other_words:
+        # "Vishay / Dale" and "Vishay Semiconductor Diodes Division"
+        first, other_first = (
+            NEW_NAMES.get(item[0], item[0]) for item in (words, other_words)
+        )
+        if first == other_first and len(first) > 2 and first not in PLACES.split():
+            return True
     short, long = sorted(("".join(words), "".join(other_words)), key=len)
     initials = {"".join(word[0] for word in item) for item in (words, other_words)}
     return len(short) > 1 and (long.startswith(short) or short in initials)

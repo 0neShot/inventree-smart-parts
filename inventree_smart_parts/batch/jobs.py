@@ -15,7 +15,6 @@ minutes, and the job goes on with the row it was at.
 
 import logging
 import time
-from contextlib import nullcontext
 from dataclasses import asdict
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
@@ -26,6 +25,7 @@ from django.utils import timezone
 
 from ..services.activity_logger import log_activity
 from ..services.assembly_builder import BomItemSpec, create_assembly_with_bom
+from ..services.creator import acting_as
 from . import importer
 
 logger = logging.getLogger("inventree_smart_parts.batch")
@@ -140,7 +140,7 @@ def run_step(plugin, job_id: int) -> None:
     if not job:
         return
 
-    with _acting_as(job.user):
+    with acting_as(job.user):
         rows_left = job.progress < job.total
         if rows_left and not _import_rows(plugin, job):
             return
@@ -386,15 +386,6 @@ def _status(job) -> str:
     if job.progress or _is_busy(job):
         return "running"
     return "pending"
-
-
-def _acting_as(user):
-    """Name the user in InvenTree's audit log, which exists since 1.7."""
-    try:
-        from auditlog.context import set_actor
-    except ImportError:
-        return nullcontext()
-    return set_actor(user)
 
 
 def _log(level, message, details, user) -> None:

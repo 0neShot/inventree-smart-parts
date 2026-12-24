@@ -61,9 +61,13 @@
     const root = element('div');
     const list = element('ul', 'list-style:none;margin:12px 0 0;padding:0');
     list.append(...data.candidates.map((candidate) => row(candidate, onChoose)));
+    const wanted = String(data.mpn).trim().toLowerCase();
+    const isExact = data.candidates.every((candidate) => candidate.mpn.toLowerCase() === wanted);
     root.append(
-      element('strong', '', `No exact match for ${data.mpn}`),
-      element('div', 'font-size:.9rem;color:#6b7280', 'Select the part you mean, or search for the full MPN.'),
+      element('strong', '', isExact ? `Which manufacturer of ${data.mpn}?` : `No exact match for ${data.mpn}`),
+      element('div', 'font-size:.9rem;color:#6b7280',
+        isExact ? 'This MPN is used by several manufacturers. Select the part you mean.'
+          : 'Select the part you mean, or search for the full MPN.'),
       list,
     );
     return root;

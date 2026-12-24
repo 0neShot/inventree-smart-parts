@@ -324,16 +324,17 @@ class BomImport(APIView):
 
         if not check_user_role(request.user, "part", "add"):
             raise PermissionDenied()
-        mpns = {
-            item.line.mpn.lower(): item.line.mpn
+        rows = {
+            item.line.mpn.lower(): {
+                "mpn": item.line.mpn,
+                "manufacturer": item.line.manufacturer,
+            }
             for item in matches
             if item.status == bom_import.MISSING
         }
-        if not mpns:
+        if not rows:
             raise ValidationError({"detail": "No parts are missing"})
-        return jobs.start(
-            [{"mpn": mpn} for mpn in mpns.values()], request.user, file_name=name
-        )
+        return jobs.start(list(rows.values()), request.user, file_name=name)
 
     @staticmethod
     def _row(item) -> dict:

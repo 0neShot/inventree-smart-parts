@@ -133,15 +133,36 @@ def search_everywhere(plugin, term: str) -> List[List[PartData]]:
     return group_by_part(hits, term, get_priority(plugin))
 
 
-def search_sources(plugin, mpn: str) -> SourceResults:
-    """Ask every enabled source for the MPN. Disabled ones are not in the result."""
+def search_sources(plugin, mpn: str, manufacturer: str = "") -> SourceResults:
+    """
+    Ask every enabled source for the MPN. Disabled ones are not in the result.
+
+    With a manufacturer, only its part counts.
+    """
     with ThreadPoolExecutor(len(SOURCES)) as pool:
-        return start_search(plugin, mpn, pool)()
+        return start_search(plugin, mpn, pool, manufacturer)()
 
 
-def start_search(plugin, mpn: str, pool: Executor) -> Callable[[], SourceResults]:
+def start_search(
+    plugin, mpn: str, pool: Executor, manufacturer: str = ""
+) -> Callable[[], SourceResults]:
     """Start search_sources and return a function that waits for its result."""
-    return _start(plugin, _enabled(plugin), "search_by_mpn", mpn, pool)
+    if not manufacturer:
+        return _start(plugin, _enabled(plugin), "search_by_mpn", mpn, pool)
+
+    def choose(hits: List[PartData]) -> Optional[PartData]:
+        for hit in hits:
+            if hit.is_exactly(mpn) and same_manufacturer(
+                hit.manufacturer, manufacturer
+            ):
+                return hit
+        return None
+
+    wait = _start(plugin, _enabled(plugin), "search", mpn, pool)
+    return lambda: {
+        source: answer if isinstance(answer, str) else choose(answer)
+        for source, answer in wait().items()
+    }
 
 
 def _enabled(plugin) -> List[str]:
@@ -206,26 +227,26 @@ def find_part(
     Search the MPN or order number and merge what the sources found.
 
     Only an exact match is used. If there is none, the result has the similar parts
-    instead, and someone has to choose one. The choice is searched with its MPN and
-    manufacturer, because different manufacturers can use the same MPN.
+    instead, and someone has to choose one. The same if the sources found the MPN at
+    different manufacturers, such as 1N4148. The choice is searched with its MPN and
+    manufacturer.
 
     A source that found another part is not merged. It gets an error instead of the
     data, so that nothing of the other part is shown or saved.
 
-    With the result of start_search, the MPN is not searched again.
+    With the result of start_search for the same arguments, nothing is searched again.
     """
-    if manufacturer:
-        results = _search_choice(plugin, mpn, manufacturer)
-    else:
-        results = started() if started else search_sources(plugin, mpn)
+    results = started() if started else search_sources(plugin, mpn, manufacturer)
     parts = found_parts(results)
     priority_order = get_priority(plugin)
 
-    if any(part.is_exactly(mpn) for part in parts):
+    is_exact = any(part.is_exactly(mpn) for part in parts)
+    if is_exact:
         same, others = split_by_part(parts, mpn, priority_order)
-        for other in others:
-            results[other.source] = f"found another part: {other.mpn}"
-        return SearchResult(merge_part_data(same, priority_order), results, [])
+        if manufacturer or _is_one_manufacturer(same):
+            for other in others:
+                results[other.source] = f"found another part: {other.mpn}"
+            return SearchResult(merge_part_data(same, priority_order), results, [])
 
     hits = []
     # Those that failed would fail again
@@ -234,25 +255,41 @@ def find_part(
         failed = isinstance(answer, str)
         results[source] = answer if failed else None
         hits += [] if failed else answer
-    return SearchResult(None, results, group_by_part(hits, mpn, priority_order))
+    similar = group_by_part(hits, mpn, priority_order)
+    if is_exact:
+        # The MPN is right, only its manufacturer is open
+        similar = _exact(similar, mpn)
+    return SearchResult(None, results, similar)
 
 
-def _search_choice(plugin, mpn: str, manufacturer: str) -> SourceResults:
-    """Ask every enabled source for the MPN of this manufacturer."""
+def describe_similar(
+    similar: List[List[PartData]], mpn: str, manufacturer: str = ""
+) -> str:
+    """Say why none of the similar parts was taken, and what is needed to choose."""
+    if exact := _exact(similar, mpn):
+        names = dict.fromkeys(offers[0].manufacturer for offers in exact)
+        reason = f"{mpn} is made by {', '.join(filter(None, names))}"
+        if manufacturer:
+            return f"{reason}, but not by {manufacturer}"
+        return f"{reason}. Please name the manufacturer"
+    mpns = list(dict.fromkeys(offers[0].mpn for offers in similar))
+    names = ", ".join(mpns[:5]) + (", ..." if len(mpns) > 5 else "")
+    return f"No exact match, please enter the full MPN. Similar: {names}"
 
-    def choose(hits: List[PartData]) -> Optional[PartData]:
-        for hit in hits:
-            if hit.is_exactly(mpn) and same_manufacturer(
-                hit.manufacturer, manufacturer
-            ):
-                return hit
-        return None
 
-    answers = _search_all_at(plugin, _enabled(plugin), mpn)
-    return {
-        source: answer if isinstance(answer, str) else choose(answer)
-        for source, answer in answers.items()
-    }
+def _exact(groups: List[List[PartData]], mpn: str) -> List[List[PartData]]:
+    return [
+        offers for offers in groups if any(offer.is_exactly(mpn) for offer in offers)
+    ]
+
+
+def _is_one_manufacturer(parts: List[PartData]) -> bool:
+    """Whether the parts with the same MPN are the same, if their makers are known."""
+    first, *others = [part.manufacturer for part in parts if part.manufacturer] or [""]
+    return all(
+        other.lower() == first.lower() or same_manufacturer(first, other)
+        for other in others
+    )
 
 
 def group_by_part(
