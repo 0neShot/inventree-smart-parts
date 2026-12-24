@@ -40,7 +40,8 @@ class Match:
     line: Line
     status: str
     part: object = None
-    other_manufacturer: str = ""  # of the part, if it is not the one of the file
+    # Who makes the part with this MPN, if it is not the manufacturer of the file
+    other_manufacturer: str = ""
     in_bom: str = NEW
     item: object = None  # the BomItem, if it is the only one
 
@@ -80,7 +81,7 @@ def _match_references(entry: Match, items: list) -> None:
         and not part.manufacturer_parts.filter(MPN__iexact=entry.line.mpn).exists()
     ):
         return
-    entry.status, entry.part = FOUND, part
+    entry.status, entry.part, entry.other_manufacturer = FOUND, part, ""
 
 
 def _merge(matches: list) -> list:
@@ -150,21 +151,26 @@ def _match(line: Line) -> Match:
         item
         for item in same
         if line.manufacturer
+        and item.manufacturer
         and same_manufacturer(item.manufacturer.name, line.manufacturer)
     ]
     parts = {item.part_id: item for item in fitting or same}
-    if len(parts) > 1:
-        return Match(line, AMBIGUOUS)
-    if parts:
-        item = next(iter(parts.values()))
-        other = "" if fitting or not line.manufacturer else item.manufacturer.name
-        return Match(line, FOUND, item.part, other)
+    if fitting or not line.separate_part:
+        other = ""
+        if line.manufacturer and not fitting:
+            names = {item.manufacturer.name for item in same if item.manufacturer}
+            other = ", ".join(sorted(names))
+        if len(parts) > 1:
+            return Match(line, AMBIGUOUS, other_manufacturer=other)
+        if parts:
+            return Match(line, FOUND, next(iter(parts.values())).part, other)
 
     # The same check that keeps an import from creating the part a second time
     known = check_duplicate(line.mpn, line.manufacturer)
-    if known.is_duplicate:
-        return Match(line, FOUND, Part.objects.get(pk=known.existing_part_id))
-    return Match(line, MISSING)
+    if not known.is_duplicate or (known.other_manufacturer and line.separate_part):
+        return Match(line, MISSING)
+    other = known.existing_manufacturer if known.other_manufacturer else ""
+    return Match(line, FOUND, Part.objects.get(pk=known.existing_part_id), other)
 
 
 def start_session(assembly, matches: list, user):

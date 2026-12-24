@@ -272,6 +272,33 @@ class BomImportTest(CreateTestCase):
             check("onsemi"), ("found", self.amplifier.pk, "Texas Instruments")
         )
 
+    def test_the_mpn_of_another_manufacturer_can_be_a_separate_part(self):
+        text = "MPN,Manufacturer,Quantity\nLM358,onsemi,1\nLM358,ST,1\n"
+
+        def check():
+            edits = {"1": {"separate_part": "yes"}}
+            rows = self.send(text=text, edits=edits)["rows"]
+            return [(row["status"], row["other_manufacturer"]) for row in rows]
+
+        name = "Texas Instruments"
+        self.assertEqual(check(), [("missing", ""), ("found", name)])
+        with patch("inventree_smart_parts.batch.jobs.start", return_value="1") as start:
+            edits = {"1": {"separate_part": "yes"}, "2": {"separate_part": "yes"}}
+            self.send("create", text=text, edits=edits)
+        self.assertEqual(
+            [(r["manufacturer"], r["separate_part"]) for r in start.call_args[0][0]],
+            [("onsemi", True), ("ST", True)],
+        )
+
+        # Several parts have the MPN, but none is from the manufacturer of the file
+        add_part("Other amplifier", "LM358", "Diodes")
+        self.assertEqual(
+            check(), [("missing", ""), ("ambiguous", "Diodes, Texas Instruments")]
+        )
+        wanted = add_part("Third amplifier", "LM358", "onsemi")
+        rows = self.send(text=text, edits=edits)["rows"]
+        self.assertEqual((rows[0]["status"], rows[0]["part"]), ("found", wanted.pk))
+
     def test_text_instead_of_a_file(self):
         response = self.post(
             f"api/v1/bom-import/{self.board.pk}/", {"text": "MPN,Quantity\nLM358,1\n"}
