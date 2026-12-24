@@ -7,8 +7,7 @@
 Scan the label on a bag, enter an MPN or choose a BOM. SmartParts creates the parts in [InvenTree](https://inventree.org/) with category, parameters, datasheet, image and supplier parts from **Mouser, DigiKey, LCSC, element14 / Farnell and TME**.
 
 ![Scanning a label, importing a part and importing a BOM](https://raw.githubusercontent.com/0neShot/inventree-smart-parts/main/docs/images/demo.gif)
-
-> ⚠️ **The next release, 1.3, has breaking changes.** Much of the code was refactored, the old pages and PureScan are gone, and it needs InvenTree 1.6. Read [what changes](https://github.com/0neShot/inventree-smart-parts/blob/main/CHANGELOG.md#breaking-changes) before you update. This README describes 1.3.
+⚠️ **The next release, 1.3, has breaking changes.** Much of the code was refactored, the old pages and PureScan are gone, and it needs InvenTree 1.6. Read [what changes](https://github.com/0neShot/inventree-smart-parts/blob/main/CHANGELOG.md#breaking-changes) before you update. This README describes 1.3.
 
 ## What it does
 
@@ -24,7 +23,6 @@ If something is not certain, you are asked. Nothing is guessed.
 ## It learns your categories
 
 ![Finding and learning a category, assigning a parameter, status and log](https://raw.githubusercontent.com/0neShot/inventree-smart-parts/main/docs/images/learning.gif)
-
 Every distributor sorts its parts differently, and none like you. SmartParts finds your category in this order:
 
 1. **What you corrected before.** Choose another category in the import dialog, or move the part later. The next parts of this kind follow.
@@ -63,16 +61,17 @@ An AI assistant could look up a part and fill in the fields. SmartParts is deter
 | **1.3** (next) | ![1.6: tested](https://img.shields.io/badge/1.6-tested-brightgreen) ![1.7: tested](https://img.shields.io/badge/1.7-tested-brightgreen) ![older: not supported](https://img.shields.io/badge/older-not%20supported-red) | 3.12 or newer |
 | **1.2** | ![0.15 or newer: not tested automatically](https://img.shields.io/badge/%E2%89%A5%200.15-not%20tested%20automatically-lightgrey) | 3.9 or newer |
 
-Every change is tested with InvenTree 1.6.0 and the newest stable version. The development version is tested as well, as an early warning.
 
 ## Why I built this
 
 When I started, there was no up-to-date plugin that could import parts from Mouser, DigiKey and others through InvenTree's `SupplierMixin` and that was cleanly integrated into the UI for normal Users. I also wanted to simply scan the labels (DataMatrix, Aztec, …) with my barcode scanner and get everything done without clicking.
 
 And why InvenTree? In my Formula Student team, everything used to run on Excel, can't recommend it.
-My team has been using SmartParts for five months now, and things already work much better. Version 1.3 is the next step: better integrated into InvenTree's UI, and scanning from anywhere. (I used Claude to refactor my codebase, but I tested everything myself and setup a lot of test to optimise it :)
 
-*0neShot, StarkStrom Augsburg e.V.*
+I have used my plugin for 5 months, and workflows already work much better. Version 1.3 is the next step: better integrated into InvenTree's UI, and scanning from anywhere. I used Claude to refactor the code, but I tested everything myself :).
+I probably still missed some bugs, if you find them please tell me
+
+*0neShot*
 
 ## Contributing
 
