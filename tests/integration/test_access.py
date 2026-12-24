@@ -39,11 +39,6 @@ class AccessTest(SmartPartsTestCase):
         admin.force_login(self.admin)
         for path in (
             "api/logs/",
-            "api/settings/synonyms/",
-            "api/settings/learned/",
-            "api/settings/parameters/",
-            "api/settings/unknown-parameters/",
-            "api/settings/canonical-parameters/",
             "api/category/parameters/",
             f"api/barcode/lookup/?barcode=%7B%22part%22:{self.part.pk}%7D",
             f"api/barcode/lookup/?barcode=%7B%22stockitem%22:{self.stock.pk}%7D",

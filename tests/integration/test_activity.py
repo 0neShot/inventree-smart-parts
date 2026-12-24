@@ -43,12 +43,13 @@ class ActivityTest(LogTestCase):
         shelf = StockLocation.objects.get()
         part = add_part("LM358")
         self.receive(part.pk, quantity=2, location=shelf.pk)
-        self.post("api/settings/synonyms/", {"value": "{}"})
+        entry = {"list": "synonyms", "name": "MLCC", "value": "Ceramic Capacitor"}
+        self.post("api/v1/mapping-lists/", entry)
 
         self.assertEqual(
             self.entries(),
             [
-                ("testuser", "Web", "Mapping list saved: CATEGORY_SYNONYMS"),
+                ("testuser", "Web", "Mapping list changed: synonyms"),
                 ("testuser", "Web", "Stock received: 2.0 x LM358"),
             ],
         )

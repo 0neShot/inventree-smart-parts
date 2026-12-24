@@ -467,7 +467,68 @@ async def smartparts_correct_category(
     )
 
 
+async def smartparts_get_mapping_list(list_name: str) -> dict:
+    """Show one of the lists that SmartParts uses to translate distributor data.
+
+    Only for administrators. Changes nothing. The lists:
+    - categories: category of a distributor, and the one in InvenTree it belongs to.
+      missing: that category does not exist any more, so the entry needs a new one.
+    - synonyms: words that distributors use for a category, and the user's word.
+    - parameters: what distributors call a parameter, and its name in InvenTree.
+      ignored: it is never imported.
+    - unknown_parameters: sent by distributors, but in no list yet, with how often.
+    category_choices and parameter_choices are what an entry can be set to.
+
+    Args:
+        list_name: categories, synonyms, parameters or unknown_parameters.
+    """
+    from .lists_api import MappingLists
+
+    return await _call(
+        "Mapping list", MappingLists, "GET", "mapping-lists/", {"list": list_name}
+    )
+
+
+async def smartparts_change_mapping_list(
+    list_name: str,
+    name: str,
+    value: str = "",
+    ignored: bool = False,
+    remove: bool = False,
+) -> dict:
+    """Add, change or remove one entry of smartparts_get_mapping_list.
+
+    Only for administrators. Affects every later import, so only after the user has
+    agreed. Existing parts stay as they are; smartparts_correct_category also moves
+    parts. Returns the entry as it is now, null after it was removed.
+
+    Args:
+        list_name: categories, synonyms or parameters. To sort out an unknown
+            parameter, add it to parameters.
+        name: what the distributor calls it. An entry with this name is replaced.
+        value: what it is in InvenTree. A category needs its full path, exactly as in
+            category_choices.
+        ignored: never import this parameter. Only for parameters, without a value.
+        remove: remove the entry.
+    """
+    from .lists_api import MappingLists
+
+    data = {
+        "list": list_name,
+        "name": name,
+        "value": value,
+        "ignored": ignored,
+        "remove": remove,
+    }
+    answer = await _call(
+        "Mapping list change", MappingLists, "POST", "mapping-lists/", data
+    )
+    entries = [entry for entry in answer[list_name] if entry["name"] == name.strip()]
+    return {"entry": entries[0] if entries else None}
+
+
 READING = (
+    smartparts_get_mapping_list,
     smartparts_check_categories,
     smartparts_read_bom,
     smartparts_get_job,
@@ -479,6 +540,7 @@ READING = (
     smartparts_get_value_check,
 )
 WRITING = (
+    smartparts_change_mapping_list,
     smartparts_correct_category,
     smartparts_create_bom_parts,
     smartparts_write_bom,

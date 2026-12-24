@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from functools import wraps
 
 from django.http import JsonResponse
-from django.shortcuts import render
+from django.shortcuts import redirect, render
 from django.views.decorators.csrf import (
     csrf_exempt,
     csrf_protect,
@@ -22,7 +22,6 @@ logger = logging.getLogger("inventree_smart_parts.views")
 
 
 # ── Persistent Activity Logger ──────────────────────────────────────────────
-from .services import mapping_store
 from .services.activity_logger import (
     count_logs,
     get_logs,
@@ -435,9 +434,16 @@ def batch_status(request, job_id: str):
 
 @ensure_csrf_cookie
 def plugin_settings(request):
-    """Plugin settings & API management page."""
+    """What works, what is missing, and tests for it. For every user."""
+    from .services import status
+
     plugin = _get_plugin()
+    checks = status.checks(plugin) if plugin else []
     context = {
+        "problems": [check for check in checks if not check["ok"]],
+        "working": [check["name"] for check in checks if check["ok"]],
+        "settings_url": _admin_url("plugin/smartparts"),
+        "lists_url": _admin_url(plugin.ADMIN_PAGE) if plugin else "",
         "plugin": plugin,
         "mouser_enabled": plugin.get_setting("MOUSER_ENABLED") if plugin else False,
         "requests_left": _requests_left(plugin),
@@ -468,6 +474,18 @@ def plugin_settings(request):
         ),
     }
     return render(request, "inventree_smart_parts/settings_page.html", context)
+
+
+def _admin_url(page: str) -> str:
+    """Return the address of a page in InvenTree's Admin Center."""
+    from django.conf import settings
+
+    return f"/{settings.FRONTEND_URL_BASE}/settings/admin/{page}/"
+
+
+def parameter_dashboard(request):
+    """The lists of parameters moved to the Admin Center."""
+    return redirect(_admin_url(_get_plugin().ADMIN_PAGE))
 
 
 @browser_or_token
@@ -714,108 +732,6 @@ def _part_data_to_dict(pd) -> dict:
         "supplier_data": pd.raw_data.get("supplier_data", []),
         "source_image_urls": pd.raw_data.get("source_image_urls", []),
     }
-
-
-def _mapping_list_api(request, name: str, perm: str):
-    """
-    GET  → return a mapping list as JSON text
-    POST → validate the JSON text and replace the list
-    """
-    if request.method == "GET":
-        value = json.dumps(mapping_store.load(name), ensure_ascii=False)
-        return JsonResponse({"value": value})
-
-    if request.method == "POST":
-        denied = _check_perm(request, perm)
-        if denied:
-            return denied
-        try:
-            raw = json.loads(request.body).get("value", "{}")
-            entries = mapping_store.parse(raw)
-        except (ValueError, TypeError, AttributeError) as e:
-            return JsonResponse({"error": f"Invalid JSON: {e}"}, status=400)
-
-        try:
-            mapping_store.save(name, entries)
-            _log_activity(
-                request,
-                "INFO",
-                f"Mapping list saved: {name}",
-                f"{len(entries)} entries",
-            )
-            return JsonResponse({"success": True, "value": raw})
-        except Exception as e:
-            logger.error(f"Failed to save {name}: {e}", exc_info=True)
-            return JsonResponse({"error": str(e)}, status=500)
-
-    return JsonResponse({"error": "Method not allowed"}, status=405)
-
-
-@browser_or_token
-@requires("part.view_part")
-def api_synonyms(request):
-    """Category synonyms, see _mapping_list_api."""
-    return _mapping_list_api(
-        request, mapping_store.CATEGORY_SYNONYMS, "part.change_partcategory"
-    )
-
-
-@browser_or_token
-@requires("part.view_part")
-def api_learned(request):
-    """Learned category mappings, see _mapping_list_api."""
-    return _mapping_list_api(
-        request, mapping_store.LEARNED_CATEGORIES, "part.change_partcategory"
-    )
-
-
-@browser_or_token
-@requires("part.view_part")
-def api_parameter_mappings(request):
-    """Learned parameter mappings, see _mapping_list_api."""
-    return _mapping_list_api(
-        request, mapping_store.LEARNED_PARAMETERS, "part.change_part"
-    )
-
-
-@browser_or_token
-@requires("part.view_part")
-def api_unknown_parameters(request):
-    """Tracked unknown parameters, see _mapping_list_api."""
-    return _mapping_list_api(
-        request, mapping_store.UNKNOWN_PARAMETERS, "part.change_part"
-    )
-
-
-@ensure_csrf_cookie
-def parameter_dashboard(request):
-    """View to display the Parameter Normalization Dashboard."""
-    plugin = _get_plugin()
-    context = {
-        "plugin": plugin,
-    }
-    return render(request, "inventree_smart_parts/parameter_dashboard.html", context)
-
-
-@requires("part.view_part")
-def api_canonical_parameters(request):
-    """Return a list of all existing canonical parameter names from DB and built-in map."""
-    from common.models import ParameterTemplate
-    from .services.parameter_normalizer import PARAMETER_MAP
-
-    # Get database parameter templates
-    try:
-        db_names = list(ParameterTemplate.objects.all().values_list("name", flat=True))
-    except Exception:
-        db_names = []
-
-    # Get built-in canonical names
-    builtin_names = list(set(PARAMETER_MAP.values()))
-
-    # Merge and deduplicate
-    all_names = sorted(list(set(db_names + builtin_names)))
-
-    return JsonResponse({"names": all_names})
 
 
 # ═══════════════════════════════════════════════════════════════════

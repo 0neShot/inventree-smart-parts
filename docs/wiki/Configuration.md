@@ -1,12 +1,12 @@
 # Configuration
 
-The settings are in InvenTree's **Admin Center** under **Plugins**, **SmartParts**. Only the lists that grow are on the pages of SmartParts itself, see [below](#lists-that-smartparts-learns).
+The settings are in InvenTree's **Admin Center** under **Plugins**, **SmartParts**. The [lists that SmartParts learns](#lists-that-smartparts-learns) have a page of their own there. Only administrators can open both.
 
 Start with the keys of your distributors. The other settings have useful defaults.
 
 ## Distributors
 
-A distributor is searched if it is enabled and has its keys. **Status and Tests** on the SmartParts page shows the state and has a **Test** button for each.
+A distributor is searched if it is enabled and has its keys. **Status and Tests** on the SmartParts page shows the state and has a **Test** button for each. Every user can open it.
 
 | Distributor | Settings | Where to get the keys |
 | :--- | :--- | :--- |
@@ -66,12 +66,17 @@ If the distributor's limit is reached, searches go on with the other distributor
 
 ## Lists that SmartParts learns
 
-| List | Where |
+They are in the **Admin Center** on the page **SmartParts**, at the bottom left under "Plugin Provided". At the top, it says what is missing for SmartParts to work completely.
+
+| List | What it is for |
 | :--- | :--- |
-| Learned categories: which category of a distributor belongs to which one of yours | **API Settings** on the SmartParts page |
-| Synonyms: words of a distributor and yours, for example `Ferrite` and `Bead` | **API Settings**, "Advanced: Category Synonym Engine" |
-| Parameters: names of a distributor and yours, and those to ignore | **Parameter Dashboard** on the SmartParts page |
+| Unknown parameters | Names that distributors sent and SmartParts does not know. Choose one of your parameters or ignore them. |
+| Learned categories | Which category of a distributor belongs to which one of yours. They are grouped by your categories. Entries whose category does not exist any more come first. |
+| Synonyms for categories | Words of a distributor and yours, for example `Bead` and `Ferrite`. |
+| Names of parameters | Names of a distributor and yours, and those to ignore. |
+
+Each entry is saved on its own. Recent Activity shows who changed it.
 
 ## Roles
 
-SmartParts checks the same roles as InvenTree. Creating a part needs "part add", changing one "part change", and booking stock "stock add". Only administrators can clear the log.
+SmartParts checks the same roles as InvenTree. Creating a part needs "part add", changing one "part change", and booking stock "stock add". Only administrators ("staff" in InvenTree) can clear the log and change the lists above. SmartParts still learns from every user who corrects a category.

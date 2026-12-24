@@ -84,6 +84,7 @@ It is a different part. If InvenTree has one, `existing_part` of the lookup, or 
 | Request | What it does |
 | :--- | :--- |
 | `POST api/barcode/lookup/` | Reads the text of a label as `barcode` and finds the part, or the object of an InvenTree code. |
+| `GET api/v1/mapping-lists/` | Learned categories, synonyms and names of parameters, only for administrators. `POST {"list": "synonyms", "name": "Bead", "value": "Ferrite"}` sets one entry, `"remove": true` removes it. `?list=` shows only one list: `categories`, `synonyms`, `parameters` or `unknown_parameters`. |
 | `GET api/category/parameters/?category_id=<category>` | The parameters that a category asks for. With `POST` and `attributes`, also which of them would be used. |
 
 ## Distributors

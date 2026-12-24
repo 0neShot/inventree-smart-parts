@@ -312,11 +312,27 @@ class SmartPartsPlugin(
     # ── PUI Integration (Modern React UI) ──────────────────────────────
     STATIC_URL_BASE = "/static/plugins/smartparts/inventree_smart_parts/ui"
 
+    ADMIN_PAGE = "smartparts-admin"
+
     def get_ui_panels(self, request, context, **kwargs):
         """Add panels to the pages of assemblies and manufacturers."""
         from users.permissions import check_user_role
 
         panels = []
+
+        # A page of its own in the Admin Center, under "Plugin Provided"
+        if context.get("target_model") == "admincenter" and request.user.is_staff:
+            from .services import status
+
+            panels.append(
+                {
+                    "key": self.ADMIN_PAGE,
+                    "title": "SmartParts",
+                    "icon": "ti:cpu:outline",
+                    "source": f"{self.STATIC_URL_BASE}/admin_page.js:renderAdminPage",
+                    "context": {"checks": status.checks(self)},
+                }
+            )
 
         if context.get("target_model") == "part" and self._is_assembly(
             context.get("target_id")
@@ -326,7 +342,7 @@ class SmartPartsPlugin(
                     {
                         "key": "smartparts-bom-import",
                         "title": "Import BOM",
-                        "icon": "ti:file-import",
+                        "icon": "ti:file-import:outline",
                         "source": f"{self.STATIC_URL_BASE}/bom_import_panel.js:renderBomImportPanel",
                     }
                 )
@@ -334,7 +350,7 @@ class SmartPartsPlugin(
                 {
                     "key": "smartparts-order-check",
                     "title": "Order Check",
-                    "icon": "ti:shopping-cart",
+                    "icon": "ti:shopping-cart:outline",
                     "source": f"{self.STATIC_URL_BASE}/order_check_panel.js:renderOrderCheckPanel",
                 }
             )
@@ -346,7 +362,7 @@ class SmartPartsPlugin(
                 {
                     "key": "smartparts-direct-supplier",
                     "title": "Direct Supplier",
-                    "icon": "ti:truck-delivery",
+                    "icon": "ti:truck-delivery:outline",
                     "source": f"{self.STATIC_URL_BASE}/direct_supplier_panel.js:renderDirectSupplierPanel",
                 }
             )
@@ -378,7 +394,7 @@ class SmartPartsPlugin(
                 "key": "smartparts-dashboard-widget",
                 "title": "Smart Parts",
                 "description": "Links to the status of the distributors, the activity log and PureScan",
-                "icon": "ti:cpu",
+                "icon": "ti:cpu:outline",
                 "source": f"{self.STATIC_URL_BASE}/smartparts_dashboard.js:renderSmartPartsDashboard",
                 "options": {
                     "width": 4,
@@ -557,7 +573,15 @@ class SmartPartsPlugin(
     # ── URL Routing ──────────────────────────────────────────────────
     def setup_urls(self):
         """Define custom URL patterns for the plugin."""
-        from . import api, category_api, mcp_tools, part_api, scan_api, views
+        from . import (
+            api,
+            category_api,
+            lists_api,
+            mcp_tools,
+            part_api,
+            scan_api,
+            views,
+        )
 
         # InvenTree has loaded the current code of all plugins at this point
         mcp_tools.register()
@@ -589,23 +613,11 @@ class SmartPartsPlugin(
             path("logs/", views.logs_view, name="logs"),
             path("api/logs/", views.api_logs, name="api-logs"),
             path("api/logs/clear/", views.api_logs_clear, name="api-logs-clear"),
-            # Plugin-level settings helpers
-            path("api/settings/synonyms/", views.api_synonyms, name="api-synonyms"),
-            path("api/settings/learned/", views.api_learned, name="api-learned"),
+            # Lists in the Admin Center
             path(
-                "api/settings/parameters/",
-                views.api_parameter_mappings,
-                name="api-parameter-mappings",
-            ),
-            path(
-                "api/settings/unknown-parameters/",
-                views.api_unknown_parameters,
-                name="api-unknown-parameters",
-            ),
-            path(
-                "api/settings/canonical-parameters/",
-                views.api_canonical_parameters,
-                name="api-canonical-parameters",
+                "api/v1/mapping-lists/",
+                lists_api.MappingLists.as_view(),
+                name="api-v1-mapping-lists",
             ),
             # PureScan – Zero-Click Warehouse Terminal
             path("purescan/", views.purescan, name="purescan"),
