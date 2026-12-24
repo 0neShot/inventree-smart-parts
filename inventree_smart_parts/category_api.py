@@ -59,15 +59,23 @@ class CategoryMapping(APIView):
             _need(request, "change")
         name, category = options["distributor_category"], options["category"]
         try:
-            moved = category_review.correct(_plugin(), name, category, options["parts"])
+            moved, failed = category_review.correct(
+                _plugin(), name, category, options["parts"]
+            )
         except ValueError as e:
             raise ValidationError({"detail": str(e)}) from None
         details = category.pathstring
         if moved:
             details += f", moved: {', '.join(part.name for part in moved)}"
+        if failed:
+            details += f", not moved: {', '.join(map(str, failed))}"
         _log(request, f"Category corrected: {name}", details)
         return Response(
-            {"mapped_to": category.pathstring, "moved": [part.pk for part in moved]}
+            {
+                "mapped_to": category.pathstring,
+                "moved": [part.pk for part in moved],
+                "not_moved": failed,
+            }
         )
 
 

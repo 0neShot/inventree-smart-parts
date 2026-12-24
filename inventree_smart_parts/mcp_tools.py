@@ -397,7 +397,7 @@ async def smartparts_correct_category(
 
     Affects every later import, so only after the user has agreed. Moved parts get the
     parameters of the new category and lose those that only the old one asked for,
-    except values a user has changed.
+    except values a user has changed. not_moved: parts that stayed, with the reason.
 
     Args:
         distributor_category: exactly as in smartparts_check_categories or

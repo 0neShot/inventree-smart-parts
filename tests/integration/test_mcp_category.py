@@ -1,5 +1,9 @@
 """A language model checks and corrects the category mapping."""
 
+from unittest.mock import patch
+
+from django.utils.module_loading import import_string
+
 from part.models import Part, PartCategory
 
 from .test_category_parameters import add_category, parameters
@@ -65,6 +69,32 @@ class CategoryTest(McpTestCase):
         self.assertIn(
             ("testuser", "MCP", f"Category corrected: {NAME}"), self.entries()
         )
+
+    def test_changes_by_others_meanwhile(self):
+        first, second, third = (self.add(mpn) for mpn in ("X1", "X2", "X3"))
+        path = "inventree_smart_parts.services.category_parameters.fill_after_move"
+        fill = import_string(path)
+
+        def meanwhile(plugin, part_id):
+            fill(plugin, part_id)
+            if part_id == first.pk:
+                Part.objects.filter(pk=second.pk).update(description="By Grace")
+                Part.objects.filter(pk=third.pk).update(metadata={})
+
+        with patch(path, meanwhile):
+            answer = self.call(
+                "correct_category",
+                distributor_category=NAME,
+                category_id=self.wanted.pk,
+                part_ids=[first.pk, second.pk, third.pk],
+            )
+        self.assertEqual(answer["moved"], [first.pk, second.pk])
+        self.assertEqual(list(answer["not_moved"]), [str(third.pk)])
+        second.refresh_from_db()
+        third.refresh_from_db()
+        self.assertEqual(second.description, "By Grace")
+        self.assertEqual(second.category, self.wanted)
+        self.assertEqual(third.category, self.default)
 
     def test_what_is_listed(self):
         self.add("X1", self.category, name="Amplifiers")

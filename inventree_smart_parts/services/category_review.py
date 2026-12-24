@@ -7,6 +7,7 @@ writes. Older parts are not listed.
 
 from collections import defaultdict
 
+from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.db import transaction
 
 from . import category_learning, category_parameters, mapping_store
@@ -82,36 +83,47 @@ def parameters_of(categories) -> dict:
     }
 
 
-def correct(plugin, distributor_category: str, category, part_ids: list) -> list:
+def correct(plugin, distributor_category: str, category, part_ids: list) -> tuple:
     """
     Use the category for this one of a distributor from now on, and move the parts.
 
+    Returns the moved parts, and {id: reason} for those that could not be moved.
     Raises a ValueError if a part did not come from this distributor category.
     """
-    parts = {
-        part.pk: part
-        for part in _imported_parts().filter(
-            pk__in=part_ids, **{f"metadata__{NOTE}__name": distributor_category}
-        )
-    }
-    if unknown := set(part_ids) - set(parts):
+    parts = _imported_parts().filter(
+        **{f"metadata__{NOTE}__name": distributor_category}
+    )
+    known = set(parts.filter(pk__in=part_ids).values_list("pk", flat=True))
+    if unknown := set(part_ids) - known:
         raise ValueError(
             f"Not imported from '{distributor_category}': "
             f"{', '.join(map(str, sorted(unknown)))}"
         )
+    if not learn_category_mapping(distributor_category, category.pathstring):
+        raise ValueError("The mapping could not be saved")
 
-    # The worker must not see a moved part before it has its parameters
-    with transaction.atomic():
-        if not learn_category_mapping(distributor_category, category.pathstring):
-            raise ValueError("The mapping could not be saved")
-        for part in parts.values():
-            part.category = category
-            # Moved on purpose, so there is nothing to learn from it anymore
-            category_learning.remember(part, distributor_category)
-            part.save()
-            # The worker does this only if events are enabled
-            category_parameters.fill_after_move(plugin, part.pk)
-    return list(parts.values())
+    moved, failed = [], {}
+    for part_id in sorted(known):
+        # InvenTree always saves the whole part. So read each one just before it is
+        # saved, or changes that others make meanwhile are lost. One transaction for
+        # all would be no better: who edits a part would wait, and then move it back.
+        try:
+            # The worker must not see a moved part before it has its parameters
+            with transaction.atomic():
+                part = parts.select_for_update().get(pk=part_id)
+                part.category = category
+                # Moved on purpose, so there is nothing to learn from it anymore
+                category_learning.remember(part, distributor_category)
+                part.save()
+                # The worker does this only if events are enabled
+                category_parameters.fill_after_move(plugin, part.pk)
+        except ObjectDoesNotExist:
+            failed[part_id] = "Deleted or changed meanwhile"
+        except ValidationError as e:
+            failed[part_id] = " ".join(e.messages)
+        else:
+            moved.append(part)
+    return moved, failed
 
 
 def _imported_parts():
