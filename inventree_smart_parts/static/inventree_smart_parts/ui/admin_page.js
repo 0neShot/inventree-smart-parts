@@ -1,16 +1,16 @@
 /**
- * The page of SmartParts in InvenTree's Admin Center, under "Plugin Provided": what
- * is missing, and the lists that SmartParts learns. Only for administrators.
+ * The page of SmartParts in InvenTree's Admin Center, under "Plugin Provided": all
+ * that status_page.js has for everyone, and the lists that SmartParts learns.
  */
 
-import { button, element, openPanel, pageOf, request } from './panel_helpers.js';
+import { button, countOf, element, input, line, link, onEnter, openPanel, pageOf, request, sectionOf, WARNING } from './panel_helpers.js';
+import { activityView, distributorsView, scannerView, statusOf } from './status_page.js';
 
 const URL = '/plugin/smartparts/api/v1/mapping-lists/';
 
 // Entries on one page of a list
 const MAX_ROWS = 15;
 
-const WARNING = 'var(--mantine-color-orange-text,#d9480f)';
 const PROBLEMS = 'Your category does not exist any more';
 
 const LISTS = [
@@ -51,17 +51,19 @@ const LISTS = [
 
 export function renderAdminPage(target, context) {
     if (!target) return;
-    openPanel(target, 'smartparts', (show) => start(context?.context?.checks || [], show));
+    openPanel(target, 'smartparts', (show) => start(context?.context || {}, show));
 }
 
-function start(checks, showNode) {
+function start({ checks = [], settings_url: settingsUrl }, showNode) {
     const root = element('div');
     root.style.cssText = 'max-width:1100px;padding:8px 0;line-height:1.5;overflow-wrap:anywhere';
     const message = element('p');
     message.setAttribute('role', 'status');
     message.style.cssText = 'font-weight:600;margin:8px 0';
     const body = element('div');
-    root.append(statusOf(checks), message, body);
+    root.append(statusOf(checks));
+    if (settingsUrl) root.append(link('Settings of SmartParts', settingsUrl));
+    root.append(distributorsView(), message, body, activityView(true), scannerView());
 
     const views = [];
     let state = null;
@@ -102,22 +104,6 @@ function start(checks, showNode) {
     const draw = () => showNode(root);
     draw();
     return draw;
-}
-
-function statusOf(checks) {
-    const root = element('div');
-    const problems = checks.filter((check) => !check.ok);
-    for (const problem of problems) {
-        const box = element('div');
-        box.style.cssText =
-            'padding:8px 12px;margin-bottom:8px;border-radius:4px;border:1px solid var(--mantine-color-orange-6,#fd7e14)';
-        const name = element('strong', problem.name);
-        box.append(name, element('div', problem.text));
-        root.append(box);
-    }
-    const working = checks.filter((check) => check.ok).map((check) => check.name);
-    if (working.length) root.append(element('div', `Works: ${working.join(', ')}`));
-    return root;
 }
 
 /** One list: a search, the entries in groups that can be opened, and a line to add one. */
@@ -301,28 +287,6 @@ function unknownView(getState, send) {
     return { node: root, draw };
 }
 
-/** A list that is closed at first, so that all lists fit on the screen. */
-function sectionOf(title, description) {
-    const root = element('details');
-    root.style.cssText = 'margin-top:8px;padding:8px 0;border-top:1px solid var(--mantine-color-default-border,#ccc)';
-    const heading = element('summary');
-    heading.style.cssText = 'cursor:pointer;font-size:1.1em;font-weight:600';
-    const about = element('p', description);
-    about.style.cssText = 'margin:4px 0 8px;color:var(--mantine-color-dimmed,inherit)';
-    root.append(heading, about);
-    return {
-        root,
-        about,
-        setCount(number, wrong = 0) {
-            heading.replaceChildren(element('span', title), countOf(number));
-            if (!wrong) return;
-            const note = element('span', ` ${wrong} to correct`);
-            note.style.cssText = `font-weight:400;color:${WARNING}`;
-            heading.append(note);
-        },
-    };
-}
-
 /** A group that gets its content when it is opened. */
 function group(name, number, open, fill, onToggle) {
     const root = element('details');
@@ -348,46 +312,4 @@ function group(name, number, open, fill, onToggle) {
         show();
     });
     return root;
-}
-
-function countOf(number) {
-    const root = element('span', ` (${number})`);
-    root.style.cssText = 'font-weight:400;color:var(--mantine-color-dimmed,inherit)';
-    return root;
-}
-
-/** Name, value if there is one, and buttons. They stand below each other if space is short. */
-function line(name, value, buttons) {
-    const root = element('div');
-    root.style.cssText =
-        'display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;' +
-        'padding:8px 0;border-top:1px solid var(--mantine-color-default-border,#ccc)';
-    name.style.flex = '1 1 220px';
-    if (value) value.style.flex = '1 1 220px';
-    const parts = value ? [name, value] : [name];
-    for (const part of parts) part.style.minWidth = '0';
-    const actions = element('div');
-    actions.style.cssText = 'display:flex;gap:8px;flex:0 0 190px';
-    for (const item of buttons) item.style.padding = '4px 12px';
-    actions.append(...buttons);
-    root.append(...parts, actions);
-    return root;
-}
-
-function input(label, value = '') {
-    const field = element('input');
-    field.type = 'text';
-    field.value = value;
-    field.placeholder = label;
-    field.setAttribute('aria-label', label);
-    field.style.cssText =
-        'padding:6px 10px;border-radius:4px;font:inherit;color:inherit;box-sizing:border-box;width:100%;' +
-        'border:1px solid var(--mantine-color-default-border,#ccc);background:var(--mantine-color-default,transparent)';
-    return field;
-}
-
-function onEnter(field, action) {
-    field.addEventListener('keydown', (event) => {
-        if (event.key === 'Enter') action();
-    });
 }

@@ -25,6 +25,7 @@ from .services.parameter_normalizer import (
     parameter_text,
 )
 from .services.part_search import (
+    NAMES,
     SOURCES,
     default_category_id,
     describe_choice,
@@ -34,15 +35,6 @@ from .services.part_search import (
     search_all,
     search_everywhere,
 )
-
-# As the clients name the suppliers
-NAMES = {
-    "mouser": "Mouser",
-    "digikey": "DigiKey",
-    "lcsc": "LCSC",
-    "element14": "Farnell / element14",
-    "tme": "TME",
-}
 
 # The entry that asks all of them
 ALL = "all"

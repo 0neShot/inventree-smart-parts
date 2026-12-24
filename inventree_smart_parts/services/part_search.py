@@ -20,6 +20,15 @@ logger = logging.getLogger("inventree_smart_parts.services.search")
 
 SOURCES = ("mouser", "digikey", "lcsc", "element14", "tme")
 
+# As the clients name the suppliers
+NAMES = {
+    "mouser": "Mouser",
+    "digikey": "DigiKey",
+    "lcsc": "LCSC",
+    "element14": "Farnell / element14",
+    "tme": "TME",
+}
+
 # Settings without which a source cannot be searched
 _KEYS = {
     "mouser": ("MOUSER_API_KEY",),

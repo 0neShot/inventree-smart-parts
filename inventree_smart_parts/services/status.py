@@ -1,6 +1,6 @@
 """Tells what is missing for SmartParts to work completely."""
 
-from . import part_search
+from . import api_usage, part_search
 
 # What does not work if a switch of InvenTree is off
 _SWITCHES = (
@@ -63,6 +63,30 @@ def checks(plugin) -> list:
             )
         )
     return found
+
+
+def distributors(plugin) -> list:
+    """
+    Return each distributor with its state and the requests that are left, see
+    api_usage. The state is "ready", "off", or "no_key" if its key is missing.
+    """
+    ready = [s for s in part_search.SOURCES if part_search.is_ready(plugin, s)]
+    left = api_usage.overview(plugin, ready)
+
+    def state(source: str) -> str:
+        if source in ready:
+            return "ready"
+        return "no_key" if plugin.get_setting(f"{source.upper()}_ENABLED") else "off"
+
+    return [
+        {
+            "source": source,
+            "name": part_search.NAMES[source],
+            "state": state(source),
+            "left": left.get(source),
+        }
+        for source in part_search.SOURCES
+    ]
 
 
 def _check(name: str, ok, problem: str) -> dict:

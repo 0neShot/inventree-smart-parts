@@ -21,14 +21,6 @@ class PluginLoadTest(SmartPartsTestCase):
         self.assertIsNotNone(plugin)
         self.assertTrue(plugin.is_active())
 
-    def test_pages_open(self):
-        pages = ["", "settings/", "logs/"]
-
-        for page in pages:
-            with self.subTest(page=page):
-                response = self.client.get(f"/plugin/smartparts/{page}")
-                self.assertEqual(response.status_code, 200)
-
     def test_parts_are_created_in_inventree_itself(self):
         """The search, the editor and the batch page are gone (#95)."""
         for page in ("search/", "create/", "batch/", "batch/upload/", "api/search/"):
@@ -55,8 +47,11 @@ class PluginLoadTest(SmartPartsTestCase):
         for model, pk in (("part", board.pk), ("company", maker.pk)):
             context = {"target_model": model, "target_id": pk}
             items += plugin.get_ui_panels(request, context)
+        for staff, model in ((True, "admincenter"), (False, "core")):
+            self.user.is_staff = staff
+            items += plugin.get_ui_panels(request, {"target_model": model})
 
-        self.assertEqual(len(items), 4)
+        self.assertEqual(len(items), 6)
         folder = Path(inventree_smart_parts.__file__).parent / "static"
         for item in items:
             path, function = item["source"].split(":")

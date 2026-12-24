@@ -1,6 +1,5 @@
-"""The status for everyone and the page in the Admin Center."""
+"""The page of SmartParts in InvenTree, for everyone and for administrators."""
 
-from importlib.resources import files
 from unittest.mock import patch
 
 from common.models import InvenTreeSetting
@@ -9,7 +8,7 @@ from plugin import registry
 
 from .base import SmartPartsTestCase
 
-PAGE = "/plugin/smartparts/settings/"
+STATUS = "/plugin/smartparts/api/v1/status/"
 WORKER = "InvenTree.status.is_worker_running"
 
 
@@ -44,26 +43,29 @@ class StatusTest(SmartPartsTestCase):
         self.addCleanup(patcher.stop)
         return patcher.start()
 
-    def admin_page(self):
-        """Return the page in the Admin Center as InvenTree gets it, or None."""
+    def page(self, place="admincenter"):
+        """Return the page as InvenTree gets it for this place, or None."""
         pages = self.client.get(
-            "/api/plugins/ui/features/panel/", {"target_model": "admincenter"}
+            "/api/plugins/ui/features/panel/", {"target_model": place}
         ).json()
         found = [page for page in pages if page["plugin_name"] == "smartparts"]
         return found[0] if found else None
 
     def problems(self):
-        checks = self.admin_page()["context"]["checks"]
+        checks = self.page()["context"]["checks"]
+        self.assertEqual(self.client.get(STATUS).json()["checks"], checks)
         return [check["name"] for check in checks if not check["ok"]]
+
+    def be_a_normal_user(self):
+        self.user.is_staff = self.user.is_superuser = False
+        self.user.save()
 
     def test_everything_works(self):
         self.assertEqual(self.problems(), [])
-        self.assertNotContains(self.client.get(PAGE), 'sp-problem"')
 
     def test_each_problem_is_named(self):
         self.switches["ENABLE_PLUGINS_EVENTS"] = False
         self.assertEqual(self.problems(), ["Event integration"])
-        self.assertContains(self.client.get(PAGE), "does not learn from parts")
 
         self.worker.return_value = False
         PartCategory.objects.all().delete()
@@ -78,33 +80,46 @@ class StatusTest(SmartPartsTestCase):
             ],
         )
 
-    def test_the_page_is_for_everyone_but_settings_are_not(self):
-        self.user.is_staff = self.user.is_superuser = False
-        self.user.save()
-        answer = self.client.get(PAGE)
-        self.assertContains(answer, "Scanner Diagnostic Tool")
-        self.assertContains(answer, "testApi('mouser', this)")
-        self.assertNotContains(answer, "Learned Lists")
+    def test_distributors(self):
+        self.be_a_normal_user()
+        self.plugin.set_setting("LCSC_ENABLED", True)
+        self.plugin.set_setting("MOUSER_ENABLED", True)
+        self.plugin.set_setting("MOUSER_API_KEY", "")
+        self.plugin.set_setting("TME_ENABLED", False)
 
-        self.user.is_staff = True
-        self.user.save()
-        self.assertContains(self.client.get(PAGE), "Learned Lists")
-
-    def test_admin_center(self):
-        self.user.is_staff = self.user.is_superuser = False
-        self.user.save()
-        self.assertIsNone(self.admin_page())
-
-        self.user.is_staff = True
-        self.user.save()
-        source = self.admin_page()["source"].split(":")[0]
-        path = source.split("/plugins/smartparts/")[1]
-        self.assertTrue((files("inventree_smart_parts") / "static" / path).is_file())
-
-    def test_old_address_of_the_parameters(self):
-        answer = self.client.get("/plugin/smartparts/parameters/")
-        self.assertRedirects(
-            answer,
-            "/web/settings/admin/smartparts-admin/",
-            fetch_redirect_response=False,
+        answer = self.client.get(STATUS).json()["distributors"]
+        found = {entry["source"]: entry for entry in answer}
+        self.assertEqual(len(found), 5)
+        self.assertEqual(found["lcsc"]["state"], "ready")
+        self.assertIn("requests", found["lcsc"]["left"]["text"])
+        self.assertEqual(
+            (found["mouser"]["state"], found["mouser"]["left"]), ("no_key", None)
         )
+        self.assertEqual(found["tme"]["state"], "off")
+
+        self.client.logout()
+        self.assertIn(self.client.get(STATUS).status_code, (302, 401, 403))
+
+    def test_each_user_has_one_page(self):
+        self.assertEqual(self.page()["key"], "smartparts-admin")
+        self.assertIsNone(self.page("core"))
+        self.assertIn("settings_url", self.page()["context"])
+
+        self.be_a_normal_user()
+        self.assertIsNone(self.page())
+        self.assertEqual(self.page("core")["key"], "smartparts-status")
+        self.assertNotIn("settings_url", self.page("core")["context"])
+
+    def test_old_addresses_lead_to_the_page(self):
+        for expected in (
+            "/web/settings/admin/smartparts-admin/",
+            "/web/core/index/smartparts-status/",
+        ):
+            for old in ("", "settings/", "logs/", "parameters/"):
+                with self.subTest(old, expected=expected):
+                    self.assertRedirects(
+                        self.client.get(f"/plugin/smartparts/{old}"),
+                        expected,
+                        fetch_redirect_response=False,
+                    )
+            self.be_a_normal_user()

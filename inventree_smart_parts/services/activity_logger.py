@@ -148,6 +148,7 @@ def get_logs(
     level_filter: Optional[str] = None,
     limit: int = 200,
     user: Optional[str] = None,
+    offset: int = 0,
 ) -> List[Dict[str, Any]]:
     """
     Return the entries, newest first.
@@ -156,12 +157,16 @@ def get_logs(
         level_filter: Only entries of this level ('INFO', 'WARNING', 'ERROR')
         limit:        Maximum number of entries to return
         user:         Only entries of the user with this name
+        offset:       How many of the newest entries to leave out
     """
     found = []
     for entry in _parse(reversed(_read_lines())):
         if level_filter and entry.get("level") != level_filter.upper():
             continue
         if user and entry.get("user", "").lower() != user.lower():
+            continue
+        if offset > 0:
+            offset -= 1
             continue
         if len(found) >= limit:
             break
@@ -179,8 +184,3 @@ def clear_logs() -> None:
     with open(_path(), "a+", encoding="utf-8") as file:
         fcntl.flock(file, fcntl.LOCK_EX)
         file.truncate(0)
-
-
-def get_recent(n: int = 10) -> List[Dict[str, Any]]:
-    """Return the most recent n entries (newest first). Convenience wrapper."""
-    return get_logs(limit=n)

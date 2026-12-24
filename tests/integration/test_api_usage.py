@@ -47,9 +47,8 @@ class ApiUsageTest(LogTestCase):
         left = self.left()
         self.assertEqual((left["requests"], left["limit"]), (used, 1000))
         self.assertEqual(left["remaining"], 1000 - used)
-        for page in ("", "settings/"):
-            answer = self.client.get(f"/plugin/smartparts/{page}")
-            self.assertContains(answer, f"{1000 - used} of 1000 requests left today")
+        answer = self.client.get("/plugin/smartparts/api/v1/status/")
+        self.assertContains(answer, f"{1000 - used} of 1000 requests left today")
 
     def test_only_the_last_24_hours_count(self):
         hour = int(time.time() // 3600)

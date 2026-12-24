@@ -1,5 +1,8 @@
 /** What the panels on InvenTree's own pages have in common. */
 
+export const WARNING = 'var(--mantine-color-orange-text,#d9480f)';
+export const DIMMED = 'var(--mantine-color-dimmed,inherit)';
+
 const panels = new WeakMap(); // target -> { id, draw }
 
 /**
@@ -48,7 +51,7 @@ export async function request(url, body, language) {
     if (!response.ok) {
         // Errors of a field come as {"name": ["..."]}
         const [first] = Object.values(answer);
-        const reason = answer.detail || (Array.isArray(first) ? first[0] : Array.isArray(answer) && first) || `HTTP ${response.status}`;
+        const reason = answer.detail || answer.error || (Array.isArray(first) ? first[0] : Array.isArray(answer) && first) || `HTTP ${response.status}`;
         throw Object.assign(new Error(reason), { status: response.status, code: String(answer.code || '') });
     }
     return answer;
@@ -119,6 +122,70 @@ export function link(text, href) {
     const item = element('a', text);
     item.href = href;
     return item;
+}
+
+/** A list that is closed at first, so that all lists fit on the screen. */
+export function sectionOf(title, description) {
+    const root = element('details');
+    root.style.cssText = 'margin-top:8px;padding:8px 0;border-top:1px solid var(--mantine-color-default-border,#ccc)';
+    const heading = element('summary', title);
+    heading.style.cssText = 'cursor:pointer;font-size:1.1em;font-weight:600';
+    const about = element('p', description);
+    about.style.cssText = 'margin:4px 0 8px;color:var(--mantine-color-dimmed,inherit)';
+    root.append(heading, about);
+    return {
+        root,
+        about,
+        setCount(number, wrong = 0) {
+            heading.replaceChildren(element('span', title), countOf(number));
+            if (!wrong) return;
+            const note = element('span', ` ${wrong} to correct`);
+            note.style.cssText = `font-weight:400;color:${WARNING}`;
+            heading.append(note);
+        },
+    };
+}
+
+export function countOf(number) {
+    const root = element('span', ` (${number})`);
+    root.style.cssText = 'font-weight:400;color:var(--mantine-color-dimmed,inherit)';
+    return root;
+}
+
+/** Name, value if there is one, and buttons. They stand below each other if space is short. */
+export function line(name, value, buttons) {
+    const root = element('div');
+    root.style.cssText =
+        'display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;' +
+        'padding:8px 0;border-top:1px solid var(--mantine-color-default-border,#ccc)';
+    name.style.flex = '1 1 220px';
+    if (value) value.style.flex = '1 1 220px';
+    const parts = value ? [name, value] : [name];
+    for (const part of parts) part.style.minWidth = '0';
+    const actions = element('div');
+    actions.style.cssText = 'display:flex;gap:8px;flex:0 0 190px';
+    for (const item of buttons) item.style.padding = '4px 12px';
+    actions.append(...buttons);
+    root.append(...parts, ...(buttons.length ? [actions] : []));
+    return root;
+}
+
+export function input(label, value = '') {
+    const field = element('input');
+    field.type = 'text';
+    field.value = value;
+    field.placeholder = label;
+    field.setAttribute('aria-label', label);
+    field.style.cssText =
+        'padding:6px 10px;border-radius:4px;font:inherit;color:inherit;box-sizing:border-box;width:100%;' +
+        'border:1px solid var(--mantine-color-default-border,#ccc);background:var(--mantine-color-default,transparent)';
+    return field;
+}
+
+export function onEnter(field, action) {
+    field.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') action();
+    });
 }
 
 function csrfToken() {

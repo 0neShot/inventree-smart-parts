@@ -312,23 +312,49 @@ class SmartPartsPlugin(
     STATIC_URL_BASE = "/static/plugins/smartparts/inventree_smart_parts/ui"
 
     ADMIN_PAGE = "smartparts-admin"
+    PAGE = "smartparts-status"
+
+    def page_url(self, user) -> str:
+        """Return the address of the page of SmartParts that the user can open."""
+        from django.conf import settings
+
+        base = f"/{settings.FRONTEND_URL_BASE}"
+        if user.is_staff:
+            return f"{base}/settings/admin/{self.ADMIN_PAGE}/"
+        return f"{base}/core/index/{self.PAGE}/"
 
     def get_ui_panels(self, request, context, **kwargs):
-        """Add panels to the pages of assemblies and manufacturers."""
+        """Add the page of SmartParts, and panels for assemblies and manufacturers."""
+        from django.conf import settings
         from users.permissions import check_user_role
+
+        from .services import status
 
         panels = []
 
-        # A page of its own in the Admin Center, under "Plugin Provided"
-        if context.get("target_model") == "admincenter" and request.user.is_staff:
-            from .services import status
-
+        # A page of its own under "Plugin Provided". Administrators have it in the
+        # Admin Center with the lists, everyone else in the System Overview.
+        page = context.get("target_model")
+        if page == "admincenter" and request.user.is_staff:
             panels.append(
                 {
                     "key": self.ADMIN_PAGE,
                     "title": "SmartParts",
                     "icon": "ti:cpu:outline",
                     "source": f"{self.STATIC_URL_BASE}/admin_page.js:renderAdminPage",
+                    "context": {
+                        "checks": status.checks(self),
+                        "settings_url": f"/{settings.FRONTEND_URL_BASE}/settings/admin/plugin/smartparts/",
+                    },
+                }
+            )
+        elif page == "core" and not request.user.is_staff:
+            panels.append(
+                {
+                    "key": self.PAGE,
+                    "title": "SmartParts",
+                    "icon": "ti:cpu:outline",
+                    "source": f"{self.STATIC_URL_BASE}/status_page.js:renderStatusPage",
                     "context": {"checks": status.checks(self)},
                 }
             )
@@ -387,14 +413,17 @@ class SmartPartsPlugin(
             return False
 
     def get_ui_dashboard_items(self, request, context, **kwargs):
-        """Add a widget with links to the pages of the plugin."""
+        """Add a widget that says what is missing and links to the page."""
+        from .services import status
+
         return [
             {
                 "key": "smartparts-dashboard-widget",
                 "title": "Smart Parts",
-                "description": "Links to the status of the distributors and the activity log",
+                "description": "Says whether SmartParts works, and links to its page",
                 "icon": "ti:cpu:outline",
                 "source": f"{self.STATIC_URL_BASE}/smartparts_dashboard.js:renderSmartPartsDashboard",
+                "context": {"checks": status.checks(self)},
                 "options": {
                     "width": 4,
                     "height": 2,
@@ -579,6 +608,7 @@ class SmartPartsPlugin(
             mcp_tools,
             part_api,
             scan_api,
+            status_api,
             views,
         )
 
@@ -595,21 +625,21 @@ class SmartPartsPlugin(
         _ensure_global_scripts()
 
         return [
-            # Dashboard / Home
-            path("", views.dashboard, name="dashboard"),
+            # Pages of older versions, they lead to the page in InvenTree
+            path("", views.page, name="dashboard"),
+            path("settings/", views.page, name="settings"),
+            path("parameters/", views.page, name="parameter-dashboard"),
+            path("logs/", views.page, name="logs"),
             # Parts that are created in the background
             path("batch/status/<str:job_id>/", views.batch_status, name="batch-status"),
-            # Settings & Admin
-            path("settings/", views.plugin_settings, name="settings"),
-            path("parameters/", views.parameter_dashboard, name="parameter-dashboard"),
+            # Status, tests and log
+            path("api/v1/status/", status_api.Status.as_view(), name="api-v1-status"),
             path(
                 "api/test-connection/<str:provider>/",
                 views.test_connection,
                 name="test-connection",
             ),
-            # Logs
             path("api/requests/", views.api_requests, name="api-requests"),
-            path("logs/", views.logs_view, name="logs"),
             path("api/logs/", views.api_logs, name="api-logs"),
             path("api/logs/clear/", views.api_logs_clear, name="api-logs-clear"),
             # Lists in the Admin Center

@@ -70,12 +70,8 @@ function scan(listener, text, controlKeys = CONTROL_KEYS, enter = true) {
 }
 
 describe('browser', () => {
-  let scanner;
-
   before(async () => {
     setUpBrowser();
-    require(`${UI}/barcode_input.js`);
-    scanner = require(`${UI}/scanner.js`);
     await import(`${UI}/scanner_global.js`);
   });
 
@@ -83,15 +79,11 @@ describe('browser', () => {
   const german = { ...CONTROL_KEYS, '\x1d': { key: '+', code: 'BracketRight' } };
 
   for (const [layout, keys] of [['US', CONTROL_KEYS], ['German', german]]) {
-    it(`control characters typed with Ctrl, ${layout} keyboard`, async () => {
-      serverAnswers({ mpn: '1210L005/90WR' });
-      let scanned;
-      scanner.init((text) => { scanned = text; });
-      scan(listeners.at(-1), digikey.text, keys);
-      scanner.destroy();
-      await wait(0);
+    it(`control characters typed with Ctrl, ${layout} keyboard`, () => {
+      serverAnswers({ type: 'unknown' });
+      scan(listeners[0], digikey.text, keys);
 
-      assert.strictEqual(scanned, digikey.text);
+      assert.strictEqual(requests[0].body.barcode, digikey.text);
     });
   }
 
@@ -106,16 +98,14 @@ describe('browser', () => {
 
   for (const [name, text, ms, expected] of speeds) {
     it(`${expected ? 'recognises' : 'ignores'} ${name}`, async () => {
-      serverAnswers({ mpn: '' });
-      let scanned;
-      scanner.init((_text, parsed) => { scanned = parsed; });
+      serverAnswers({ type: 'unknown' });
+      clock += 1000;
       msPerKey = ms;
-      scan(listeners.at(-1), text);
+      scan(listeners[0], text);
       msPerKey = 5;
-      scanner.destroy();
       await wait(0);
 
-      assert.strictEqual(Boolean(scanned), expected);
+      assert.strictEqual(requests.length, expected ? 1 : 0);
     });
   }
 
@@ -128,17 +118,24 @@ describe('browser', () => {
 
   for (const [name, text, expected] of withoutEnter) {
     it(`${expected ? 'finishes' : 'does not finish'} ${name} without Enter`, async () => {
-      serverAnswers({ mpn: '' });
-      const scanned = [];
-      scanner.init((_text, parsed) => scanned.push(parsed));
-      scan(listeners.at(-1), text, CONTROL_KEYS, false);
+      serverAnswers({ type: 'unknown' });
+      clock += 1000;
+      scan(listeners[0], text, CONTROL_KEYS, false);
       await wait(400);
-      press(listeners.at(-1), 'Escape');
-      scanner.destroy();
 
-      assert.strictEqual(scanned.length, expected ? 1 : 0);
+      assert.strictEqual(requests.length, expected ? 1 : 0);
     });
   }
+
+  it('leaves the field of the scanner test alone', () => {
+    serverAnswers({ type: 'unknown' });
+    clock += 1000;
+    document.activeElement = { hasAttribute: (name) => name === 'data-smartparts-scan-test' };
+    scan(listeners[0], digikey.text);
+    document.activeElement = null;
+
+    assert.strictEqual(requests.length, 0);
+  });
 
   it('finishes a label without Enter on any InvenTree page', async () => {
     serverAnswers({ type: 'unknown' });

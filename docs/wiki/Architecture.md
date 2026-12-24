@@ -22,7 +22,7 @@ Every way in uses the same services, so that all of them find and create the sam
 | `supplier_import.py` | Distributors in InvenTree's import dialog |
 | `api.py`, `part_api.py`, `bom_api.py` | The REST API, with InvenTree's roles |
 | `mcp_tools.py` | The tools for language models. They call the REST API |
-| `views.py` | The pages of SmartParts and their older addresses |
+| `views.py` | Older addresses, and routes that are no DRF views |
 | `api_clients/` | One client for each distributor |
 | `services/part_search.py` | Search, merge and category |
 | `services/part_creator.py` | Creates and updates parts |
@@ -37,7 +37,7 @@ Every way in uses the same services, so that all of them find and create the sam
 | `services/status.py` | What is missing for SmartParts to work completely |
 | `services/activity_logger.py` | Recent Activity |
 | `batch/jobs.py` | Long work in the background worker |
-| `static/`, `templates/` | Tabs, scanner and pages |
+| `static/` | Tabs, the page of SmartParts (`status_page.js`, `admin_page.js`) and the scanner |
 
 ## Rules
 

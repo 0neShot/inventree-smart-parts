@@ -6,7 +6,7 @@ Start with the keys of your distributors. The other settings have useful default
 
 ## Distributors
 
-A distributor is searched if it is enabled and has its keys. **Status and Tests** on the SmartParts page shows the state and has a **Test** button for each. Every user can open it.
+A distributor is searched if it is enabled and has its keys. The [page of SmartParts](#the-page-of-smartparts) shows the state and has a **Test** button for each.
 
 | Distributor | Settings | Where to get the keys |
 | :--- | :--- | :--- |
@@ -22,7 +22,7 @@ Each has a switch as well: `MOUSER_ENABLED`, `DIGIKEY_ENABLED` and `LCSC_ENABLED
 
 ### How many requests are left
 
-The SmartParts page and **Status and Tests** show it for each distributor. Recent Activity has a warning when less than a tenth is left, and when the limit is reached.
+The page of SmartParts shows it for each distributor. Recent Activity has a warning when less than a tenth is left, and when the limit is reached.
 
 | Setting | Default | Where the number of requests comes from |
 | :--- | :--- | :--- |
@@ -66,7 +66,7 @@ If the distributor's limit is reached, searches go on with the other distributor
 
 ## Lists that SmartParts learns
 
-They are in the **Admin Center** on the page **SmartParts**, at the bottom left under "Plugin Provided". At the top, it says what is missing for SmartParts to work completely.
+They are on the page of SmartParts in the **Admin Center**.
 
 | List | What it is for |
 | :--- | :--- |
@@ -76,6 +76,15 @@ They are in the **Admin Center** on the page **SmartParts**, at the bottom left 
 | Names of parameters | Names of a distributor and yours, and those to ignore. |
 
 Each entry is saved on its own. Recent Activity shows who changed it.
+
+## The page of SmartParts
+
+It says what is missing for SmartParts to work completely. Below are the distributors with their tests, Recent Activity and the scanner test. The entry **SmartParts** is at the bottom left under "Plugin Provided":
+
+* for administrators in the **Admin Center**, together with the lists above
+* for everyone else in the **System Overview**, which the navigation menu opens with **Users** or **Groups**
+
+`https://<your-server>/plugin/smartparts/` leads each user to the right one, and so does the widget **Smart Parts** on the dashboard. Recent Activity needs the role to view parts.
 
 ## Roles
 

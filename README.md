@@ -41,7 +41,7 @@ You need InvenTree 1.6 or newer with its background worker.
 3. Turn on these InvenTree settings for plugins, then restart once more:
    * **Enable URL integration** and **Enable interface integration**, for the pages and tabs
    * **Enable event integration**, so that SmartParts learns from corrections and completes new parts
-4. Enter the keys of your distributors in the settings of the plugin. LCSC needs none. **Status and Tests** on the SmartParts page has a **Test** button for each.
+4. Enter the keys of your distributors in the settings of the plugin. LCSC needs none. The [page of SmartParts](docs/wiki/Configuration.md#the-page-of-smartparts) has a **Test** button for each.
 
 This text describes the current state of the `main` branch. What is not released yet is listed at the top of the [changelog](https://github.com/0neShot/inventree-smart-parts/blob/main/CHANGELOG.md). To try it before the release, enter `git+https://github.com/0neShot/inventree-smart-parts.git` as the source URL as well.
 

@@ -1,8 +1,8 @@
 """
 Views
 =====
-Django views for the Smart Parts plugin UI.
-All views are served under /plugin/smartparts/.
+Django views that answer with JSON, under /plugin/smartparts/. The pages are panels
+in InvenTree, see get_ui_panels in core.py.
 """
 
 import json
@@ -11,11 +11,10 @@ from datetime import datetime, timezone
 from functools import wraps
 
 from django.http import JsonResponse
-from django.shortcuts import redirect, render
+from django.shortcuts import redirect
 from django.views.decorators.csrf import (
     csrf_exempt,
     csrf_protect,
-    ensure_csrf_cookie,
 )
 
 logger = logging.getLogger("inventree_smart_parts.views")
@@ -25,7 +24,6 @@ logger = logging.getLogger("inventree_smart_parts.views")
 from .services.activity_logger import (
     count_logs,
     get_logs,
-    get_recent,
     log_activity,
     source_of,
 )
@@ -98,32 +96,6 @@ def browser_or_token(view):
         return protected(request, *args, **kwargs)
 
     return wrapper
-
-
-# ═══════════════════════════════════════════════════════════════════
-#  Dashboard
-# ═══════════════════════════════════════════════════════════════════
-
-
-@ensure_csrf_cookie
-def dashboard(request):
-    """Start page: status of the distributors and recent activity."""
-    plugin = _get_plugin()
-    context = {
-        "plugin": plugin,
-        "recent_logs": (
-            get_recent(10) if request.user.has_perm("part.view_part") else []
-        ),
-        "requests_left": _requests_left(plugin),
-        "mouser_enabled": plugin.get_setting("MOUSER_ENABLED") if plugin else False,
-        "digikey_enabled": plugin.get_setting("DIGIKEY_ENABLED") if plugin else False,
-        "lcsc_enabled": plugin.get_setting("LCSC_ENABLED") if plugin else False,
-        "element14_enabled": (
-            plugin.get_setting("ELEMENT14_ENABLED") if plugin else False
-        ),
-        "tme_enabled": plugin.get_setting("TME_ENABLED") if plugin else False,
-    }
-    return render(request, "inventree_smart_parts/dashboard.html", context)
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -245,64 +217,13 @@ def batch_status(request, job_id: str):
 
 
 # ═══════════════════════════════════════════════════════════════════
-#  Settings
+#  Status and tests
 # ═══════════════════════════════════════════════════════════════════
 
 
-@ensure_csrf_cookie
-def plugin_settings(request):
-    """What works, what is missing, and tests for it. For every user."""
-    from .services import status
-
-    plugin = _get_plugin()
-    checks = status.checks(plugin) if plugin else []
-    context = {
-        "problems": [check for check in checks if not check["ok"]],
-        "working": [check["name"] for check in checks if check["ok"]],
-        "settings_url": _admin_url("plugin/smartparts"),
-        "lists_url": _admin_url(plugin.ADMIN_PAGE) if plugin else "",
-        "plugin": plugin,
-        "mouser_enabled": plugin.get_setting("MOUSER_ENABLED") if plugin else False,
-        "requests_left": _requests_left(plugin),
-        "mouser_has_key": (
-            bool(plugin.get_setting("MOUSER_API_KEY")) if plugin else False
-        ),
-        "digikey_enabled": plugin.get_setting("DIGIKEY_ENABLED") if plugin else False,
-        "digikey_has_key": (
-            bool(plugin.get_setting("DIGIKEY_CLIENT_ID")) if plugin else False
-        ),
-        "lcsc_enabled": plugin.get_setting("LCSC_ENABLED") if plugin else False,
-        "element14_enabled": (
-            plugin.get_setting("ELEMENT14_ENABLED") if plugin else False
-        ),
-        "element14_has_key": (
-            bool(plugin.get_setting("ELEMENT14_API_KEY")) if plugin else False
-        ),
-        "element14_store": (
-            plugin.get_setting("ELEMENT14_STORE") or "uk.farnell.com"
-            if plugin
-            else "uk.farnell.com"
-        ),
-        "tme_enabled": plugin.get_setting("TME_ENABLED") if plugin else False,
-        "tme_has_token": bool(plugin.get_setting("TME_API_TOKEN")) if plugin else False,
-        "tme_country": plugin.get_setting("TME_COUNTRY") or "DE" if plugin else "DE",
-        "tme_currency": (
-            plugin.get_setting("TME_CURRENCY") or "EUR" if plugin else "EUR"
-        ),
-    }
-    return render(request, "inventree_smart_parts/settings_page.html", context)
-
-
-def _admin_url(page: str) -> str:
-    """Return the address of a page in InvenTree's Admin Center."""
-    from django.conf import settings
-
-    return f"/{settings.FRONTEND_URL_BASE}/settings/admin/{page}/"
-
-
-def parameter_dashboard(request):
-    """The lists of parameters moved to the Admin Center."""
-    return redirect(_admin_url(_get_plugin().ADMIN_PAGE))
+def page(request):
+    """The pages of older versions lead to the page of SmartParts in InvenTree."""
+    return redirect(_get_plugin().page_url(request.user))
 
 
 @browser_or_token
@@ -357,12 +278,6 @@ def test_connection(request, provider: str):
 # ═══════════════════════════════════════════════════════════════════
 #  Logs
 # ═══════════════════════════════════════════════════════════════════
-
-
-@ensure_csrf_cookie
-def logs_view(request):
-    """Activity log viewer page."""
-    return render(request, "inventree_smart_parts/logs.html", {})
 
 
 @browser_or_token
@@ -480,11 +395,15 @@ def api_category_parameters(request):
 def api_logs(request):
     """AJAX: Return activity logs as JSON."""
     level_filter = request.GET.get("level", "") or None
-    limit = min(int(request.GET.get("limit", 200)), 1000)
+    try:
+        limit = min(max(int(request.GET.get("limit", 200)), 0), 1000)
+        offset = max(int(request.GET.get("offset", 0)), 0)
+    except ValueError:
+        return JsonResponse({"error": "limit and offset must be numbers"}, status=400)
 
     user = request.GET.get("user", "").strip()
 
-    logs = get_logs(level_filter=level_filter, limit=limit, user=user)
+    logs = get_logs(level_filter=level_filter, limit=limit, user=user, offset=offset)
     return JsonResponse({"logs": logs, "total": count_logs()})
 
 

@@ -4,9 +4,9 @@ SmartParts works with any 2D scanner that types like a keyboard, by USB or Bluet
 
 ## Test it
 
-1. Open the SmartParts page, then **Status and Tests**, and go to **Scanner Diagnostic Tool**.
+1. Open the [page of SmartParts](Configuration#the-page-of-smartparts), and there **Scanner test**.
 2. Click into the field and scan the label of a bag.
-3. The table shows what was read. Compare MPN and quantity with the label.
+3. It says whether the separators arrive, and what was read. Compare MPN and quantity with the label.
 
 If they are right, you are done. If not, the separators are probably missing.
 
@@ -66,7 +66,7 @@ A scanner set to German on a German Mac sends some wrong characters. SmartParts 
 
 ## What happens after a scan
 
-You can scan on every page of InvenTree and on the SmartParts page. You do not have to click into a field first.
+You can scan on every page of InvenTree. You do not have to click into a field first.
 
 | You scan | What happens |
 | :--- | :--- |
