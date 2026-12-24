@@ -73,9 +73,9 @@ Leave a value empty if the distributor does not have it. Never invent an order n
 | :--- | :--- |
 | `api_clients/__init__.py` | The class |
 | `core.py` | The settings `ARROW_ENABLED` and `ARROW_API_KEY`, this one with `"protected": True`, and the name in the default of `API_PRIORITY` |
-| `services/part_search.py` | The name in `SOURCES`, the settings in `_KEYS`, and the client in `_client_options()` |
-| `supplier_import.py` | The name for the import dialog in `NAMES` |
-| `views.py`, `templates/`, `static/` | The state and the **Test** button on the SmartParts pages. Search for `tme` to find the places |
+| `services/part_search.py` | The name in `SOURCES`, its label in `NAMES`, the settings in `_KEYS`, and the client in `_client_options()` |
+
+The import dialog and the page of SmartParts, with its **Test** button, then show it by themselves.
 
 If its labels are not read yet, see "A new label format" in [CONTRIBUTING.md](https://github.com/0neShot/inventree-smart-parts/blob/main/CONTRIBUTING.md).
 

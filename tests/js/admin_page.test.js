@@ -3,30 +3,9 @@
 const assert = require('node:assert');
 const { beforeEach, it } = require('node:test');
 const path = require('node:path');
+const { Node } = require('./fake_page.js');
 
 const PANEL = path.join(__dirname, '../../inventree_smart_parts/static/inventree_smart_parts/ui/admin_page.js');
-
-/** Just enough of a page for the panel. */
-class Node {
-  constructor(tag) {
-    Object.assign(this, { tag, children: [], style: {}, listeners: {}, attributes: {}, own: '', value: '' });
-  }
-  set textContent(text) { this.own = text; this.children = []; }
-  get textContent() { return this.own + this.children.map((child) => child.textContent).join(''); }
-  append(...nodes) { for (const node of nodes) this.take(node, this.children.length); }
-  take(node, index) {
-    if (node.parent) node.parent.children = node.parent.children.filter((child) => child !== node);
-    node.parent = this;
-    this.children.splice(index, 0, node);
-  }
-  after(node) { this.parent.take(node, this.parent.children.indexOf(this) + 1); }
-  replaceChildren(...nodes) { this.children = []; this.append(...nodes); }
-  setAttribute(name, value) { this.attributes[name] = value; }
-  addEventListener(name, listener) { this.listeners[name] = listener; }
-  all(tag) { return this.children.flatMap((child) => [...(child.tag === tag ? [child] : []), ...child.all(tag)]); }
-  querySelector(tag) { return this.all(tag)[0]; }
-  focus() {}
-}
 
 const STATE = {
   categories: [{ name: 'MLCC', value: 'Capacitors', ignored: false, missing: true }],
@@ -35,6 +14,12 @@ const STATE = {
   unknown_parameters: [{ name: 'esr', count: 3 }],
   category_choices: ['Capacitors'],
   parameter_choices: ['ESR'],
+};
+
+// What the sections of status_page.js ask for
+const OTHERS = {
+  '/plugin/smartparts/api/v1/status/': { distributors: [] },
+  '/plugin/smartparts/api/logs/': { logs: [] },
 };
 
 let sent;
@@ -52,10 +37,11 @@ const click = async (item) => { await item.listeners.click(); await settle(); };
 beforeEach(async () => {
   sent = [];
   answer = { ok: true, body: STATE };
+  global.window = globalThis;
   global.document = { createElement: (tag) => new Node(tag), cookie: 'csrftoken=x' };
   global.fetch = async (url, options) => {
     if (options?.body) sent.push(JSON.parse(options.body));
-    const { ok, body } = options?.body ? answer : { ok: true, body: STATE };
+    const { ok, body } = options?.body ? answer : { ok: true, body: OTHERS[url.split('?')[0]] || STATE };
     return { ok, status: ok ? 200 : 400, headers: new Map([['content-type', 'application/json']]), json: async () => body };
   };
   target = new Node('div');
@@ -113,7 +99,7 @@ it('goes to the last page if the shown one is gone', async () => {
 });
 
 it('maps an unknown parameter', async () => {
-  target.all('input')[0].value = 'ESR';
+  target.all('input').find((input) => input.placeholder === 'Your parameter').value = 'ESR';
   answer = { ok: true, body: { ...STATE, unknown_parameters: [] } };
   await click(buttons('Save')[0]);
 

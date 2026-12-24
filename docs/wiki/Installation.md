@@ -28,9 +28,9 @@ InvenTree has a switch for each thing that plugins may do. Turn on these in the 
 
 ## Check it
 
-1. Open `https://<your-server>/plugin/smartparts/`. The SmartParts page appears.
+1. Open `https://<your-server>/plugin/smartparts/`. The [page of SmartParts](Configuration#the-page-of-smartparts) in InvenTree appears and says what is missing.
 2. Enter the keys of your distributors, see [Configuration](Configuration). LCSC works without one.
-3. Open **Status and Tests** on the SmartParts page. It says what is missing. Press **Test** for each distributor.
+3. Press **Test** for each distributor on the page of SmartParts.
 4. [Import a part](Creating-Parts#one-part) that you know.
 
 ## Update

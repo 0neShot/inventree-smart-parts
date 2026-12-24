@@ -33,8 +33,8 @@ make lint
 ### A new label format
 
 A label that does not scan becomes a new entry in `tests/barcodes.json`, with the
-scanned text and what must be read from it. The settings page shows the text
-under "Scanner Diagnostic Tool". Replace order numbers and serial numbers.
+scanned text and what must be read from it. The page of SmartParts
+shows the text under "Scanner test". Replace order numbers and serial numbers.
 
 If no existing format fits, add a module with a `read(text)` function to
 `inventree_smart_parts/services/label_formats/` and name it in `FORMATS` in the

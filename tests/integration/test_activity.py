@@ -18,6 +18,8 @@ from stock.models import StockLocation
 from .test_create import CreateTestCase
 from .test_import import add_part, found
 
+from inventree_smart_parts.services.activity_logger import log_activity
+
 
 class LogTestCase(CreateTestCase):
     """Test case with an empty activity log of its own."""
@@ -39,7 +41,7 @@ class LogTestCase(CreateTestCase):
 
 
 class ActivityTest(LogTestCase):
-    def test_pages(self):
+    def test_user_and_way(self):
         shelf = StockLocation.objects.get()
         part = add_part("LM358")
         self.receive(part.pk, quantity=2, location=shelf.pk)
@@ -54,7 +56,24 @@ class ActivityTest(LogTestCase):
             ],
         )
         self.assertEqual(self.entries(user="somebody"), [])
-        self.assertContains(self.client.get("/plugin/smartparts/"), "testuser · Web")
+
+    def test_pages(self):
+        for i in range(5):
+            log_activity("INFO", f"Entry {i}", user="ada")
+            log_activity("ERROR", f"Failure {i}", user="grace")
+
+        def page(**query):
+            return [message for _, _, message in self.entries(**query)]
+
+        self.assertEqual(page(limit=2), ["Failure 4", "Entry 4"])
+        self.assertEqual(page(limit=2, offset=2), ["Failure 3", "Entry 3"])
+        self.assertEqual(page(limit=2, offset=4, user="ada"), ["Entry 0"])
+        self.assertEqual(
+            page(limit=2, offset=1, level="ERROR"), ["Failure 3", "Failure 2"]
+        )
+        self.assertEqual(page(limit=2, offset=10), [])
+        wrong = self.client.get("/plugin/smartparts/api/logs/", {"offset": "x"})
+        self.assertEqual(wrong.status_code, 400)
 
     def test_api_token(self):
         token = self.client.get("/api/user/token/", {"name": "script"}).json()["token"]

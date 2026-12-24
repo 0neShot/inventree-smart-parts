@@ -1,27 +1,20 @@
 /**
- * Smart Parts – Dashboard Widget
- *
- * Links to the pages of the plugin on InvenTree's dashboard. Parts are created in
- * InvenTree itself. With the widget, labels can be scanned on every page.
+ * The widget on InvenTree's dashboard: what is missing, and a link to the page of
+ * SmartParts. With the widget, labels can be scanned on every page.
  */
 
 import './scanner_global.js';
-
-const LINKS = [
-    ['', 'Overview', 'Distributors and recent activity'],
-    ['settings/', 'Status and Tests', 'Connection and scanner'],
-];
+import { element, link } from './panel_helpers.js';
+import { statusOf } from './status_page.js';
 
 export function renderSmartPartsDashboard(target, context) {
     if (!target) return;
-
-    const rows = LINKS.map(
-        ([path, label, description]) => `
-            <a href="/plugin/smartparts/${path}" target="_self"
-               style="display:block;padding:6px 0;color:inherit;text-decoration:none;">
-                <strong style="color:#6366f1;">${label}</strong>
-                <span style="opacity:.7;font-size:.85rem;">${description}</span>
-            </a>`
+    const root = element('div');
+    root.style.cssText = 'padding:12px 16px;height:100%;overflow:auto;box-sizing:border-box;overflow-wrap:anywhere';
+    // The server knows which page is the right one for the user
+    root.append(
+        statusOf(context?.context?.checks || []),
+        link('Distributors, activity and scanner test', '/plugin/smartparts/')
     );
-    target.innerHTML = `<div style="padding:12px 16px;height:100%;overflow:auto;box-sizing:border-box;">${rows.join('')}</div>`;
+    target.replaceChildren(root);
 }

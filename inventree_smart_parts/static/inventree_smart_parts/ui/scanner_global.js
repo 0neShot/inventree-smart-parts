@@ -107,9 +107,10 @@ const BAG_KEY = 'smartparts-booked-bag';
     offerAnother(code, go).catch((error) => console.warn('SmartParts:', error));
   }
 
-  /** InvenTree's own fields for a code get the scan themselves. */
-  function isInvenTreeScanField(field) {
+  /** InvenTree's own fields for a code get the scan themselves, and so does the scanner test. */
+  function isScanField(field) {
     return (
+      Boolean(field?.hasAttribute?.('data-smartparts-scan-test')) ||
       field?.getAttribute?.('aria-label') === 'barcode-scan-keyboard-input' ||
       Boolean(field?.labels?.[0]?.textContent.startsWith('Barcode data'))
     );
@@ -154,12 +155,7 @@ const BAG_KEY = 'smartparts-booked-bag';
       return;
     }
 
-    // Yield if a local dedicated scanner is active on this page (the scanner test, with scanner.js)
-    if (typeof window !== 'undefined' && window._smartparts_local_scanner_active === true) {
-      return;
-    }
-
-    if (!isOpen() && isInvenTreeScanField(document.activeElement)) return;
+    if (!isOpen() && isScanField(document.activeElement)) return;
 
     const now = e.timeStamp || Date.now();
     const delta = now - _lastTime;
