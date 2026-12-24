@@ -2,6 +2,8 @@
 
 All notable changes to SmartParts are documented in this file.
 
+<!-- towncrier release notes start -->
+
 ## [Unreleased]
 
 ### Added

@@ -3,3 +3,4 @@ flake8==7.3.0
 openpyxl>=3.0.0
 pytest==9.0.1
 requests>=2.25.0
+towncrier==26.9.0
