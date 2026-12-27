@@ -101,6 +101,14 @@ def browser_or_token(view):
     return wrapper
 
 
+def _json_body(request) -> dict:
+    """Return the JSON object in the request, or raise ValueError."""
+    body = json.loads(request.body)
+    if not isinstance(body, dict):
+        raise ValueError("The body is no JSON object")
+    return body
+
+
 # ═══════════════════════════════════════════════════════════════════
 #  Shared Search Helper
 # ═══════════════════════════════════════════════════════════════════
@@ -315,11 +323,13 @@ def api_category_parameters(request):
     # ── Parse input ───────────────────────────────────────────────────────────
     if request.method == "POST":
         try:
-            body = json.loads(request.body)
-        except json.JSONDecodeError:
+            body = _json_body(request)
+        except ValueError:
             return JsonResponse({"error": "Invalid JSON"}, status=400)
         category_id = body.get("category_id")
         raw_attributes = body.get("attributes") or []
+        if not isinstance(raw_attributes, list):
+            return JsonResponse({"error": "attributes must be a list"}, status=400)
     else:
         category_id_str = request.GET.get("category_id", "")
         try:
@@ -481,7 +491,7 @@ def _part_data_to_dict(pd) -> dict:
 def _label_template_setting(plugin) -> int:
     """Return the ID of the label template from the settings, or 0."""
     value = str(plugin.get_setting("DEFAULT_STOCK_LABEL"))
-    return int(value) if value.isdigit() else 0
+    return int(value) if value.isdecimal() else 0
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -549,11 +559,12 @@ def api_v1_import(request):
 
     # ── Parse body ──────────────────────────────────────────────────
     try:
-        body = json.loads(request.body)
-    except json.JSONDecodeError:
+        body = _json_body(request)
+    except ValueError:
         return JsonResponse({"error": "Invalid JSON"}, status=400)
 
-    mpn = body.get("mpn", "").strip()
+    mpn = body.get("mpn")
+    mpn = mpn.strip() if isinstance(mpn, str) else ""
     if not mpn:
         return JsonResponse({"error": "mpn is required"}, status=400)
 
@@ -744,11 +755,12 @@ def api_v1_raw_lookup(request):
 
     # ── Parse body ──────────────────────────────────────────────────
     try:
-        body = json.loads(request.body)
-    except json.JSONDecodeError:
+        body = _json_body(request)
+    except ValueError:
         return JsonResponse({"error": "Invalid JSON"}, status=400)
 
-    mpn = body.get("mpn", "").strip()
+    mpn = body.get("mpn")
+    mpn = mpn.strip() if isinstance(mpn, str) else ""
     if not mpn:
         return JsonResponse({"error": "mpn is required"}, status=400)
 
@@ -1269,7 +1281,7 @@ def _barcode_lookup(request) -> dict:
                 part = sup.part
 
         # 5. Fallback: if mpn is purely digits, check if it's a Part PK directly
-        if not part and mpn and mpn.isdigit():
+        if not part and mpn and mpn.isdecimal():
             part = Part.objects.filter(pk=int(mpn)).first()
 
     except Exception as exc:

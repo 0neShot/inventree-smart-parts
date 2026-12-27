@@ -245,6 +245,14 @@ class SupplierImportTest(ImportTestCase):
             self.logs()[0][1:], ("Import dialog", "Supplier parts added: Amplifier")
         )
 
+    def test_a_manufacturer_part_without_a_manufacturer(self):
+        part = Part.objects.create(name="LM358DR", description="Made up")
+        ManufacturerPart.objects.create(part=part, manufacturer=None, MPN="LM358DR")
+        self.run_import(part_id=part.pk)
+        self.assertEqual(
+            part.manufacturer_parts.exclude(manufacturer=None).get().MPN, "LM358DR"
+        )
+
     @skipIf(
         tuple(inventreeVersionTuple()[:2]) < (1, 7), "InvenTree does not tell the user"
     )

@@ -74,10 +74,7 @@ def read(name: str, content: bytes, columns: dict = None, edits: dict = None) ->
         tables = [_read_excel(content)]
     elif name.lower().endswith((".csv", ".txt")):
         text = _decode(content)
-        tables = [
-            list(csv.reader(io.StringIO(text), delimiter=delimiter))
-            for delimiter in ",;\t|"
-        ]
+        tables = [_read_csv(text, delimiter) for delimiter in ",;\t|"]
     else:
         raise ValueError("Please use a .csv or .xlsx file")
 
@@ -105,6 +102,15 @@ def read(name: str, content: bytes, columns: dict = None, edits: dict = None) ->
     return Bom(headers, recognised, _merge(kept), len(lines) - len(kept))
 
 
+def _read_csv(text: str, delimiter: str) -> list:
+    # Every kind of line end becomes "\n", older programs on a Mac write only "\r"
+    lines = io.StringIO(text, newline=None)
+    try:
+        return list(csv.reader(lines, delimiter=delimiter))
+    except csv.Error:
+        return []  # for example a cell that never ends
+
+
 def _read_excel(content: bytes) -> list:
     from openpyxl import load_workbook
 
@@ -120,11 +126,13 @@ def _read_excel(content: bytes) -> list:
 
 def _decode(content: bytes) -> str:
     if content.startswith((b"\xff\xfe", b"\xfe\xff")):
-        return content.decode("utf-16")
-    try:
-        return content.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        return content.decode("cp1252", errors="replace")
+        text = content.decode("utf-16", errors="replace")
+    else:
+        try:
+            text = content.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = content.decode("cp1252", errors="replace")
+    return text.replace("\0", "")  # PostgreSQL cannot save it
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -300,7 +308,9 @@ def number(text: str):
         value = Decimal(text.replace(",", "."))
     except InvalidOperation:
         return None
-    return value if value.is_finite() else None
+    # "1E999999" would be a text with a million digits
+    is_usable = value.is_finite() and abs(value.adjusted()) < 20
+    return value if is_usable else None
 
 
 def _text(value: Decimal) -> str:
