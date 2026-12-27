@@ -10,6 +10,8 @@ from django.contrib.auth import get_user_model
 
 from common.models import DataOutput, Parameter
 
+from inventree_smart_parts.services import value_check
+
 from .test_create import CreateTestCase
 from .test_import import add_part, found, parameter, set_parameter
 from .test_mcp import McpTestCase
@@ -81,6 +83,15 @@ class ValueCheckTest(CreateTestCase):
         file = self.client.get(f"{API}{job['job']}/?csv=true").content.decode()
         rows = list(csv.DictReader(io.StringIO(file.lstrip("\ufeff"))))
         self.assertEqual((rows[0]["name"], rows[0]["distributor"]), ("C1", "100 nF"))
+
+    def test_a_name_is_no_formula_in_a_spreadsheet(self):
+        self.assertEqual(
+            [
+                value_check.for_spreadsheet(text)
+                for text in ("=1+1", "@SUM(A1)", "+A1", "-40 °C", "+5V", "100 nF", 7)
+            ],
+            ["'=1+1", "'@SUM(A1)", "'+A1", "-40 °C", "+5V", "100 nF", 7],
+        )
 
     def test_right_and_changed_values(self):
         self.add("C1", "100")

@@ -5,6 +5,7 @@ Plugin class definition with all InvenTree mixins, settings, and URL routing.
 """
 
 import logging
+import posixpath
 
 from django.core.validators import MinValueValidator
 from django.urls import path
@@ -640,9 +641,6 @@ class SmartPartsPlugin(
         # ── Ensure /media/ is served even without reverse proxy (DEBUG=False) ──
         _ensure_media_url_served()
 
-        # ── Ensure InvenTree global setting has browser UA for external image downloads ──
-        _ensure_download_user_agent()
-
         # ── Ensure global barcode scanner script is injected into InvenTree web UI ──
         _ensure_global_scripts()
 
@@ -794,7 +792,15 @@ def _serve_media(request, path, document_root=None):
     from django.views.static import serve
 
     response = serve(request, path, document_root=document_root)
-    if path.startswith("attachments/"):
+    if response.status_code != 200:
+        return response
+    # serve() also accepts other spellings, such as "//attachments/a.html"
+    folder = posixpath.normpath(path).lstrip("/").split("/")[0].lower()
+    content_type = response.get("Content-Type", "").split(";")[0]
+    is_harmless = content_type == "application/pdf" or (
+        content_type.startswith("image/") and "xml" not in content_type
+    )
+    if folder == "attachments" or not is_harmless:
         # An uploaded HTML or SVG file must not run as a page of InvenTree
         response["Content-Disposition"] = "attachment"
     return response
@@ -827,31 +833,6 @@ def _ensure_media_url_served():
         logger.info("SmartParts: Added media file serve route to root urlpatterns")
     except Exception as e:
         logger.warning(f"SmartParts: Could not ensure media route: {e}")
-
-
-def _ensure_download_user_agent():
-    """
-    Ensure InvenTree's global setting INVENTREE_DOWNLOAD_FROM_URL_USER_AGENT is configured.
-    When left blank, InvenTree uses Python-requests default User-Agent, which is blocked
-    by distributors with bot protection (e.g. Mouser's Akamai firewall).
-    """
-    try:
-        from common.models import InvenTreeSetting
-
-        current_ua = InvenTreeSetting.get_setting(
-            "INVENTREE_DOWNLOAD_FROM_URL_USER_AGENT", ""
-        )
-        if not current_ua:
-            InvenTreeSetting.set_setting(
-                "INVENTREE_DOWNLOAD_FROM_URL_USER_AGENT",
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-                None,
-            )
-            logger.info(
-                "SmartParts: Configured INVENTREE_DOWNLOAD_FROM_URL_USER_AGENT for external image downloads"
-            )
-    except Exception as e:
-        logger.warning(f"SmartParts: Could not set download user agent: {e}")
 
 
 def _ensure_global_scripts():
@@ -939,10 +920,9 @@ def _ensure_plugin_static_served():
         logger.warning(f"SmartParts: Could not ensure plugin static route: {e}")
 
 
-# Configure media serving, plugin static serving, download UA, and global scanner script immediately on plugin module load
+# Configure media serving, plugin static serving and global scanner script immediately on plugin module load
 _ensure_media_url_served()
 _ensure_plugin_static_served()
-_ensure_download_user_agent()
 _ensure_global_scripts()
 
 

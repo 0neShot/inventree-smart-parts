@@ -9,6 +9,7 @@ A check runs in the background worker in steps. Its state is a DataOutput, like 
 a batch in batch/jobs.py, and InvenTree deletes it after a few days.
 """
 
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -227,6 +228,12 @@ def _check_parts(plugin, part_ids: list, state: dict, pool) -> None:
             continue
         state["failures"] = 0
         _compare(part, numbers[pk], data.parameters, state)
+
+
+def for_spreadsheet(value):
+    """Mark a text that Excel would run as a formula."""
+    is_formula = re.match(r"[=@]|[+-](?![\d.,])", str(value))
+    return f"'{value}" if is_formula else value
 
 
 def _manufacturer_part(part):

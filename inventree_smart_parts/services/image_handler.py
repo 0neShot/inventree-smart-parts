@@ -6,20 +6,22 @@ from distributor APIs to InvenTree parts.
 
 Features:
 - Multi-source fallback (tries each distributor's image URL)
-- Content-Type validation (only real images accepted)
+- Only images that InvenTree can use are accepted, the format is detected
 - File-size limits (skip oversized or tiny files)
-- Image dimension validation via header probing
 - Retry with exponential backoff
-- Automatic format detection
 """
 
+import io
 import os
 import logging
 import tempfile
+import time
 from typing import Optional, List, Dict, Tuple
 from dataclasses import dataclass
+from urllib.parse import urlparse
 
 import requests
+from PIL import Image
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
@@ -32,25 +34,16 @@ logger = logging.getLogger("inventree_smart_parts.services.image_handler")
 MAX_IMAGE_SIZE = 10 * 1024 * 1024  # 10 MB
 MIN_IMAGE_SIZE = 512  # 512 bytes (skip tiny/corrupt)
 DOWNLOAD_TIMEOUT = 15  # seconds
+MAX_SEARCH_TIME = 30  # seconds, then no other distributor is tried
 MAX_RETRIES = 2
 
-ALLOWED_CONTENT_TYPES = {
-    "image/jpeg": ".jpg",
-    "image/png": ".png",
-    "image/webp": ".webp",
-    "image/gif": ".gif",
-    "image/svg+xml": ".svg",
-    "image/bmp": ".bmp",
-}
-
-# Magic bytes for validating actual image data
-IMAGE_MAGIC = {
-    b"\xff\xd8\xff": ".jpg",  # JPEG
-    b"\x89PNG\r\n\x1a\n": ".png",  # PNG
-    b"RIFF": ".webp",  # WebP (partial – RIFF header)
-    b"GIF87a": ".gif",
-    b"GIF89a": ".gif",
-    b"BM": ".bmp",
+# The formats that InvenTree can make thumbnails of, by their name in Pillow
+EXTENSIONS = {
+    "JPEG": ".jpg",
+    "PNG": ".png",
+    "WEBP": ".webp",
+    "GIF": ".gif",
+    "BMP": ".bmp",
 }
 
 
@@ -118,16 +111,11 @@ def _make_session(minimal: bool = False) -> requests.Session:
                     "AppleWebKit/537.36 (KHTML, like Gecko) "
                     "Chrome/120.0.0.0 Safari/537.36"
                 ),
-                "Accept": "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+                "Accept": "image/webp,image/apng,image/*,*/*;q=0.8",
                 "Accept-Language": "en-US,en;q=0.9",
             }
         )
     return session
-
-
-def _get_session() -> requests.Session:
-    """Default session with full browser headers."""
-    return _make_session(minimal=False)
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -135,12 +123,14 @@ def _get_session() -> requests.Session:
 # ═══════════════════════════════════════════════════════════════════
 
 
-def _detect_ext_from_magic(data: bytes) -> Optional[str]:
-    """Detect image format from magic bytes."""
-    for magic, ext in IMAGE_MAGIC.items():
-        if data[: len(magic)] == magic:
-            return ext
-    return None
+def _find_ext(data: bytes) -> str:
+    """Return the extension for the image, or "" if InvenTree cannot use it."""
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            image.load()  # fails if the content is broken
+            return EXTENSIONS.get(image.format, "")
+    except Exception:
+        return ""
 
 
 def download_image(url: str) -> Tuple[Optional[bytes], str, str]:
@@ -149,7 +139,7 @@ def download_image(url: str) -> Tuple[Optional[bytes], str, str]:
 
     Automatically selects the right header strategy per host:
     - Akamai-protected (Mouser): minimal UA, no Referer
-    - Others (DigiKey, LCSC): full browser UA + Referer
+    - Others (DigiKey, LCSC): full browser UA + Referer, then also the minimal UA
 
     Returns:
         (image_bytes, file_extension, error_message)
@@ -158,78 +148,19 @@ def download_image(url: str) -> Tuple[Optional[bytes], str, str]:
     if not url or not url.startswith(("http://", "https://")):
         return None, "", f"Invalid URL: {url}"
 
-    from urllib.parse import urlparse
-
-    parsed = urlparse(url)
-    host = parsed.netloc.lower()
-
-    # Choose strategy: Mouser/Akamai needs minimal headers
-    use_minimal = _is_minimal_ua_host(host)
-    session = _make_session(minimal=use_minimal)
-
-    if not use_minimal:
-        # Set Referer for non-Akamai hosts (helps with hotlink protection)
-        session.headers["Referer"] = f"{parsed.scheme}://{host}/"
-
     try:
-        resp = session.get(
-            url, timeout=DOWNLOAD_TIMEOUT, stream=True, allow_redirects=True
-        )
-        resp.raise_for_status()
-
-        # ── Content-Type check ──
-        ct = resp.headers.get("content-type", "").split(";")[0].strip().lower()
-        ext = ALLOWED_CONTENT_TYPES.get(ct)
-
-        # ── Content-Length check (if available) ──
-        cl = resp.headers.get("content-length")
-        if cl and int(cl) > MAX_IMAGE_SIZE:
-            resp.close()
-            return None, "", f"Image too large: {int(cl)} bytes (max {MAX_IMAGE_SIZE})"
-
-        # ── Download body ──
-        chunks = []
-        total = 0
-        for chunk in resp.iter_content(chunk_size=16384):
-            chunks.append(chunk)
-            total += len(chunk)
-            if total > MAX_IMAGE_SIZE:
-                resp.close()
-                return (
-                    None,
-                    "",
-                    f"Image exceeded {MAX_IMAGE_SIZE} bytes during download",
-                )
-
-        data = b"".join(chunks)
-
-        if len(data) < MIN_IMAGE_SIZE:
-            return (
-                None,
-                "",
-                f"Image too small: {len(data)} bytes (min {MIN_IMAGE_SIZE})",
-            )
-
-        # ── Magic-byte validation ──
-        detected_ext = _detect_ext_from_magic(data)
-        if detected_ext:
-            ext = detected_ext  # trust magic bytes over Content-Type
-        elif ext == ".svg" and (b"<svg" in data.lower() or b"<?xml" in data.lower()):
-            ext = ".svg"
-        else:
-            # Body is not a recognized image (likely bot-challenge HTML or error)
-            if not use_minimal:
-                logger.debug(
-                    f"No valid image magic bytes for {host}, retrying with minimal UA"
-                )
-                return _download_with_minimal_ua(url)
-            return None, "", f"Unrecognized image format (content-type: {ct})"
-
-        logger.debug(
-            f"Downloaded image: {len(data)} bytes, {ext} from {url} (minimal={use_minimal})"
-        )
-        return data, ext, ""
-
+        if not _is_minimal_ua_host(urlparse(url).netloc):
+            data = _load(url, minimal=False)
+            ext = _find_ext(data)
+            if ext:
+                return data, ext, ""
+            logger.debug(f"No image from {url}, retrying with minimal UA")
+        data = _load(url, minimal=True)
+        ext = _find_ext(data)
+        if ext:
+            return data, ext, ""
+        # Likely a page for bots, or a format such as SVG
+        return None, "", "Not a usable image"
     except requests.exceptions.Timeout:
         return None, "", f"Timeout downloading image from {url}"
     except requests.exceptions.HTTPError as e:
@@ -241,90 +172,29 @@ def download_image(url: str) -> Tuple[Optional[bytes], str, str]:
         return None, "", f"Image download error: {e}"
 
 
-def _download_with_minimal_ua(url: str) -> Tuple[Optional[bytes], str, str]:
-    """Fallback download using minimal UA (for Akamai-protected hosts)."""
-    session = _make_session(minimal=True)
-    try:
-        resp = session.get(
-            url, timeout=DOWNLOAD_TIMEOUT, stream=True, allow_redirects=True
-        )
+def _load(url: str, minimal: bool) -> bytes:
+    """Return what the server answers, or raise ValueError if it is too large."""
+    session = _make_session(minimal=minimal)
+    if not minimal:
+        # Set Referer for non-Akamai hosts (helps with hotlink protection)
+        parsed = urlparse(url)
+        session.headers["Referer"] = f"{parsed.scheme}://{parsed.netloc}/"
+
+    with session.get(url, timeout=DOWNLOAD_TIMEOUT, stream=True) as resp:
         resp.raise_for_status()
-        ct = resp.headers.get("content-type", "").split(";")[0].strip().lower()
-        ext = ALLOWED_CONTENT_TYPES.get(ct)
-
-        chunks = []
-        total = 0
-        for chunk in resp.iter_content(chunk_size=16384):
-            chunks.append(chunk)
-            total += len(chunk)
-            if total > MAX_IMAGE_SIZE:
-                resp.close()
-                return (
-                    None,
-                    "",
-                    f"Image exceeded {MAX_IMAGE_SIZE} bytes during fallback download",
-                )
-
-        data = b"".join(chunks)
-        if len(data) < MIN_IMAGE_SIZE:
-            return None, "", f"Image too small in fallback: {len(data)} bytes"
-
-        detected_ext = _detect_ext_from_magic(data)
-        if detected_ext:
-            ext = detected_ext
-        elif ext == ".svg" and (b"<svg" in data.lower() or b"<?xml" in data.lower()):
-            ext = ".svg"
-        else:
-            return (
-                None,
-                "",
-                f"Unrecognized image format in fallback (content-type: {ct})",
-            )
-
-        logger.debug(f"Fallback download OK: {len(data)} bytes, {ext} from {url}")
-        return data, ext, ""
-
-    except Exception as e:
-        return None, "", f"Fallback download failed: {e}"
+        data = b""
+        for chunk in resp.iter_content(chunk_size=65536):
+            data += chunk
+            if len(data) > MAX_IMAGE_SIZE:
+                raise ValueError(f"Image larger than {MAX_IMAGE_SIZE} bytes")
+    if len(data) < MIN_IMAGE_SIZE:
+        raise ValueError(f"Image too small: {len(data)} bytes")
+    return data
 
 
 # ═══════════════════════════════════════════════════════════════════
 #  Multi-Source Fallback
 # ═══════════════════════════════════════════════════════════════════
-
-
-def collect_image_urls(merged_data: dict, sources: dict) -> List[Dict]:
-    """
-    Collect all available image URLs from search results,
-    ordered by priority (merged first, then per-source).
-
-    Args:
-        merged_data: The merged result dict (from _part_data_to_dict)
-        sources: The per-source results dict
-
-    Returns:
-        List of {'url': str, 'source': str} dicts
-    """
-    urls = []
-    seen = set()
-
-    # 1. Merged image_url (already priority-sorted)
-    if merged_data and merged_data.get("image_url"):
-        u = merged_data["image_url"]
-        if u not in seen:
-            urls.append({"url": u, "source": "merged"})
-            seen.add(u)
-
-    # 2. Per-source image_urls (fallback)
-    for src_name in ("mouser", "digikey", "lcsc"):
-        src = sources.get(src_name)
-        if isinstance(src, dict) and src.get("image_url") and not src.get("error"):
-            u = src["image_url"]
-            if u not in seen:
-                urls.append({"url": u, "source": src_name})
-                seen.add(u)
-
-    return urls
 
 
 def download_best_image(
@@ -337,8 +207,12 @@ def download_best_image(
         (image_bytes, file_extension, source_name, error_summary)
     """
     errors = []
+    started = time.monotonic()
 
     for entry in image_urls:
+        if time.monotonic() - started > MAX_SEARCH_TIME:
+            errors.append("Stopped, because it took too long")
+            break
         url = entry["url"]
         source = entry["source"]
         logger.info(f"Trying image from {source}: {url[:80]}...")
@@ -457,10 +331,7 @@ def download_part_image(part_data) -> Tuple[Optional[bytes], str, str]:
     Download the best available image, for attach_image_to_part. Can take long, so
     this must not run while other imports wait.
 
-    URL priority order:
-    1. DigiKey (works server-side without hotlink protection)
-    2. Other sources from source_image_urls
-    3. Merged image_url as last resort
+    The distributors are tried in the order of the settings, see merge_part_data.
 
     Args:
         part_data: PartData instance (has image_url and raw_data)
@@ -471,15 +342,13 @@ def download_part_image(part_data) -> Tuple[Optional[bytes], str, str]:
     urls = []
     seen = set()
 
-    # Priority 1: source_image_urls sent explicitly from frontend
-    # These are pre-ordered: digikey > lcsc > mouser (based on server-side accessibility)
     for entry in part_data.raw_data.get("source_image_urls", []):
         img = entry.get("url", "")
         if img and img not in seen:
             urls.append({"url": img, "source": entry.get("source", "unknown")})
             seen.add(img)
 
-    # Priority 2: merged image_url (fallback)
+    # A part from a single distributor was not merged
     if part_data.image_url and part_data.image_url not in seen:
         urls.append(
             {"url": part_data.image_url, "source": part_data.source or "merged"}

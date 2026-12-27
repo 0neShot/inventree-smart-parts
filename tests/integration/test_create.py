@@ -1,6 +1,7 @@
 """What is recorded and checked when SmartParts creates something."""
 
 import base64
+import io
 import json
 from dataclasses import replace
 from unittest.mock import patch
@@ -9,6 +10,8 @@ from django.contrib.contenttypes.models import ContentType
 from django.db import connection
 from django.db.models.signals import post_save
 from django_q.models import OrmQ
+from PIL import Image
+from requests import Response
 
 from common.models import Attachment, Note
 from company.models import Company, ManufacturerPart, SupplierPart
@@ -17,6 +20,7 @@ from plugin import registry
 from stock.models import StockItem, StockLocation
 
 from inventree_smart_parts.batch import importer, jobs
+from inventree_smart_parts.services.data_merger import merge_part_data
 from inventree_smart_parts.services.part_creator import create_part_from_data
 
 from .base import SmartPartsTestCase
@@ -192,6 +196,39 @@ class ImageTest(CreateTestCase):
         post_save.disconnect(edit, sender=ManufacturerPart)
         part.refresh_from_db()
         return part
+
+    def test_the_next_distributor_is_asked_if_an_image_is_unusable(self):
+        file = io.BytesIO()
+        Image.effect_noise((64, 64), 50).save(file, "PNG")
+        png = file.getvalue()
+        svg = b"<svg xmlns='http://www.w3.org/2000/svg'>" + b" " * 600 + b"</svg>"
+        answers = {
+            "https://a.example.com/a.png": (png[:16] + b" " * 600, "image/png"),
+            "https://b.example.com/b.svg": (svg, "image/svg+xml"),
+            "https://c.example.com/c.png": (png, "image/png"),
+        }
+
+        def get(session, url, **kwargs):
+            response = Response()
+            response.status_code = 200
+            content, response.headers["content-type"] = answers[url]
+            response.raw = io.BytesIO(content)
+            return response
+
+        offers = [
+            replace(found(), source=source, image_url=url)
+            for source, url in zip(("mouser", "lcsc", "tme"), answers)
+        ]
+        with patch("requests.Session.get", get):
+            merged = merge_part_data(offers, ["mouser", "lcsc", "tme"])
+            result = create_part_from_data(merged)
+            part = Part.objects.get(pk=result.part_id)
+            self.assertTrue(part.image.name.endswith(".png"), part.image.name)
+
+            # Without a usable image the part has none, not a broken one
+            offers = [replace(offer, mpn="LM324") for offer in offers[:2]]
+            result = create_part_from_data(merge_part_data(offers, ["mouser", "lcsc"]))
+            self.assertFalse(Part.objects.get(pk=result.part_id).image)
 
     def test_changes_made_meanwhile_are_kept(self):
         part = self.update_while_edited("LM358", keywords="edited")

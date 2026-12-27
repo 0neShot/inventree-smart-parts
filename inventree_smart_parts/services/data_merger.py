@@ -148,6 +148,12 @@ def merge_part_data(
             for r in sorted_results
             if r.datasheet_url and r.datasheet_url.startswith("http")
         ],
+        # Not every distributor lets a server load its images
+        "source_image_urls": [
+            {"source": r.source, "url": r.image_url}
+            for r in sorted_results
+            if r.image_url
+        ],
     }
 
     logger.info(
