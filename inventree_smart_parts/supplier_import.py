@@ -216,7 +216,8 @@ class SupplierImportMixin(SupplierMixin):
     def import_manufacturer_part(self, data: PartData, *, part):
         # The same company may have another spelling here
         for item in part.manufacturer_parts.filter(MPN__iexact=data.mpn):
-            if order_check.same_manufacturer(item.manufacturer.name, data.manufacturer):
+            name = getattr(item.manufacturer, "name", "")
+            if order_check.same_manufacturer(name, data.manufacturer):
                 return item
 
         manufacturer_part, _ = part_creator._create_manufacturer_part(part, data)

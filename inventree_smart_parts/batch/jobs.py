@@ -80,7 +80,7 @@ def start(rows: List[Dict[str, str]], user, file_name: str = "") -> str:
 
 def find(job_id, user):
     """Return the job if it exists and the user may see it."""
-    return _visible(user).filter(pk=job_id).first() if str(job_id).isdigit() else None
+    return _visible(user).filter(pk=job_id).first() if str(job_id).isdecimal() else None
 
 
 def summary(job) -> Dict[str, Any]:

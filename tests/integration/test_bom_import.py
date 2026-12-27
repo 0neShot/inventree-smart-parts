@@ -93,8 +93,25 @@ class ReadTest(CreateTestCase):
             ("GRM155", "Murata", "1"),
         )
 
+    def test_unusual_files(self):
+        text = 'MPN,Quantity,Designator\nA,1,R1\nB,2,"R2, R3"\n'
+        lines = [("A", "1", ["R1"]), ("B", "2", ["R2", "R3"])]
+        for changed in (
+            text.replace("\n", "\r"),  # older programs on a Mac
+            text.replace("\n", "\r\n"),
+            text.replace("A,", "A\0,"),
+        ):
+            with self.subTest(changed):
+                self.assertEqual(self.read(changed), lines)
+
+    def test_an_impossible_amount_is_kept_as_text(self):
+        for amount in ("1E9999999", "1E900000", "1E-900000"):
+            text = f"MPN,Quantity\nA,{amount}\nA,1\n"
+            self.assertEqual(self.read(text), [("A", amount, []), ("A", "1", [])])
+
     def test_unusable_files_say_why(self):
         for name, content in (
+            ("bom.csv", b"MPN,Quantity\n" + b"A" * 200_000 + b",1\n"),
             ("bom.pdf", b""),
             ("bom.xlsx", b"no excel"),
             ("bom.csv", b"only text\nand more\n"),

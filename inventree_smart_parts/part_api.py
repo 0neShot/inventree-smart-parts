@@ -263,5 +263,8 @@ class ValueCheckResult(APIView):
         columns = ["part", "name", "parameter", "saved", "distributor", "reason"]
         writer = csv.DictWriter(response, columns, restval="")
         writer.writeheader()
-        writer.writerows(state["wrong"] + state["unchecked"])
+        writer.writerows(
+            {key: value_check.for_spreadsheet(value) for key, value in row.items()}
+            for row in state["wrong"] + state["unchecked"]
+        )
         return response

@@ -1,14 +1,18 @@
 """Who can see and change what through the plugin."""
 
 import json
+import tempfile
+from pathlib import Path
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.test import Client
+from django.test import Client, RequestFactory
 
 from part.models import Part
 from plugin import registry
 from stock.models import StockItem, StockLocation
+
+from inventree_smart_parts.core import _serve_media
 
 from .base import SmartPartsTestCase
 from .test_import import found
@@ -96,8 +100,56 @@ class AccessTest(SmartPartsTestCase):
         )
         self.assertEqual(answer.status_code, 400)
 
+    def test_a_header_does_not_replace_the_csrf_token_of_a_login(self):
+        browser = Client(enforce_csrf_checks=True)
+        browser.force_login(self.admin)
+        answer = self.post(
+            browser, "api/v1/import/", {"mpn": ""}, HTTP_AUTHORIZATION="Token wrong"
+        )
+        self.assertEqual(answer.status_code, 403)
+
+    def test_unusual_requests_get_an_explanation(self):
+        client = Client()
+        client.force_login(self.admin)
+        for path in ("api/v1/import/", "api/v1/raw-lookup/"):
+            for body in ([], "text", None, {"mpn": None}, {"mpn": ["LM358"]}):
+                with self.subTest(path, body=body):
+                    answer = self.post(client, path, body)
+                    self.assertEqual(answer.status_code, 400)
+                    self.assertIn("error", answer.json())
+        for body in ([], {"category_id": [1]}, {"attributes": 5}):
+            with self.subTest(body=body):
+                answer = self.post(client, "api/category/parameters/", body)
+                self.assertIn(answer.status_code, (400, 404))
+        self.assertEqual(client.get(f"{URL}batch/status/²/").status_code, 404)
+
     def test_media_needs_a_login(self):
         self.assertIn(Client().get("/media/attachments/a.txt").status_code, (302, 401))
+
+    def test_uploaded_pages_are_not_opened(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name in (
+                "attachments/a.html",
+                "part_images/a.svg",
+                "part_images/a.png",
+            ):
+                file = Path(folder, name)
+                file.parent.mkdir(exist_ok=True)
+                file.write_text("<script></script>")
+            for path, is_download in (
+                ("attachments/a.html", True),
+                ("/attachments/a.html", True),
+                ("./attachments/a.html", True),
+                ("part_images/../attachments/a.html", True),
+                ("part_images/a.svg", True),
+                ("part_images/a.png", False),
+            ):
+                with self.subTest(path):
+                    request = RequestFactory().get("/media/")
+                    answer = _serve_media(request, path, document_root=folder)
+                    self.assertEqual(
+                        answer.get("Content-Disposition") == "attachment", is_download
+                    )
 
     def test_keys_are_not_shown(self):
         plugin = registry.get_plugin("smartparts")
