@@ -4,7 +4,7 @@ All notable changes to SmartParts are documented in this file.
 
 <!-- towncrier release notes start -->
 
-## [1.3.0] — 2026-12-24
+## [1.3.0] — 2026-12-27
 
 ### Breaking changes
 
@@ -80,6 +80,11 @@ Much of the code was refactored, and most of what SmartParts did on pages of its
 - Distributor keys are hidden in InvenTree's settings API.
 
 ### Fixed
+- Files and requests are checked more strictly: an uploaded file that is not an image or a PDF is always downloaded and never opened as a page, a browser that is logged in always needs the CSRF token, and texts in the CSV file of the value check are never run as a formula. (#112)
+- SmartParts no longer writes a warning about `INVENTREE_DOWNLOAD_FROM_URL_USER_AGENT` to the log at every start. InvenTree does not have this setting. (#113)
+- A part no longer keeps an image that does not work. An image is checked before it is saved, and if it is broken, an SVG or blocked, SmartParts takes the one of the next distributor. (#113)
+- Importing a distributor into a part works if one of its manufacturer parts has no manufacturer. (#114)
+- BOM files with the line ends of older Mac programs can be read. Very long cells, impossible amounts such as `1E9999999` and API requests without a usable MPN no longer end in a server error. (#114)
 - Categories named "Analog-Digital-Wandler", "Analog-Digital-Umsetzer" or "Analog-Digital Converters" are found for ADCs, and the same names the other way round for DACs. (#78)
 - Offers are only merged if they are from the same manufacturer. An MPN such as 1N4148 is used by several, and a part got the order numbers of all of them. If the distributors name different manufacturers, you choose one, and a batch says which there are. A BOM import and a batch use the manufacturer from the file. (#83)
 - InvenTree's import dialog fills in the parameters of the category also if the distributor uses another name, such as "Voltage Rating" for "Rated Voltage". Until now they stayed empty, although the values were listed below. (#84)
