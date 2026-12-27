@@ -6,8 +6,6 @@ and SupplierPart records from merged PartData.
 """
 
 import logging
-import tempfile
-import os
 from typing import Optional, Dict, Any, List, Tuple
 from dataclasses import dataclass, field
 
@@ -963,63 +961,3 @@ def _create_parameters(
         )
 
     return dropped_audit
-
-
-def _attach_image(part, image_url: str):
-    """Download and attach an image to a Part."""
-    import requests
-
-    try:
-        response = requests.get(image_url, timeout=10, stream=True)
-        response.raise_for_status()
-
-        # Determine file extension
-        content_type = response.headers.get("content-type", "")
-        ext = ".jpg"
-        if "png" in content_type:
-            ext = ".png"
-        elif "webp" in content_type:
-            ext = ".webp"
-
-        # Save to temp file then attach
-        with tempfile.NamedTemporaryFile(
-            suffix=ext, delete=False, prefix="smartparts_"
-        ) as tmp:
-            for chunk in response.iter_content(chunk_size=8192):
-                tmp.write(chunk)
-            tmp_path = tmp.name
-
-        try:
-            from django.core.files import File
-
-            with open(tmp_path, "rb") as f:
-                part.image.save(f"part_{part.pk}{ext}", File(f), save=True)
-            logger.info(f"Attached image to Part {part.pk}")
-        finally:
-            os.unlink(tmp_path)
-
-    except Exception as e:
-        logger.warning(f"Failed to download/attach image: {e}")
-
-
-def _attach_datasheet_link(part, datasheet_url: str):
-    """Attach the datasheet link to the Part."""
-    if not datasheet_url:
-        return
-
-    try:
-        from common.models import Attachment
-        from django.contrib.contenttypes.models import ContentType
-
-        part_type = ContentType.objects.get_for_model(part)
-
-        # InvenTree attachments support either file uploads or external URLs.
-        Attachment.objects.get_or_create(
-            model_type=part_type,
-            model_id=part.pk,
-            link=datasheet_url,
-            defaults={"comment": "Datasheet"},
-        )
-        logger.info(f"Attached datasheet link to Part {part.pk}")
-    except Exception as e:
-        logger.warning(f"Failed to attach datasheet link: {e}")
