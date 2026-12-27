@@ -5,6 +5,7 @@ Plugin class definition with all InvenTree mixins, settings, and URL routing.
 """
 
 import logging
+import posixpath
 
 from django.core.validators import MinValueValidator
 from django.urls import path
@@ -794,7 +795,15 @@ def _serve_media(request, path, document_root=None):
     from django.views.static import serve
 
     response = serve(request, path, document_root=document_root)
-    if path.startswith("attachments/"):
+    if response.status_code != 200:
+        return response
+    # serve() also accepts other spellings, such as "//attachments/a.html"
+    folder = posixpath.normpath(path).lstrip("/").split("/")[0].lower()
+    content_type = response.get("Content-Type", "").split(";")[0]
+    is_harmless = content_type == "application/pdf" or (
+        content_type.startswith("image/") and "xml" not in content_type
+    )
+    if folder == "attachments" or not is_harmless:
         # An uploaded HTML or SVG file must not run as a page of InvenTree
         response["Content-Disposition"] = "attachment"
     return response
